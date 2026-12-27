@@ -29,6 +29,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
 	"github.com/zoumo/mass/superagent/triggers/pkg/github"
 )
 
@@ -44,6 +46,12 @@ const (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case testenv.MassChildArg:
+			if err := testenv.RunMASSChild(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			os.Exit(0)
 		case "watchdog", "__compose-log-relay":
 			os.Exit(subcommand.Execute())
 		}
@@ -378,7 +386,7 @@ printf '%s\n' '` + composeGitHubToken + `'
 		composeFixtureDir + "=" + dir,
 		composeCoreTokenEnv + "=ignored-inherited-trigger-value",
 		composeGitHubEnv + "=" + composeGitHubToken,
-		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"PATH=" + binDir,
 	}
 }
 
@@ -412,8 +420,9 @@ func startSuperagentProcessFrom(t *testing.T, binary, mode, dir, cwd, yaml strin
 	}
 	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, mode, "--config", configArg)
 	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")
-	cmd.Env = append(cmd.Env, environment...)
+	home := filepath.Join(dir, "fixture-home")
+	require.NoError(t, os.MkdirAll(home, 0o700))
+	cmd.Env = append(testenv.ProcessEnv(home, dir), environment...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	require.NoError(t, cmd.Start())
 	p := &composeProcess{cmd: cmd, stdout: stdout.Name(), logs: stderr.Name(), done: make(chan struct{})}
@@ -742,16 +751,7 @@ triggers:
 
 func composeCoreExecutable(t *testing.T) string {
 	t.Helper()
-	binary := os.Getenv("SUPERAGENT_CORE")
-	if binary == "" {
-		binary = filepath.Join(t.TempDir(), "superagent")
-		build := exec.CommandContext(t.Context(), "go", "build", "-race", "-o", binary, "./cmd/superagent")
-		build.Dir = "../../../.."
-		build.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
-		out, err := build.CombinedOutput()
-		require.NoError(t, err, "%s", out)
-	}
-	return binary
+	return corefixture.PrebuiltCore(t)
 }
 
 func TestComposeEmbeddedMASSProcess(t *testing.T) {

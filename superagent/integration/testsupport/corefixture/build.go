@@ -84,6 +84,19 @@ func BuildCore(t *testing.T) string {
 	return coreBuild.executable(t, "superagent", "cmd/superagent", "-race")
 }
 
+func PrebuiltCore(t *testing.T) string {
+	t.Helper()
+	path := os.Getenv("SUPERAGENT_CORE")
+	if path == "" {
+		path = testpeer.SharedBinary("superagent")
+	}
+	require.NotEmpty(t, path, "provide a revision-matched SUPERAGENT_CORE or MASS_OFFLINE_FIXTURES")
+	path, err := filepath.Abs(path)
+	require.NoError(t, err)
+	require.FileExists(t, path)
+	return path
+}
+
 // BuildCoreWithGates returns the race-built Core with test clocks and commit gates.
 func BuildCoreWithGates(t *testing.T) string {
 	t.Helper()

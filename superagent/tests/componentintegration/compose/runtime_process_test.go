@@ -2,11 +2,7 @@ package compose_test
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,117 +17,79 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
-func codexSocket(t *testing.T, id string) string {
-	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "peer.sock")
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", path)
-	require.NoError(t, err)
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		conn, err := (&websocket.Upgrader{}).Upgrade(writer, request, nil)
-		if err != nil {
-			t.Errorf("upgrade: %v", err)
-			return
-		}
-		defer conn.Close()
-		type object = map[string]any
-		for {
-			var frame struct {
-				ID     json.RawMessage
-				Method string
-				Params struct{ Cwd string }
-			}
-			if conn.ReadJSON(&frame) != nil {
-				return
-			}
-			var result object
-			switch frame.Method {
-			case "initialize":
-				result = object{"userAgent": id, "codexHome": dir, "platformFamily": "unix", "platformOs": "linux"}
-			case "initialized":
-				continue
-			case "config/read":
-				result = testpeer.CodexConfigReadResult()
-			case "thread/start":
-				result = object{
-					"thread": object{
-						"id": id, "sessionId": id, "cliVersion": "0.162.1", "createdAt": 1, "updatedAt": 1,
-						"cwd": frame.Params.Cwd, "ephemeral": false, "modelProvider": "test", "preview": "", "projectId": nil,
-						"source": "appServer", "status": object{"type": "idle"}, "turns": []any{},
-					},
-					"approvalPolicy": "never", "approvalsReviewer": "user", "cwd": frame.Params.Cwd,
-					"model": "test", "modelProvider": "test", "sandbox": object{"type": "dangerFullAccess"},
-				}
-			case "thread/unsubscribe":
-				result = object{"status": "unsubscribed"}
-			default:
-				t.Errorf("unexpected request: %s", frame.Method)
-				return
-			}
-			if conn.WriteJSON(object{"id": frame.ID, "result": result}) != nil {
-				return
-			}
-		}
-	}))
-	require.NoError(t, server.Listener.Close())
-	server.Listener = listener
-	server.Start()
-	t.Cleanup(server.Close)
-	return path
-}
-
-func TestComposeRuntimeSockets(t *testing.T) {
-	t.Setenv("TMPDIR", "/tmp")
-	binary := composeCoreExecutable(t)
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\n: > \"$0.launched\"\nexit 1\n"), 0o700))
-	issue, ticket := codexSocket(t, "issue"), codexSocket(t, "ticket")
-	yaml := composeFixtureConfig("127.0.0.1:0", false, false) + fmt.Sprintf(`  runtimes:
-    - {name: codex, type: codex, config: {connect: {url: "unix://%s"}}}
-    - {name: worker, type: codex, config: {connect: {url: "unix://%s"}}}
-  sessions:
-    issue: {runtimeRef: codex}
-    ticket:
-      templates:
-        - {name: coder, runtimeRef: worker, description: Fixture Ticket}
-`, issue, ticket)
-	process := startComposeProcess(t, binary, dir, yaml, "PATH="+dir)
-	startup := process.startup(t)
-	token := strings.TrimSpace(readComposeFile(t, composeTokenPath(dir, "admin.token")))
-	rpc, err := client.New(startup.MassdEndpoint, token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
+func TestTestenvRuntimeSockets(t *testing.T) {
+	const (
+		issueRuntime  = "testenv-issue"
+		ticketRuntime = "worker"
+	)
+	env := testenv.New(t)
+	sentinel := filepath.Join(env.Home, "codex")
+	require.NoError(t, os.WriteFile(sentinel, []byte("#!/bin/sh\n: > \"$0.launched\"\nexit 1\n"), 0o700))
+	issue, ticket := testpeer.CodexSocket(t, "issue-peer"), testpeer.CodexSocket(t, "ticket-peer")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	require.NoError(t, env.StartMASS(ctx))
+	rpc, err := env.NewRPC()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rpc.Close()) })
-	config, err := coreserver.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(strings.TrimPrefix(yaml, "core:\n")))
+	for name, socket := range map[string]string{issueRuntime: issue, ticketRuntime: ticket} {
+		config := runtime.Config{"connect": map[string]any{"url": "unix://" + socket}}
+		require.NoError(t, rpc.CreateRuntime(ctx, resource.Runtime{
+			Metadata: resource.Metadata{Name: name},
+			Spec:     resource.RuntimeSpec{Type: "codex", Config: config},
+		}, nil))
+		var registered resource.Runtime
+		require.NoError(t, rpc.GetRuntime(ctx, name, &registered))
+		require.Equal(t, "codex", registered.Spec.Type)
+		require.Equal(t, config, registered.Spec.Config)
+	}
+	require.NoError(t, env.StartSupervisor(ctx, "sessions:\n"+
+		"  issue: {runtimeRef: "+issueRuntime+"}\n"+
+		"  ticket:\n    templates:\n      - {name: coder, runtimeRef: "+ticketRuntime+", description: Fixture Ticket}\n"))
+	status, err := env.AwaitCore(ctx, "ready")
 	require.NoError(t, err)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	for role, ref := range map[string]string{"issue": config.Sessions.Issue.RuntimeRef, "ticket": config.Sessions.Ticket.Templates[0].RuntimeRef} {
+	require.Greater(t, status.Core.PID, 1)
+	configPath := filepath.Join(env.Root, "core.yaml")
+	config, err := coreserver.LoadSupervisorConfig(configPath, strings.NewReader(readComposeFile(t, configPath)),
+		env.Endpoint, filepath.Join(env.StateDir, "core"), status.Core.Generation)
+	require.NoError(t, err)
+	require.Len(t, config.Sessions.Ticket.Templates, 1)
+	require.Equal(t, issueRuntime, config.Sessions.Issue.RuntimeRef)
+	require.Equal(t, ticketRuntime, config.Sessions.Ticket.Templates[0].RuntimeRef)
+	refs := map[string]string{"issue": config.Sessions.Issue.RuntimeRef, "ticket": config.Sessions.Ticket.Templates[0].RuntimeRef}
+	for role, ref := range refs {
 		var session resource.Session
 		require.NoError(t, rpc.CreateSession(ctx, resource.Session{
-			Metadata: resource.Metadata{Namespace: "default", Name: role},
-			Spec:     resource.SessionSpec{RuntimeRef: ref, SessionSpec: runtime.SessionSpec{Cwd: dir}},
+			Metadata: resource.Metadata{Namespace: env.Namespace, Name: role},
+			Spec:     resource.SessionSpec{RuntimeRef: ref, SessionSpec: runtime.SessionSpec{Cwd: env.Root}},
 		}, &session))
-		require.Equal(t, role, session.Status.SessionID)
+		require.Equal(t, role+"-peer", session.Status.SessionID)
 		require.Equal(t, ref, session.Spec.RuntimeRef)
 	}
-	require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
-	require.NoError(t, process.wait(t), readComposeFile(t, process.logs))
-	require.NoFileExists(t, filepath.Join(dir, "codex.launched"))
+	env.StopSupervisor()
+	requireCoreReaped(t, status.Core)
+	require.NoFileExists(t, sentinel+".launched")
 	for role, path := range map[string]string{"issue": issue, "ticket": ticket} {
+		var session resource.Session
+		require.NoError(t, rpc.GetSession(ctx, resource.SessionRef{Namespace: env.Namespace, Name: role}, &session))
+		require.Equal(t, role+"-peer", session.Status.SessionID)
+		require.Equal(t, refs[role], session.Spec.RuntimeRef)
 		dialer := websocket.Dialer{HandshakeTimeout: time.Second, NetDialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", path)
 		}}
 		conn, response, err := dialer.DialContext(ctx, "ws://localhost/", nil)
 		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
 		require.NoError(t, response.Body.Close())
 		require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
 		require.NoError(t, conn.WriteJSON(map[string]any{"id": 1, "method": "initialize"}))
 		var reply struct{ Result struct{ UserAgent string } }
 		require.NoError(t, conn.ReadJSON(&reply))
-		require.Equal(t, role, reply.Result.UserAgent)
+		require.Equal(t, role+"-peer", reply.Result.UserAgent)
 		require.NoError(t, conn.Close())
 	}
 }

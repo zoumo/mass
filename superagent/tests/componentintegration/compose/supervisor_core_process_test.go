@@ -24,7 +24,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/supervisor"
 )
 
@@ -180,14 +180,7 @@ type supervisorFixture struct {
 
 func newSupervisorFixture(t *testing.T) *supervisorFixture {
 	t.Helper()
-	binary := os.Getenv("SUPERAGENT_CORE")
-	if binary == "" {
-		binary = testpeer.SharedBinary("superagent")
-	}
-	require.NotEmpty(t, binary, "provide a revision-matched prebuilt SUPERAGENT_CORE or MASS_OFFLINE_FIXTURES; this test never builds")
-	require.FileExists(t, binary)
-	binary, err := filepath.Abs(binary)
-	require.NoError(t, err)
+	binary := corefixture.PrebuiltCore(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	fixture := &supervisorFixture{binary: binary, dir: dir, client: &http.Client{Timeout: time.Second}}
