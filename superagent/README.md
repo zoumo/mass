@@ -249,6 +249,20 @@ Core, compare the Session IDs, resource UIDs, and specs against the saved
 bindings. Reconcile any uncertain input before manually resubmitting it.
 See [operator reconciliation](docs/api/core.md#operator-reconciliation).
 
+### Connect to the per-user shared MASS
+
+On macOS and Linux, install `superagent` and its companion `massd` in
+the same executable directory. Run `superagent serve --config core.yaml
+--shared-massd` without `massd` or `runtimes` in the Core configuration.
+This attaches to one ready instance for the current user, or starts it
+if no verified owner is present. Stopping Core does not stop the
+[shared daemon](../massd/README.md#use-the-per-user-shared-instance).
+Configure Runtimes on the shared instance instead of provisioning them
+from Core; a namespace does not isolate clients that share its credential.
+
+Explicit TCP and Unix socket connections are connect-only. An external
+failure does not start or switch to the per-user instance.
+
 ### Accessing embedded MASS with massctl
 
 Use `<dataDir>/credentials/admin.token`. It authorizes all MASS Runtime and

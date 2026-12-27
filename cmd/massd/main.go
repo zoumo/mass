@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zoumo/mass/cmd/massd/subcommand"
+	"github.com/zoumo/mass/internal/sharedmassd"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -30,6 +32,7 @@ import (
 )
 
 type options struct {
+	local              *sharedmassd.Daemon
 	MetaStore          metastore.Config `mapstructure:"metaStore"`
 	Data               string           `mapstructure:"data"`
 	DataDir            *string          `mapstructure:"dataDir"`
@@ -79,6 +82,7 @@ func newCommand() *cobra.Command {
 	f.DurationVar(&o.SessionIdleTimeout, "session-idle-timeout", service.DefaultSessionIdleTimeout, "idle Session close timeout (0 disables)")
 	f.DurationVar(&o.WriteTimeout, "write-timeout", massd.DefaultWriteTimeout, "WebSocket write deadline")
 	cmd.AddCommand(subcommand.MigrateMetaStore())
+	addSharedCommands(cmd)
 	return cmd
 }
 
@@ -103,6 +107,14 @@ func run(parent context.Context, o options) (result error) {
 	if (o.TLSCert == "") != (o.TLSKey == "") {
 		return errors.New("TLS requires both certificate and key")
 	}
+	var tlsConfig *tls.Config
+	if o.TLSCert != "" {
+		certificate, err := tls.LoadX509KeyPair(o.TLSCert, o.TLSKey)
+		if err != nil {
+			return &transport.Error{Code: "invalid_argument", Reason: "invalid_tls_keypair", Message: "Cannot load TLS certificate and key"}
+		}
+		tlsConfig = &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
+	}
 	var listener net.Listener
 	if o.Socket == "" {
 		host, _, err := net.SplitHostPort(o.Listen)
@@ -126,28 +138,37 @@ func run(parent context.Context, o options) (result error) {
 		if err := unixsocket.ValidatePath(o.Socket); err != nil {
 			return &transport.Error{Code: "invalid_argument", Reason: "invalid_socket_path", Message: err.Error()}
 		}
-		var err error
-		listener, err = unixsocket.Listen(o.Socket)
-		if err != nil {
-			return &transport.Error{Code: "unavailable", Reason: "socket_listen_failed", Message: err.Error()}
+		if o.local == nil {
+			var err error
+			listener, err = unixsocket.Listen(o.Socket)
+			if err != nil {
+				return &transport.Error{Code: "unavailable", Reason: "socket_listen_failed", Message: err.Error()}
+			}
+			defer func() {
+				result = errors.Join(result, listener.Close())
+			}()
 		}
-		defer func() {
-			result = errors.Join(result, listener.Close())
-		}()
 	}
 	telemetry, err := newTelemetry(parent)
 	if err != nil {
 		return &runtime.OperationError{Code: "invalid_argument", Reason: "invalid_telemetry_config", Message: err.Error()}
 	}
 	defer telemetry.shutdown(context.WithoutCancel(parent))
-	ctx, cancel := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	signals, stopSignals := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	ctx, cancel := context.WithCancel(signals)
 	defer cancel()
+	var version string
+	if o.local != nil {
+		version = o.local.Version
+	}
 	instance, err := massd.Start(ctx, massd.Options{
 		DataDir: o.Data, MetaStore: o.MetaStore,
 		SessionIdleTimeout: o.SessionIdleTimeout, PrototypeAutoApprovePermissions: o.Approve,
 		Transport: transport.Options{
 			Token: token, AllowedOrigins: o.AllowedOrigins, WriteTimeout: o.WriteTimeout,
 			TracerProvider: telemetry.traces, MeterProvider: telemetry.metrics,
+			ServerVersion: version,
 		},
 	})
 	if err != nil {
@@ -159,18 +180,31 @@ func run(parent context.Context, o options) (result error) {
 			result = errors.Join(result, instance.Shutdown(context.WithoutCancel(ctx)))
 		}
 	}()
-	if listener == nil {
+	var handler http.Handler = instance.Handler()
+	if o.local != nil {
+		listener, err = unixsocket.Listen(o.Socket)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			result = errors.Join(result, listener.Close())
+		}()
+		handler, err = o.local.Publish(handler, instance.Handler().Ready, cancel)
+		if err != nil {
+			return err
+		}
+	} else if listener == nil {
 		listener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", o.Listen)
 		if err != nil {
 			return err
 		}
 		defer listener.Close()
 	}
-	server := &http.Server{Handler: instance.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, TLSConfig: tlsConfig}
 	done := make(chan error, 1)
 	go func() {
 		if o.TLSCert != "" {
-			done <- server.ServeTLS(listener, o.TLSCert, o.TLSKey)
+			done <- server.ServeTLS(listener, "", "")
 		} else {
 			done <- server.Serve(listener)
 		}
@@ -220,7 +254,8 @@ func run(parent context.Context, o options) (result error) {
 func main() {
 	if cmd, err := newCommand().ExecuteC(); err != nil {
 		switch formatErr, isFormatError := errors.AsType[*backend.SQLiteFormatError](err); {
-		case cmd != nil && cmd.Name() == subcommand.MigrateMetaStoreName, errors.Is(err, errConflictingDataFields):
+		case cmd != nil && (cmd.Name() == subcommand.MigrateMetaStoreName ||
+			cmd.Name() == sharedmassd.ServeCommand || cmd.Name() == "stop"), errors.Is(err, errConflictingDataFields):
 			fmt.Fprintln(os.Stderr, err)
 		case isFormatError:
 			fmt.Fprintln(os.Stderr, formatErr)

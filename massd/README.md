@@ -28,6 +28,28 @@ On macOS and Linux, set `socket` instead of `listen` in YAML, or pass `--socket 
 
 The startup JSON lists both the logical WebSocket `url` and the physical `socket`. Supply both to `massctl --url <url> --socket <socket> runtime list` and set `MASS_TOKEN` as for TCP. For the readiness probe use `curl --unix-socket <socket> http://localhost/readyz` (or configure TLS verification and use HTTPS for a TLS listener). A socket failure does not trigger discovery, daemon startup, or TCP fallback.
 
+### Use the per-user shared instance
+
+[Superagent local discovery](../superagent/README.md#connect-to-the-per-user-shared-massd)
+starts the companion `massd` on macOS and Linux. It uses
+`~/.massd/run/massd.sock`, `~/.massd/run/token`, and `~/.massd/data`. It
+does not read the standalone `~/.mass/config.yaml` or adopt embedded
+data. The daemon stays up after Superagent and its launching terminal exit.
+
+To inspect its Runtimes, use:
+
+```sh
+MASS_TOKEN="$(cat "$HOME/.massd/run/token")" \
+  massctl --url ws://localhost/jsonrpc --socket "$HOME/.massd/run/massd.sock" runtime list
+```
+
+Its log is `~/.massd/run/massd.log`. Run `massd shared stop` with the
+matching binary only when you intend to stop this instance for **all**
+local clients. Stop the consumers first to prevent another launch.
+Discovery does not replace a live or unverifiable owner, an incompatible
+instance, or an unrecognized data directory. For updates, follow the
+[shared-instance upgrade steps](../docs/upgrading.md#upgrade-the-per-user-shared-instance).
+
 ### Preserve the data directory
 
 For a fresh rollout with independent state, set `dataDir` to a separate, empty directory and keep the previous directory. For a restart, stop the current owner and start MASS with the same directory and `metaStore.backend`. After `/readyz` succeeds, use `massctl runtime list` to verify the saved Runtimes.

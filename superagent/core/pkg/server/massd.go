@@ -24,6 +24,11 @@ type MassdConfig struct {
 	Socket    string `mapstructure:"socket"`
 	TokenFile string `mapstructure:"tokenFile"`
 	token     string
+	version   string
+}
+
+func NewSharedMassdConfig(endpoint, socket, tokenFile, version string) *MassdConfig {
+	return &MassdConfig{Endpoint: endpoint, Socket: socket, TokenFile: tokenFile, version: version}
 }
 
 func takeMassdConfig(fields map[string]any) (*MassdConfig, error) {
@@ -149,6 +154,11 @@ func (s *Server) massClient() (*client.Client, error) {
 	if s.embeddedMassd != nil {
 		return client.NewInProcess(s.embeddedMassd.Handler().Connect, options)
 	}
-	options.SocketPath = s.config.Massd.Socket
-	return client.New(s.config.Massd.Endpoint, s.config.Massd.token, options)
+	return s.config.Massd.client(options)
+}
+
+func (c MassdConfig) client(options client.Options) (*client.Client, error) {
+	options.SocketPath = c.Socket
+	options.ExpectedServerVersion = c.version
+	return client.New(c.Endpoint, c.token, options)
 }

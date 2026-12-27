@@ -47,6 +47,7 @@ func New() *cobra.Command {
 	root := &cobra.Command{Use: "superagent", Short: "Superagent Core and Trigger administration", SilenceUsage: true, SilenceErrors: true}
 	var config string
 	var composed bool
+	var shared bool
 	var statusSocket string
 	var statusTriggers []string
 	var watchdogInterval time.Duration
@@ -73,9 +74,13 @@ func New() *cobra.Command {
 			return errors.New("watchdog interval requires Compose configuration")
 		}
 		c.WatchdogInterval = watchdogInterval
+		if err := resolveMassd(signals, &c, shared, composed); err != nil {
+			return err
+		}
 		return runCore(signals, cmd, c)
 	}}
 	serve.Flags().StringVar(&config, "config", "", "YAML configuration file")
+	serve.Flags().BoolVar(&shared, "shared-massd", false, "Discover or start the current user's shared massd")
 	serve.Flags().BoolVar(&composed, "compose-config-stdin", false, "Read the Core configuration section from Compose")
 	serve.Flags().StringVar(&statusSocket, "compose-status-socket", "", "Private Compose status socket")
 	serve.Flags().StringArrayVar(&statusTriggers, "compose-status-trigger", nil, "Trigger managed by Compose")
