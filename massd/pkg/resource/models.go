@@ -116,6 +116,7 @@ type SessionStatus struct {
 	HistoryLoad       *HistoryLoadStatus    `json:"historyLoad,omitempty"`
 	SessionID         string                `json:"sessionId"`
 	State             events.SessionState   `json:"state"`
+	LastWorkState     events.SessionState   `json:"lastWorkState,omitempty"`
 	Reason            string                `json:"reason,omitempty"`
 	AppliedGeneration uint64                `json:"appliedGeneration,omitempty"`
 	RuntimeGeneration uint64                `json:"runtimeGeneration,omitempty"`
@@ -324,6 +325,17 @@ func ValidateSessionState(state events.SessionState) error {
 		return nil
 	default:
 		return runtime.InvalidArgument("invalid session state")
+	}
+}
+
+// ValidateLastWorkState accepts only omitted or active work states recorded
+// before a Session went offline or unconfirmed.
+func ValidateLastWorkState(state events.SessionState) error {
+	switch state {
+	case "", events.Running, events.RequiresAction:
+		return nil
+	default:
+		return runtime.InvalidArgument("invalid session lastWorkState")
 	}
 }
 

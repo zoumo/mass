@@ -136,6 +136,9 @@ func validateSessionRecord(k string, r resource.Session) error {
 	if r.Status.State == "archived" {
 		return errors.New("invalid stored Session state: archived is unsupported")
 	}
+	if err := resource.ValidateLastWorkState(r.Status.LastWorkState); err != nil {
+		return fmt.Errorf("invalid stored Session lastWorkState: %w", err)
+	}
 	return nil
 }
 
@@ -296,6 +299,9 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 	if err := resource.ValidateSessionState(r.Status.State); err != nil {
 		return r, err
 	}
+	if err := resource.ValidateLastWorkState(r.Status.LastWorkState); err != nil {
+		return r, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sql != nil {
@@ -385,6 +391,9 @@ func (s *Store) GetSession(ref resource.SessionRef) (resource.Session, error) {
 
 func (s *Store) UpdateSession(r resource.Session) (resource.Session, error) {
 	if err := resource.ValidateSessionState(r.Status.State); err != nil {
+		return r, err
+	}
+	if err := resource.ValidateLastWorkState(r.Status.LastWorkState); err != nil {
 		return r, err
 	}
 	s.mu.Lock()

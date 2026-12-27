@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"reflect"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -105,6 +106,21 @@ func (c *Client) DeleteRuntime(ctx context.Context, name string) error {
 }
 
 func decodeResult(raw json.RawMessage, out any) error {
+	dst := reflect.ValueOf(out)
+	if !dst.IsValid() || dst.Kind() != reflect.Pointer || dst.IsNil() {
+		return decodeRaw(raw, out)
+	}
+	// Decode into a fresh zero value so omitted JSON fields never leave stale
+	// values in a reused destination, and a decode error never mutates *out.
+	replacement := reflect.New(dst.Type().Elem())
+	if err := decodeRaw(raw, replacement.Interface()); err != nil {
+		return err
+	}
+	dst.Elem().Set(replacement.Elem())
+	return nil
+}
+
+func decodeRaw(raw json.RawMessage, out any) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	return decoder.Decode(out)

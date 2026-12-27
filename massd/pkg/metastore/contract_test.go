@@ -613,6 +613,139 @@ func TestLegacyArchiveProjection(t *testing.T) {
 	}
 }
 
+func TestMetaStoreLastWorkStateContract(t *testing.T) {
+	invalidStates := []events.SessionState{events.Idle, "offline", "opening", "closing", events.Unknown, "archived", "bogus"}
+	for _, name := range []string{"sqlite", "file"} {
+		t.Run(name, func(t *testing.T) {
+			config := metastore.Config{Backend: name}
+			s, dir := open(t, name)
+
+			for i, invalid := range invalidStates {
+				forged := session("default", fmt.Sprintf("bad-%d", i), fmt.Sprintf("bad-%d", i))
+				forged.Status.LastWorkState = invalid
+				_, err := s.CreateSession(forged)
+				require.ErrorIs(t, err, runtime.ErrInvalidArgument, "create state=%q", invalid)
+			}
+
+			input := session("default", "tracked", "tracked-id")
+			input.Status.LastWorkState = events.Running
+			created, err := s.CreateSession(input)
+			require.NoError(t, err)
+			require.Equal(t, events.Running, created.Status.LastWorkState)
+
+			for _, invalid := range invalidStates {
+				bad := created
+				bad.Status.LastWorkState = invalid
+				_, err = s.UpdateSession(bad)
+				require.ErrorIs(t, err, runtime.ErrInvalidArgument, "update state=%q", invalid)
+			}
+			unchanged, err := s.GetSession(resource.SessionRef{SessionID: created.Status.SessionID})
+			require.NoError(t, err)
+			require.Equal(t, created, unchanged)
+
+			rawStatus := readStoredSessionStatus(t, dir, name, created)
+			require.JSONEq(t, `"running"`, string(rawStatus["lastWorkState"]))
+
+			next := created
+			next.Status.LastWorkState = events.RequiresAction
+			updated, err := s.UpdateSession(next)
+			require.NoError(t, err)
+			require.Equal(t, events.RequiresAction, updated.Status.LastWorkState)
+			require.Equal(t, created.Metadata.Generation, updated.Metadata.Generation)
+			require.NotEqual(t, created.Metadata.ResourceVersion, updated.Metadata.ResourceVersion)
+			require.NoError(t, s.Close())
+
+			for _, readOnly := range []bool{true, false} {
+				reopened, err := backend.Open(dir, config, readOnly)
+				require.NoError(t, err)
+				got, err := reopened.GetSession(resource.SessionRef{SessionID: created.Status.SessionID})
+				require.NoError(t, err)
+				require.Equal(t, events.RequiresAction, got.Status.LastWorkState)
+				page, err := reopened.ListSessions(resource.SessionQuery{Namespace: "default"})
+				require.NoError(t, err)
+				require.Equal(t, []resource.Session{got}, page.Items)
+				require.NoError(t, reopened.Close())
+			}
+
+			s, err = backend.Open(dir, config, false)
+			require.NoError(t, err)
+			clearedInput := updated
+			clearedInput.Status.LastWorkState = ""
+			cleared, err := s.UpdateSession(clearedInput)
+			require.NoError(t, err)
+			require.Empty(t, cleared.Status.LastWorkState)
+			require.Equal(t, updated.Metadata.Generation, cleared.Metadata.Generation)
+			require.NotEqual(t, updated.Metadata.ResourceVersion, cleared.Metadata.ResourceVersion)
+			rawStatus = readStoredSessionStatus(t, dir, name, cleared)
+			_, present := rawStatus["lastWorkState"]
+			require.False(t, present, "empty lastWorkState must be omitted from stored JSON")
+			require.NoError(t, s.Close())
+
+			legacyPayload, err := json.Marshal(map[string]any{
+				"metadata": cleared.Metadata,
+				"spec":     cleared.Spec,
+				"status": map[string]any{
+					"sessionId": cleared.Status.SessionID,
+					"state":     cleared.Status.State,
+				},
+			})
+			require.NoError(t, err)
+			writeSessionPayload(t, dir, name, cleared, legacyPayload)
+
+			for _, readOnly := range []bool{true, false} {
+				reopened, err := backend.Open(dir, config, readOnly)
+				require.NoError(t, err)
+				legacy, err := reopened.GetSession(resource.SessionRef{SessionID: cleared.Status.SessionID})
+				require.NoError(t, err)
+				require.Empty(t, legacy.Status.LastWorkState)
+				encoded, err := json.Marshal(legacy.Status)
+				require.NoError(t, err)
+				require.NotContains(t, string(encoded), "lastWorkState")
+				if !readOnly {
+					legacy.Status.LastWorkState = events.Running
+					migrated, err := reopened.UpdateSession(legacy)
+					require.NoError(t, err)
+					require.Equal(t, events.Running, migrated.Status.LastWorkState)
+					cleared = migrated
+				}
+				require.NoError(t, reopened.Close())
+			}
+
+			corrupted := cleared
+			corrupted.Status.LastWorkState = events.Idle
+			writeStoredSession(t, dir, name, corrupted)
+			for _, readOnly := range []bool{true, false} {
+				_, err := backend.Open(dir, config, readOnly)
+				require.ErrorContains(t, err, "invalid stored Session lastWorkState")
+				require.ErrorIs(t, err, runtime.ErrInvalidArgument)
+			}
+		})
+	}
+}
+
+func readStoredSessionStatus(t *testing.T, dir, backendName string, session resource.Session) map[string]json.RawMessage {
+	t.Helper()
+	var payload []byte
+	switch backendName {
+	case "sqlite":
+		db, err := sql.Open("sqlite", filepath.Join(dir, "metadata-authority.sqlite"))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, db.Close()) }()
+		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE session_id=?", session.Status.SessionID).Scan(&payload))
+	case "file":
+		var err error
+		payload, err = os.ReadFile(filepath.Join(dir, "sessions", session.Metadata.Namespace, session.Metadata.Name, "state.json"))
+		require.NoError(t, err)
+	default:
+		t.Fatalf("unknown backend %q", backendName)
+	}
+	var envelope struct {
+		Status map[string]json.RawMessage `json:"status"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &envelope))
+	return envelope.Status
+}
+
 func writeStoredSession(t *testing.T, dir, backendName string, session resource.Session) {
 	t.Helper()
 	payload, err := json.Marshal(session)

@@ -184,6 +184,9 @@ type lane struct {
 	nativeCloseErr      error // Explicit Close result when native release is proven.
 	observedState       events.SessionState
 	stateObserved       bool
+	stateVersion        uint64
+	lastWorkState       events.SessionState
+	workStateCaptured   bool
 	session             resource.Session
 	source              events.Source
 	queue               *deliveryQueue
@@ -520,7 +523,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	if r.Spec.Archived {
 		return resource.SessionCreated{}, runtime.InvalidArgument("session archived flag is read-only on creation")
 	}
-	if r.Status.SessionID != "" || r.Status.State != "" || r.Status.AppliedGeneration != 0 || r.Status.RuntimeGeneration != 0 || r.Status.Capabilities != nil || r.Status.EffectiveTools != nil {
+	if r.Status.SessionID != "" || r.Status.State != "" || r.Status.LastWorkState != "" || r.Status.AppliedGeneration != 0 || r.Status.RuntimeGeneration != 0 || r.Status.Capabilities != nil || r.Status.EffectiveTools != nil {
 		return resource.SessionCreated{}, runtime.InvalidArgument("system status is read-only")
 	}
 	if !validName(r.Spec.RuntimeRef) {
@@ -772,15 +775,26 @@ func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) 
 		s.mu.Lock()
 		l := s.reusableLaneLocked(session, nil)
 		s.mu.Unlock()
-		session.Status.State, _ = s.currentSessionState(session, l)
+		session.Status.State, session.Status.LastWorkState, _ = s.currentSessionState(session, l)
 	}
 	return session, nil
 }
 
 // The boolean reports whether the same lane is still reusable after Status.
-func (s *Service) currentSessionState(session resource.Session, l *lane) (events.SessionState, bool) {
+func (s *Service) currentSessionState(session resource.Session, l *lane) (events.SessionState, events.SessionState, bool) {
+	fallbackLastWork := func() events.SessionState {
+		if run := s.runs[session.Spec.RuntimeRef]; run != nil {
+			if existing := run.lanes[session.Status.SessionID]; existing != nil && sameSessionIdentity(existing.session.Metadata, session) {
+				return existing.currentLastWorkStateLocked(session)
+			}
+		}
+		return workStateFromPersisted(session.Status)
+	}
 	if l == nil {
-		return events.Unknown, false
+		s.mu.Lock()
+		lastWork := fallbackLastWork()
+		s.mu.Unlock()
+		return events.Unknown, lastWork, false
 	}
 	// A reconnect can keep the stream open without publishing a transition
 	// on loss or recovery. Use the SDK snapshot only to veto stale state,
@@ -789,12 +803,12 @@ func (s *Service) currentSessionState(session resource.Session, l *lane) (events
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.reusableLaneLocked(session, nil) != l {
-		return events.Unknown, false
+		return events.Unknown, fallbackLastWork(), false
 	}
 	if !l.stateObserved || current == events.Unknown || l.observedState == events.Idle && current != events.Idle {
-		return events.Unknown, true
+		return events.Unknown, l.currentLastWorkStateLocked(session), true
 	}
-	return l.observedState, true
+	return l.observedState, "", true
 }
 
 func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error) {
@@ -963,6 +977,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		queued, business := l.queue.depth()
 		businessOverload := entry.business && business > queueCapacity
 		if businessOverload && queued+l.historyLookahead >= queueCapacity && !l.overloaded && !l.closing {
+			l.captureWorkStateLocked(l.session)
 			l.overloaded = true
 			l.closing = true
 			diagnostic, diagnosticErr := events.NewEvent(events.EventBase{
@@ -1191,14 +1206,6 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		}
 		if duplicate {
 			continue
-		}
-		if update, ok := e.Payload().(events.StateUpdate); ok && e.Replay == nil {
-			s.mu.Lock()
-			if !l.closing && l.source.SameRun(e.Source()) {
-				l.stateObserved = true
-				l.observedState = update.State
-			}
-			s.mu.Unlock()
 		}
 		if !publicationFailed {
 			err := s.publish(l.session, e)
@@ -1505,7 +1512,26 @@ func (retained *retainedDelivery) tryHandoffLocked(l *lane) bool {
 // Called only by the original opening owner. Stop waits op.done before touching
 // this lane, so late cleanup must not wait on Stop's runtime operation mutex.
 func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane) error {
+	var (
+		sampled       bool
+		sampleVersion uint64
+		sdkState      events.SessionState
+	)
 	s.mu.Lock()
+	if l.canSampleBindingStatusLocked(run) {
+		sampled = true
+		sampleVersion = l.stateVersion
+		binding := l.binding
+		s.mu.Unlock()
+		sdkState = binding.Status().State
+		s.mu.Lock()
+	}
+	var captured events.SessionState
+	if sampled && !run.processExited && !l.processExited {
+		captured = l.captureWorkStateWithSampleLocked(l.session, sdkState, sampleVersion)
+	} else {
+		captured = l.captureWorkStateLocked(l.session)
+	}
 	l.closing = true
 	l.settlingDelivery = true
 	if retained := l.binding.blocked; retained != nil && retained.owner == l {
@@ -1515,7 +1541,10 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 	s.mu.Unlock()
 	flushUsage()
 	ref := resource.SessionRef{SessionID: l.session.Status.SessionID}
-	if _, err := s.sessionStatus(ref, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
+	if _, err := s.sessionStatus(ref, func(r *resource.Session) {
+		r.Status.State = "closing"
+		r.Status.LastWorkState = captured
+	}); err != nil {
 		return err
 	}
 	if err := l.binding.release(ctx, false); err != nil {

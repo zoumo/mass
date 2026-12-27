@@ -113,6 +113,8 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		l.source = native.Source
 		l.nativeClosed = true
 		l.nativeCloseErr = nil
+		l.lastWorkState = workStateFromPersisted(r.Status)
+		l.workStateCaptured = true
 		l.closing = true
 		l.releasing = true
 		s.clearContextBindingLocked(l)
@@ -126,7 +128,13 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	if err := s.flushOpening(ctx, l, op); err != nil {
 		return resource.Session{}, err
 	}
-	if _, err = s.sessionStatus(resource.SessionRef{SessionID: native.SessionID}, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
+	s.mu.Lock()
+	captured := l.captureWorkStateLocked(r)
+	s.mu.Unlock()
+	if _, err = s.sessionStatus(resource.SessionRef{SessionID: native.SessionID}, func(r *resource.Session) {
+		r.Status.State = "closing"
+		r.Status.LastWorkState = captured
+	}); err != nil {
 		return resource.Session{}, err
 	}
 	reason := ""

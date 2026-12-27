@@ -26,11 +26,18 @@ func (s *Service) watchCore(ctx context.Context, run *runBinding) {
 
 func (s *Service) releaseExitedRuntime(ctx context.Context, run *runBinding, exit agent.ProcessExit) {
 	s.mu.Lock()
-	if s.runs[run.runtimeName] != run || run.processExited || run.stopping {
+	if s.runs[run.runtimeName] != run || run.processExited {
 		s.mu.Unlock()
 		return
 	}
 	run.processExited = true
+	for _, l := range run.lanes {
+		l.captureWorkStateLocked(l.session)
+	}
+	if run.stopping {
+		s.mu.Unlock()
+		return
+	}
 	attempt := s.startStopLocked(ctx, run)
 	s.mu.Unlock()
 	log := slog.With("scope", "runtime", "runtime", run.runtimeName, "run_id", run.id, "provider", run.provider, "wait_succeeded", exit.WaitErr == nil)
@@ -100,6 +107,7 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 		s.mu.Unlock()
 		return
 	}
+	l.captureWorkStateLocked(l.session)
 	l.processExited = true
 	l.releasing = true
 	s.invalidateIdleLocked(l)
@@ -133,6 +141,7 @@ func (s *Service) observationLost(run *runBinding, l *lane, native runtime.Sessi
 		if session.Metadata.UID != l.session.Metadata.UID || session.Status.State == "closing" || session.Status.State == "offline" {
 			return
 		}
+		session.Status.LastWorkState = l.captureWorkStateLocked(*session)
 		session.Status.State = events.Unknown
 		session.Status.Reason = sessionObservationLost
 	})
