@@ -257,18 +257,84 @@ func TestSupervisorServeZeroConfig(t *testing.T) {
 }
 
 func TestSupervisorServeExplicitMASSDoesNotFallBack(t *testing.T) {
+	testSupervisorBootstrapMASSDoesNotFallBack(t, false)
+}
+
+func TestSupervisorServeMissingBootstrapMASSCredentialDoesNotFallBack(t *testing.T) {
+	testSupervisorBootstrapMASSDoesNotFallBack(t, true)
+}
+
+func testSupervisorBootstrapMASSDoesNotFallBack(t *testing.T, missingCredential bool) {
+	t.Helper()
 	fixture := newServeFixture(t)
+	var requests atomic.Int64
 	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer external.Close()
+	massEndpoint, err := client.WebSocketEndpoint("ws" + strings.TrimPrefix(external.URL, "http"))
+	require.NoError(t, err)
+	raw := fmt.Sprintf("massd:\n  endpoint: %s\n", massEndpoint)
+	if missingCredential {
+		raw += "  tokenFile: missing-external.token\n"
+	}
 	config := filepath.Join(fixture.root, "core.yaml")
-	require.NoError(t, os.WriteFile(config, []byte("massd:\n  endpoint: ws"+strings.TrimPrefix(external.URL, "http")+"/jsonrpc\n"), 0o600))
+	require.NoError(t, os.WriteFile(config, []byte(raw), 0o600))
 	process, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0", "--core-config", config)
-	observation := fixture.awaitCore(t, endpoint, "backoff", "")
-	require.Equal(t, "massd_unavailable", observation.Core.Reason)
+	first := fixture.awaitCore(t, endpoint, "backoff", "")
+	require.Equal(t, "massd_unavailable", first.Core.Reason)
+	require.NotNil(t, first.Core.RetryAt)
 	require.NoDirExists(t, filepath.Join(fixture.home, ".massd"))
 	stopSupervisorFixture(t, process, endpoint)
+	require.FileExists(t, filepath.Join(fixture.state, "core-config.json"))
+	require.NoError(t, os.Remove(config))
+
+	var sharedIdentity string
+	var sharedSocket os.FileInfo
+	if !missingCredential {
+		standaloneConfig := filepath.Join(fixture.root, "standalone.yaml")
+		standaloneYAML := fmt.Sprintf("listen: 127.0.0.1:0\nexternalURL: http://127.0.0.1:23999\ndataDir: %s\n", filepath.Join(fixture.root, "standalone"))
+		require.NoError(t, os.WriteFile(standaloneConfig, []byte(standaloneYAML), 0o600))
+		standalone := fixture.launch(t, "core", "serve", "--config", standaloneConfig, "--shared-massd")
+		stopSupervisorFixture(t, standalone, standalone.startup(t).Endpoint)
+		sharedIdentity = fixture.identity(t)
+		sharedSocket, err = os.Lstat(fixture.socket)
+		require.NoError(t, err)
+	}
+	beforeRestart := requests.Load()
+	if !missingCredential {
+		require.Positive(t, beforeRestart, "first startup must attempt the explicit external endpoint")
+	}
+
+	restarted, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
+	second := fixture.awaitCore(t, endpoint, "backoff", "")
+	require.Equal(t, first.DeploymentID, second.DeploymentID)
+	require.Equal(t, "massd_unavailable", second.Core.Reason)
+	require.NotNil(t, second.Core.RetryAt)
+	if missingCredential {
+		require.Zero(t, requests.Load(), "neither startup may dial without the required credential")
+		require.NoDirExists(t, filepath.Join(fixture.home, ".massd"))
+	} else {
+		require.Greater(t, requests.Load(), beforeRestart, "restart must attempt the saved external endpoint even with shared MASS available")
+		require.Equal(t, sharedIdentity, fixture.identity(t))
+		socket, err := os.Lstat(fixture.socket)
+		require.NoError(t, err)
+		require.True(t, os.SameFile(sharedSocket, socket))
+	}
+	fixture.cli(t, endpoint, "stop")
+	fixture.awaitCore(t, endpoint, "stopped", "")
+	var saved corehttp.ConfigView
+	require.NoError(t, json.Unmarshal(fixture.cli(t, endpoint, "core-config"), &saved))
+	require.EqualValues(t, 1, saved.SavedRevision)
+	require.Zero(t, saved.AppliedRevision)
+	require.Zero(t, saved.LastEffectiveRevision)
+	require.Contains(t, saved.ConfigYAML, massEndpoint)
+	if missingCredential {
+		require.Contains(t, saved.ConfigYAML, "tokenFile: missing-external.token")
+	}
+	require.Equal(t, &corehttp.ConfigFailure{Revision: 1, Reason: "massd_unavailable"}, saved.LastFailure)
+	stopSupervisorFixture(t, restarted, endpoint)
 }
 
 func TestSupervisorServeConfiguredSharedRuntimes(t *testing.T) {
