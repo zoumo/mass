@@ -37,11 +37,6 @@ type intent struct {
 	LogDiagnostics *logDiagnostics          `json:"logDiagnostics,omitempty"`
 }
 
-func NewDeployment(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, stateFile))
-	return errors.Is(err, os.ErrNotExist)
-}
-
 type TriggerSpec struct {
 	Kind string `json:"kind"`
 	Seed string `json:"seed"`

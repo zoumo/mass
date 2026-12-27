@@ -84,7 +84,8 @@ func newSupervisor() *cobra.Command {
 					return err
 				}
 				coreDir := filepath.Join(dir, "core")
-				if err := preflightSupervisorBootstrap(dir, configPath, triggers); err != nil {
+				seed, err := preflightSupervisorBootstrap(dir, configPath, triggers)
+				if err != nil {
 					return err
 				}
 				listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listen)
@@ -103,27 +104,8 @@ func newSupervisor() *cobra.Command {
 				evidenceToken := rand.Text()
 				watchdogDir := filepath.Join(dir, "watchdog")
 				prepare := func(startup context.Context, origin, generation string) (childproc.Spec, error) {
-					initialized, err := coreserver.ComponentConfigInitialized(coreDir)
-					if err != nil {
-						return childproc.Spec{}, model.Problem("invalid_argument", "cannot inspect Core configuration")
-					}
 					deadline, _ := startup.Deadline()
-					input := managedCoreConfig{Token: configToken, WatchdogEvidenceToken: evidenceToken, Deadline: deadline}
-					if !initialized {
-						seed, config, err := supervisorCoreSeed(configPath, coreDir, origin, generation)
-						if err != nil {
-							return childproc.Spec{}, err
-						}
-						if err := config.CheckCoreInputs(); err != nil {
-							return childproc.Spec{}, err
-						}
-						if config.Massd != nil {
-							if err := config.Massd.Probe(startup); err != nil {
-								return childproc.Spec{}, err
-							}
-						}
-						input.Seed = seed
-					}
+					input := managedCoreConfig{Token: configToken, WatchdogEvidenceToken: evidenceToken, Deadline: deadline, Seed: seed}
 					data, err := json.Marshal(input)
 					if err != nil {
 						return childproc.Spec{}, err
@@ -193,43 +175,46 @@ func newSupervisor() *cobra.Command {
 	return command
 }
 
-func preflightSupervisorBootstrap(dir, corePath string, triggers map[string]supervisor.TriggerSpec) error {
+func preflightSupervisorBootstrap(dir, corePath string, triggers map[string]supervisor.TriggerSpec) (string, error) {
 	if err := supervisor.CheckStateRoot(dir); err != nil {
-		return err
+		return "", err
 	}
 	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
-		return fmt.Errorf("refusing non-directory or aliased deployment path %q", dir)
+		return "", fmt.Errorf("refusing non-directory or aliased deployment path %q", dir)
 	}
 	origin := "http://" + supervisorListen
 	coreDir := filepath.Join(dir, "core")
+	seed := "{}\n"
 	if corePath != "" {
+		data, err := readPrivateRegularFile(corePath, corehttp.MaxConfigBytes, false)
+		if err != nil {
+			return "", model.Problem("invalid_argument", "cannot read Core configuration")
+		}
+		seed = string(data)
+		config, err := coreserver.LoadSupervisorConfig(corePath, strings.NewReader(seed), origin, coreDir, "")
+		if err != nil {
+			return "", err
+		}
 		initialized, err := coreserver.ComponentConfigInitialized(coreDir)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if !initialized {
-			_, config, err := supervisorCoreSeed(corePath, coreDir, origin, "")
-			if err != nil {
-				return err
-			}
 			if err := config.CheckObservationInputs(); err != nil {
-				return err
+				return "", err
 			}
 		}
-	}
-	if !supervisor.NewDeployment(dir) {
-		return nil
 	}
 	for id, spec := range triggers {
 		raw, err := triggerSeed(spec.Seed)()
 		if err != nil {
-			return fmt.Errorf("Trigger %q needs a distinct regular bootstrap file outside the deployment without aliases: %w", id, err)
+			return "", fmt.Errorf("Trigger %q needs a distinct regular bootstrap file outside the deployment without aliases: %w", id, err)
 		}
 		if _, err := loadSupervisedTrigger(spec, raw, filepath.Join(dir, "triggers", id), origin, nil); err != nil {
-			return fmt.Errorf("Trigger %q: %w", id, err)
+			return "", fmt.Errorf("Trigger %q: %w", id, err)
 		}
 	}
-	return nil
+	return seed, nil
 }
 
 func deploymentDir(dir string) (string, error) {
@@ -284,19 +269,6 @@ func coreConfigSource(coreDir, source string) string {
 		return filepath.Join(filepath.Dir(coreDir), "core.yaml")
 	}
 	return source
-}
-
-func supervisorCoreSeed(source, coreDir, origin, generation string) (string, coreserver.Config, error) {
-	seed := "{}\n"
-	if source != "" {
-		data, err := readPrivateRegularFile(source, corehttp.MaxConfigBytes, false)
-		if err != nil {
-			return "", coreserver.Config{}, model.Problem("invalid_argument", "cannot read Core configuration")
-		}
-		seed = string(data)
-	}
-	config, err := coreserver.LoadSupervisorConfig(coreConfigSource(coreDir, source), strings.NewReader(seed), origin, coreDir, generation)
-	return seed, config, err
 }
 
 func supervisorCoreEnvironment(environment []string) []string {

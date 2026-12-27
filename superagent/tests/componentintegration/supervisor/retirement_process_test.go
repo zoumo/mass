@@ -148,3 +148,57 @@ func TestRetiredEntrypointsLeaveLegacyDataUntouched(t *testing.T) {
 		t.Logf("rejected %q, waited pid=%d pgid=%d, files unchanged and port reusable", label, command.Process.Pid, command.Process.Pid)
 	}
 }
+
+func TestInitializedSupervisorRejectsRetiredBootstrap(t *testing.T) {
+	fixture := newServeFixture(t)
+	bootstrap := filepath.Join(fixture.root, "bootstrap")
+	require.NoError(t, os.Mkdir(bootstrap, 0o700))
+	coreSeed := filepath.Join(bootstrap, "core.yaml")
+	triggerSeed := filepath.Join(bootstrap, "trigger.yaml")
+	retired := filepath.Join(bootstrap, "old-stack.yaml")
+	const legacyYAML = "core: {dataDir: ./old}\ntriggers: {dws: {}}\nwatchdog: {interval: 1m}\n"
+	corefixture.WriteFile(t, coreSeed, fmt.Sprintf("massd: {endpoint: 'ws://127.0.0.1:1/jsonrpc', socket: %q, tokenFile: missing.token}\n", filepath.Join(bootstrap, "mass.sock")))
+	corefixture.WriteFile(t, triggerSeed, dwsSupervisorYAML("alpha", "ask"))
+	corefixture.WriteFile(t, retired, legacyYAML)
+	trigger := "alpha:dws:" + triggerSeed
+
+	first, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0", "--core-config", coreSeed, "--trigger", trigger)
+	original := fixture.awaitCore(t, endpoint, "backoff", "")
+	require.Equal(t, "massd_unavailable", original.Core.Reason)
+	require.True(t, original.Triggers["alpha"].Enabled)
+	stopSupervisorFixture(t, first, endpoint)
+	require.FileExists(t, filepath.Join(fixture.state, "core-config.json"))
+
+	restart := func(flags ...string) {
+		process, endpoint := fixture.startSupervisor(t, append([]string{"--listen", "127.0.0.1:0"}, flags...)...)
+		status := fixture.awaitCore(t, endpoint, "backoff", "")
+		require.Equal(t, original.DeploymentID, status.DeploymentID)
+		require.Equal(t, "massd_unavailable", status.Core.Reason)
+		require.True(t, status.Triggers["alpha"].Enabled)
+		stopSupervisorFixture(t, process, endpoint)
+	}
+	restart("--core-config", coreSeed, "--trigger", trigger)
+
+	reject := func(reason string, flags ...string) {
+		t.Helper()
+		stateBefore := retirementSnapshot(t, fixture.home)
+		inputBefore := retirementSnapshot(t, bootstrap)
+		process := fixture.launch(t, append([]string{"serve", "--listen", "127.0.0.1:0"}, flags...)...)
+		var exit *exec.ExitError
+		require.ErrorAs(t, process.wait(t), &exit)
+		require.Equal(t, 1, exit.ExitCode())
+		require.Empty(t, readFixtureFile(t, process.stdout), "must reject before publishing a listening frame")
+		require.Contains(t, readFixtureFile(t, process.logs), reason)
+		require.ErrorIs(t, syscall.Kill(-process.cmd.Process.Pid, 0), syscall.ESRCH)
+		require.Equal(t, stateBefore, retirementSnapshot(t, fixture.home))
+		require.Equal(t, inputBefore, retirementSnapshot(t, bootstrap))
+	}
+	reject("unknown or invalid fields", "--core-config", retired)
+	reject("invalid configuration YAML", "--trigger", "alpha:dws:"+retired)
+	corefixture.WriteFile(t, coreSeed, legacyYAML)
+	corefixture.WriteFile(t, triggerSeed, legacyYAML)
+	reject("unknown or invalid fields", "--core-config", coreSeed)
+	reject("invalid configuration YAML", "--trigger", trigger)
+	restart()
+	require.NoDirExists(t, filepath.Join(fixture.home, ".massd"))
+}
