@@ -7,9 +7,42 @@ credentials and origin rules. Requests already streaming through a Core
 generation disconnect when that generation retires. Core routes return
 `503 unavailable` while there is no ready generation.
 
+## Local deployment
+
+```sh
+superagent serve
+superagent deployment status
+```
+
+The default listen address is `127.0.0.1:24370`. The startup JSON frame
+reports the management address before Core is ready. The default state
+directory is `~/.superagent` (0700); its `management.token` (0600) is generated
+once and reused. The CLI uses that credential for numeric loopback endpoints.
+For a custom deployment use `serve --state-dir DIR --listen 127.0.0.1:PORT`
+and `deployment --state-dir DIR --endpoint http://127.0.0.1:PORT ...`.
+An explicit `--token-file` selects a provisioned credential instead.
+
+Core runs in its own supervised process. Without an explicit `massd`
+reference in the Core configuration, it discovers the user-owned instance at
+`~/.massd/run/massd.sock` or starts its sibling `massd` executable under the
+user owner lock. That daemon outlives both Core and Supervisor. An explicit
+MASS WebSocket endpoint, with an optional Unix socket and required private
+token file for that socket, is connect-only; connection or credential failure
+does not start the shared daemon. Configure Runtimes in MASS, not in Core YAML.
+A fresh shared daemon does not synthesize default Runtime records; existing
+Runtime definitions are retained.
+With shared MASS, the default Session namespace is derived from the deployment
+Core path; operators setting it explicitly must use a distinct namespace.
+
+The deployment root must be new, empty, or an existing Supervisor deployment.
+Do not point it at legacy `~/.mass` state, `~/.massd`, or path aliases.
+Nothing imports, merges, or moves old data. Backups, conflict decisions,
+migration, and rollback are external operations.
+
 | Method and path under `/apis/supervisor/v1` | CLI under `superagent deployment` | Result |
 | --- | --- | --- |
 | `GET /status` | `status` | `200`, current desired and observed state |
+| `GET /components/core/status` | `core-status` | `200`, Core slot observation |
 | `POST /deployment/start` | `start` | `202`, persist or retain running intent |
 | `POST /deployment/stop` | `stop` | `202`, persist or retain stopped intent |
 | `POST /components/core/restart` | `restart-core --request-id ID` | `202`, persist a new replacement intent once per ID |
@@ -44,7 +77,13 @@ Responses distinguish `desiredRunning` and `revision` from `core.state`.
 Observe `starting`, `ready`, `stopping`, `stopped`, `backoff`, or
 `blocked`. A `202` acknowledges intent, not readiness. Backoff includes
 `retryAt`; invalid Core configuration and occupied slots require intervention
-before restarting. Supervisor normally preserves intent on shutdown and waits
+before restarting. To correct a blocked configuration, stop the deployment,
+wait for cleanup, save a corrected revision, and start it again.
+`GET /status` also reports `executionState` while Core is ready:
+`not_configured` means a referenced Runtime does not exist; `unavailable`
+means the observation could not be confirmed; `configured` confirms Runtime
+references only, not provider credentials or Agent execution. Zero config
+does not provision or start Agents. Supervisor preserves intent on shutdown and waits
 for Core cleanup. After unexpected Supervisor loss, it waits for evidence that
 the old Core settled and exited. With no such evidence, or if process cleanup
 reported uncertainty, it reports `cleanup_unknown` and rejects replacement
@@ -56,7 +95,8 @@ files to bypass the check.
 Save takes `{"expectedRevision":1,"configYaml":"..."}`. Apply takes
 `{"expectedRevision":2}` and uses its own idempotency-key space. Writes with a
 stale revision return `409`. Use credential file references, never literal
-secrets. Relative paths resolve against the original bootstrap file's directory.
+secrets. Relative paths resolve against the original bootstrap file's directory,
+or against the deployment directory when starting without `--core-config`.
 After initialization Core uses its private revision record; changing the
 bootstrap file does not edit the deployment.
 
@@ -65,16 +105,21 @@ serving requests (zero when stopped). `lastEffectiveRevision` remains visible
 when stopped. `pendingRestart` indicates a saved revision different from the
 last effective one. On startup, Core tries the saved revision. If it fails
 and an effective revision exists, Core records `lastFailure` and starts the
-last effective revision without overwriting the saved YAML. Save a corrected
-revision before applying again. A request accepted with `202` still requires
+last effective revision without overwriting the saved YAML when recovery does
+not revert an explicit MASS connection to shared discovery. MASS connection
+and credential failures while starting a saved revision report
+`massd_unavailable` and retry the saved
+revision without fallback. Save a corrected revision before applying again.
+A request accepted with `202` still requires
 readback after the replacement becomes ready.
 
 Config I/O uses the running Core while ready, or the same Core configuration
 owner under the slot lock after the deployment has stopped. During a transition
 with neither owner available, retry the read after readiness or confirmed
 stop. With no Supervisor running and saved deployment intent stopped, use
-`superagent core-config read --state-dir DIR --config BOOTSTRAP` or
-`superagent core-config save --state-dir DIR --config BOOTSTRAP --expected-revision N --file PATH`.
+`superagent core-config read --state-dir DIR` or
+`superagent core-config save --state-dir DIR --expected-revision N --file PATH`.
+Pass `--config BOOTSTRAP` only when initializing offline from a bootstrap file.
 The offline command neither starts Core nor changes deployment intent.
 
 New Tickets record the selected template name, version and resolved profile
@@ -87,7 +132,7 @@ requires operator confirmation.
 ## Trigger instances
 
 On first enrollment, pass one `--trigger ID:KIND:CONFIG` per instance to
-`superagent supervisor`. IDs match `[a-z0-9][a-z0-9-]{0,47}`; the limit is
+`superagent serve`. IDs match `[a-z0-9][a-z0-9-]{0,47}`; the limit is
 16 instances. Kind is `dws` or `github` and does not have to be unique.
 Use distinct bootstrap files outside the deployment. Duplicate IDs, file
 aliases and existing unowned Trigger state are rejected. The inventory is
@@ -128,8 +173,7 @@ instance while retaining the failed saved revision for diagnosis.
 
 ## Watchdog
 
-Enroll the optional Watchdog with `superagent supervisor --watchdog` alongside
-the required deployment flags. Enrollment persists in a separate slot under
+Enroll the optional Watchdog with `superagent serve --watchdog`. Enrollment persists in a separate slot under
 `STATE_DIR/watchdog`; repeating the flag does not reenable a disabled slot.
 An unenrolled deployment omits `watchdog` from status and its Watchdog
 management paths return `404`. The settings YAML accepts `runtime`,
@@ -138,6 +182,9 @@ disables periodic checks without disabling manual rounds or pending cleanup.
 Start and stop persist slot enablement; disabled slots do not run checks.
 Save and apply use the Core revision bodies. When fully stopped or disabled,
 the configuration is read or written under the Watchdog instance lock.
+With Supervisor offline after a confirmed stop, use
+`superagent watchdog config --deployment-dir DIR`, adding
+`--expected-revision N --file PATH` to save.
 
 Supervisor starts Watchdog after Core is ready and drains Watchdog and Triggers
 before stopping Core. Core replacement leaves Watchdog running: it reports
@@ -149,10 +196,29 @@ Observe `pendingRound`, `outcomeUnknown` and `releaseUnconfirmed` to distinguish
 an incomplete result from an unreleased Session. Unconfirmed process cleanup
 also blocks replacement of that Watchdog generation.
 
-Standalone deployments can use `superagent watchdog serve` with an explicit
+## Standalone components
+
+| Component | Foreground entry |
+| --- | --- |
+| Core | `superagent core serve --config CORE.yaml` with explicit `massd`, or `--shared-massd` |
+| DWS or GitHub Trigger | `superagent triggers KIND serve --config TRIGGER.yaml` with the standalone adapter's Core endpoint and Trigger credential |
+| Watchdog | `superagent watchdog serve --state-dir DIR --core-endpoint ORIGIN --massd-endpoint URL --token-file CONTROL --evidence-token-file EVIDENCE` |
+
+Standalone components own their own state and do not follow Supervisor
+start, stop, or restart. Keep their mutable paths separate from managed slots.
+Standalone Watchdog requires an explicit
 Core origin, external MASS endpoint, private Watchdog control token file and
 private evidence token file. Set Core's `watchdogEvidenceTokenFile` to the
 corresponding file; this token does not grant operator or Trigger permissions.
 Use `superagent watchdog run` for a single check and `superagent watchdog config`
-against the stopped component's state directory. The default Core `serve`
-and legacy Compose entry points do not change in this configuration.
+against the stopped component's state directory.
+
+## Caller migration
+
+Switch callers of the old direct Core entry to `core serve`, and callers of
+the interim explicit Supervisor command to `serve --core-config CORE.yaml`.
+Replace Compose invocations with `serve` and its component-specific
+configuration and deployment actions above. Deployment API actions use
+the same result/error envelope for CLI, Web and App; Core business routes
+remain on the same origin with independent Core authorization. Retire all
+legacy entry points in the same release as the caller switch.

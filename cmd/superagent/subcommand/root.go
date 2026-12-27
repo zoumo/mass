@@ -52,8 +52,10 @@ func writeCommandError(output io.Writer, err error) {
 }
 
 func New() *cobra.Command {
-	root := &cobra.Command{Use: "superagent", Short: "Superagent Core and Trigger administration", SilenceUsage: true, SilenceErrors: true}
-	root.AddCommand(newCore(false), newCore(true), newCompose(), newTriggers(false), newTriggers(true), &cobra.Command{
+	root := &cobra.Command{Use: "superagent", Short: "Superagent deployment and component administration", SilenceUsage: true, SilenceErrors: true}
+	core := &cobra.Command{Use: "core", Short: "Run Core independently of Supervisor"}
+	core.AddCommand(newCore(false, false))
+	root.AddCommand(core, newCore(true, false), newCompose(), newTriggers(false), newTriggers(true), &cobra.Command{
 		Use:   "openapi",
 		Short: "Export the Superagent HTTP API as OpenAPI JSON",
 		Args:  cobra.NoArgs,
@@ -130,7 +132,7 @@ func New() *cobra.Command {
 	}
 	root.AddCommand(observe)
 	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog(), newMCP())
-	root.AddCommand(newSupervisor(), newDeployment(), newOfflineCoreConfig(), newSupervisedTrigger(), newOfflineTriggerConfig(), newWatchdogServe(true))
+	root.AddCommand(newSupervisor(false), newSupervisor(true), newDeployment(), newOfflineCoreConfig(), newSupervisedTrigger(), newOfflineTriggerConfig(), newWatchdogServe(true))
 	return root
 }
 
@@ -183,6 +185,9 @@ func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config, 
 	server, err := coreserver.StartWithContext(ctx, config, telemetry.options)
 	if err != nil {
 		if config.ComponentConfig != nil && ctx.Err() == nil {
+			if errors.Is(err, coreserver.ErrMASSCredential) {
+				return failSupervisedMASS(ctx, cmd, parent, config, err)
+			}
 			return errors.Join(err, config.ComponentConfig.Finish(config.ComponentConfigRevision, "startup_failed"))
 		}
 		return err

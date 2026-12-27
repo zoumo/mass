@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,8 @@ import (
 )
 
 const embeddedMassdDir = "massd"
+
+var ErrMASSCredential = errors.New("MASS credential unavailable")
 
 type MassdConfig struct {
 	Endpoint  string `mapstructure:"endpoint"`
@@ -82,16 +85,16 @@ func (c *MassdConfig) validateEndpoint() error {
 
 func (c *MassdConfig) loadToken() error {
 	if c.TokenFile != "" {
-		b, err := readPrivate(c.TokenFile)
+		data, err := readPrivate(c.TokenFile)
 		if err != nil {
-			return model.Problem("invalid_argument", "massd.tokenFile must be a readable private regular file")
+			return fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "massd.tokenFile must be a readable private regular file"))
 		}
-		c.token = strings.TrimSpace(string(b))
+		c.token = strings.TrimSpace(string(data))
 		if c.token == "" {
-			return model.Problem("invalid_argument", "empty massd tokenFile")
+			return fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "empty massd tokenFile"))
 		}
 		if c.Socket != "" && strings.ContainsAny(c.token, " \t\r\n") {
-			return model.Problem("invalid_argument", "massd.tokenFile must contain one Bearer token")
+			return fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "massd.tokenFile must contain one Bearer token"))
 		}
 	}
 	return nil

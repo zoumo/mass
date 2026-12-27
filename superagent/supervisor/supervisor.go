@@ -30,6 +30,7 @@ const (
 type Config struct {
 	StateDir              string
 	Token                 string
+	OpenToken             func() (string, error)
 	StartupTimeout        time.Duration
 	PrepareCore           func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
 	CoreConfigToken       string
@@ -44,6 +45,7 @@ type Config struct {
 }
 
 var errConfigurationUnavailable = errors.New("component configuration unavailable")
+var errMassdUnavailable = errors.New("massd unavailable")
 
 type Status struct {
 	DeploymentID      string                   `json:"deploymentId"`
@@ -51,6 +53,7 @@ type Status struct {
 	Revision          uint64                   `json:"revision"`
 	OperationRevision uint64                   `json:"operationRevision,omitempty"`
 	Core              CoreStatus               `json:"core"`
+	ExecutionState    string                   `json:"executionState,omitempty"`
 	Triggers          map[string]TriggerStatus `json:"triggers,omitempty"`
 	Watchdog          *WatchdogStatus          `json:"watchdog,omitempty"`
 	Degraded          bool                     `json:"degraded,omitempty"`
@@ -89,6 +92,15 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		return err
 	}
 	defer func() { result = errors.Join(result, lock.Close()) }()
+	if config.OpenToken != nil {
+		config.Token, err = config.OpenToken()
+		if err != nil {
+			return err
+		}
+	}
+	if config.Token == "" {
+		return errors.New("Supervisor requires a management credential")
+	}
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	service := &service{
@@ -171,7 +183,8 @@ func (s *service) snapshot() Status {
 	if core.State == "ready" && (s.route == nil || !s.route.active()) {
 		core.State = "stopping"
 	}
-	result := Status{DeploymentID: s.intent.DeploymentID, DesiredRunning: s.intent.Running, Revision: s.intent.Revision, Core: core}
+	result := Status{DeploymentID: s.intent.DeploymentID, DesiredRunning: s.intent.Running, Revision: s.intent.Revision, Core: core,
+		Degraded: (s.intent.Running && core.State != "ready") || core.Reason == "cleanup_unknown"}
 	if len(s.triggers) != 0 {
 		result.Triggers = make(map[string]TriggerStatus, len(s.triggers))
 	}
@@ -472,6 +485,9 @@ func startupEndpoint(line, generation string) (*url.URL, error) {
 	}
 	if frame.Status == "configuration_unavailable" {
 		return nil, errConfigurationUnavailable
+	}
+	if frame.Status == "massd_unavailable" {
+		return nil, errMassdUnavailable
 	}
 	if frame.Status != "ready" {
 		return nil, errors.New("invalid Core startup status")

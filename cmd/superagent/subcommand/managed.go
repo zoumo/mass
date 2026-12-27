@@ -49,7 +49,7 @@ func componentSignals(cmd *cobra.Command, managed bool, parentPID int, grace tim
 	return childproc.RunWithParent(ctx, parentPID, grace, run)
 }
 
-func newCore(managed bool) *cobra.Command {
+func newCore(managed, legacy bool) *cobra.Command {
 	var config string
 	var parentPID int
 	var composed bool
@@ -81,6 +81,22 @@ func newCore(managed bool) *cobra.Command {
 			}
 			if err != nil {
 				return err
+			}
+			if !managed && !legacy && !shared && loaded.Massd == nil {
+				return model.Problem("invalid_argument", "standalone Core requires external massd or --shared-massd")
+			}
+			if !managed && !legacy {
+				if _, err := os.Lstat(filepath.Join(loaded.DataDir, "massd")); !errors.Is(err, os.ErrNotExist) {
+					return model.Problem("invalid_argument", "standalone Core cannot use an existing embedded MASS data directory")
+				}
+				for _, path := range []string{loaded.DataDir, loaded.Sessions.Router.Workspace} {
+					if err := supervisor.CheckStateRoot(path); err != nil {
+						return err
+					}
+					if physical, err := resolveComposePath(path); err != nil || physical != path {
+						return model.Problem("invalid_argument", "standalone Core data and workspace must not contain symlink aliases")
+					}
+				}
 			}
 			if statusSocket != "" || len(statusTriggers) != 0 {
 				if !composed || statusSocket == "" {
@@ -143,8 +159,18 @@ func runSupervisedCore(ctx context.Context, cmd *cobra.Command, parent *childpro
 	loaded, err := component.Begin(generation)
 	if err == nil {
 		probe, cancel := context.WithDeadline(ctx, input.Deadline)
-		err = loaded.Massd.Probe(probe)
+		if loaded.Massd == nil {
+			err = resolveMassd(probe, &loaded, true, false)
+		} else {
+			err = loaded.Massd.Probe(probe)
+		}
 		cancel()
+		if err != nil {
+			return failSupervisedMASS(ctx, cmd, parent, loaded, err)
+		}
+	}
+	if errors.Is(err, coreserver.ErrMASSCredential) {
+		return failSupervisedMASS(ctx, cmd, parent, loaded, err)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -169,6 +195,14 @@ func runSupervisedCore(ctx context.Context, cmd *cobra.Command, parent *childpro
 		return parent.Check()
 	}
 	return runCore(ctx, cmd, loaded, parent)
+}
+
+func failSupervisedMASS(ctx context.Context, cmd *cobra.Command, parent *childproc.Parent, loaded coreserver.Config, cause error) error {
+	failure := loaded.ComponentConfig.Finish(loaded.ComponentConfigRevision, "massd_unavailable")
+	if ctx.Err() != nil {
+		return failure
+	}
+	return errors.Join(cause, failure, coreStartupStatus(cmd, parent, loaded.SupervisorGeneration, "massd_unavailable"))
 }
 
 func coreStartupStatus(cmd *cobra.Command, parent *childproc.Parent, generation, status string) error {

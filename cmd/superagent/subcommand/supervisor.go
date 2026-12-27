@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -29,15 +30,37 @@ import (
 
 const supervisorListen = "127.0.0.1:24370"
 
-func newSupervisor() *cobra.Command {
+func newSupervisor(legacy bool) *cobra.Command {
 	var configPath, dir, listen, tokenFile string
+	var legacyConfig string
+	var legacyShared bool
 	var triggerFlags []string
 	var enableWatchdog bool
 	var timeout time.Duration
 	var parentPID int
 	command := &cobra.Command{
-		Use: "supervisor", Short: "Manage a deployment with an external MASS daemon", Args: cobra.NoArgs,
+		Use: "serve", Short: "Run a local Superagent deployment", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !legacy && cmd.Flags().Changed("config") {
+				for _, name := range []string{"core-config", "state-dir", "token-file", "listen", "trigger", "watchdog", "startup-timeout", managedParentFlag} {
+					if cmd.Flags().Changed(name) {
+						return errors.New("legacy --config cannot be combined with deployment options; use --core-config or core serve")
+					}
+				}
+				core := newCore(false, true)
+				core.SetIn(cmd.InOrStdin())
+				core.SetOut(cmd.OutOrStdout())
+				core.SetErr(cmd.ErrOrStderr())
+				args := []string{"--config", legacyConfig}
+				if legacyShared {
+					args = append(args, "--shared-massd")
+				}
+				core.SetArgs(args)
+				return core.ExecuteContext(cmd.Context())
+			}
+			if cmd.Flags().Changed("shared-massd") {
+				return errors.New("serve uses the shared massd by default; use core serve for a standalone component")
+			}
 			return componentSignals(cmd, cmd.Flags().Changed(managedParentFlag), parentPID, max(triggerShutdownTimeout, watchdog.ShutdownTimeout+2*time.Second)+composeCoreShutdownTimeout+10*time.Second, func(ctx context.Context, parent *childproc.Parent) error {
 				host, _, err := httpaddress.SplitListen(listen)
 				if err != nil || !net.ParseIP(host).IsLoopback() {
@@ -46,11 +69,13 @@ func newSupervisor() *cobra.Command {
 				if timeout < 100*time.Millisecond || timeout > composeCoreStartupTimeout {
 					return errors.New("startup-timeout must be between 100ms and 3m")
 				}
-				configPath, err = filepath.Abs(configPath)
-				if err != nil {
-					return err
+				if configPath != "" {
+					configPath, err = filepath.Abs(configPath)
+					if err != nil {
+						return err
+					}
 				}
-				dir, err = filepath.Abs(dir)
+				dir, err = deploymentDir(dir)
 				if err != nil {
 					return err
 				}
@@ -58,8 +83,15 @@ func newSupervisor() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				token, err := coreserver.ReadOperatorToken(tokenFile)
-				if err != nil {
+				var token string
+				var openToken func() (string, error)
+				if tokenFile == "" {
+					openToken = func() (string, error) {
+						var openErr error
+						token, openErr = openManagementToken(dir)
+						return token, openErr
+					}
+				} else if token, err = coreserver.ReadOperatorToken(tokenFile); err != nil {
 					return err
 				}
 				program, err := os.Executable()
@@ -71,12 +103,23 @@ func newSupervisor() *cobra.Command {
 					return err
 				}
 				defer listener.Close()
+				coreDir := filepath.Join(dir, "core")
+				if !legacy && configPath != "" {
+					initialized, err := coreserver.ComponentConfigInitialized(coreDir)
+					if err != nil {
+						return err
+					}
+					if !initialized {
+						if _, _, err := supervisorCoreSeed(configPath, coreDir, "http://"+listener.Addr().String(), ""); err != nil {
+							return err
+						}
+					}
+				}
 				logs, err := startComposeLogRelay(program, cmd.ErrOrStderr())
 				if err != nil {
 					return err
 				}
 				defer logs.close()
-				coreDir := filepath.Join(dir, "core")
 				environment := supervisorCoreEnvironment(os.Environ())
 				triggerEnvironment := supervisorTriggerEnvironment(os.Environ())
 				configToken := rand.Text()
@@ -90,27 +133,25 @@ func newSupervisor() *cobra.Command {
 					deadline, _ := startup.Deadline()
 					input := managedCoreConfig{Token: configToken, WatchdogEvidenceToken: evidenceToken, Deadline: deadline}
 					if !initialized {
-						data, err := readPrivateRegularFile(configPath, corehttp.MaxConfigBytes, false)
-						if err != nil {
-							return childproc.Spec{}, model.Problem("invalid_argument", "cannot read Core configuration")
-						}
-						config, err := coreserver.LoadSupervisorConfig(configPath, bytes.NewReader(data), origin, coreDir, generation)
+						seed, config, err := supervisorCoreSeed(configPath, coreDir, origin, generation)
 						if err != nil {
 							return childproc.Spec{}, err
 						}
 						if err := config.CheckCoreInputs(); err != nil {
 							return childproc.Spec{}, err
 						}
-						if err := config.Massd.Probe(startup); err != nil {
-							return childproc.Spec{}, err
+						if config.Massd != nil {
+							if err := config.Massd.Probe(startup); err != nil {
+								return childproc.Spec{}, err
+							}
 						}
-						input.Seed = string(data)
+						input.Seed = seed
 					}
 					data, err := json.Marshal(input)
 					if err != nil {
 						return childproc.Spec{}, err
 					}
-					args := []string{managedCoreEntry, "--config", configPath, "--supervisor-origin", origin,
+					args := []string{managedCoreEntry, "--config", coreConfigSource(coreDir, configPath), "--supervisor-origin", origin,
 						"--supervisor-core-dir", coreDir, "--supervisor-generation", generation}
 					return childproc.Spec{
 						Program: program, Args: append(args, managedParentArgs()...), Input: data,
@@ -122,7 +163,7 @@ func newSupervisor() *cobra.Command {
 					output = parent.Output(output)
 				}
 				return supervisor.Run(ctx, listener, supervisor.Config{
-					StateDir: dir, Token: token, StartupTimeout: timeout, PrepareCore: prepare,
+					StateDir: dir, Token: token, OpenToken: openToken, StartupTimeout: timeout, PrepareCore: prepare,
 					CoreConfigToken: configToken,
 					OfflineCoreConfig: func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
 						return offlineCoreConfiguration(coreDir, configPath, origin, update)
@@ -163,19 +204,97 @@ func newSupervisor() *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&configPath, "config", "", "Core YAML configuration file")
-	command.Flags().StringVar(&dir, "state-dir", "", "New or existing private Supervisor deployment directory")
+	if legacy {
+		command.Use = "supervisor"
+		command.Flags().StringVar(&configPath, "config", "", "Core YAML configuration file")
+	} else {
+		command.Flags().StringVar(&configPath, "core-config", "", "Optional Core bootstrap YAML file")
+		command.Flags().StringVar(&legacyConfig, "config", "", "Legacy standalone Core YAML file")
+		command.Flags().BoolVar(&legacyShared, "shared-massd", false, "Legacy standalone Core uses shared massd")
+		_ = command.Flags().MarkHidden("config")
+		_ = command.Flags().MarkHidden("shared-massd")
+	}
+	command.Flags().StringVar(&dir, "state-dir", "", "Private deployment directory (default ~/.superagent)")
 	command.Flags().StringVar(&listen, "listen", supervisorListen, "Stable loopback HTTP listener")
-	command.Flags().StringVar(&tokenFile, "token-file", "", "Private management Bearer credential file")
+	command.Flags().StringVar(&tokenFile, "token-file", "", "Private management Bearer credential (default STATE_DIR/management.token)")
 	command.Flags().StringArrayVar(&triggerFlags, "trigger", nil, "Declare one Trigger as ID:KIND:CONFIG (repeatable)")
 	command.Flags().BoolVar(&enableWatchdog, "watchdog", false, "Enroll one Watchdog (saved enablement is retained on subsequent starts)")
 	command.Flags().DurationVar(&timeout, "startup-timeout", composeCoreStartupTimeout, "Deadline to connect to MASS and observe Core readiness")
 	command.Flags().IntVar(&parentPID, managedParentFlag, 0, "Expected direct parent PID")
 	_ = command.Flags().MarkHidden(managedParentFlag)
-	for _, name := range []string{"config", "state-dir", "token-file"} {
-		_ = command.MarkFlagRequired(name)
+	if legacy {
+		for _, name := range []string{"config", "state-dir", "token-file"} {
+			_ = command.MarkFlagRequired(name)
+		}
 	}
 	return command
+}
+
+func deploymentDir(dir string) (string, error) {
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, ".superagent")
+	}
+	return filepath.Abs(dir)
+}
+
+func openManagementToken(dir string) (string, error) {
+	path := filepath.Join(dir, supervisor.ManagementTokenFile)
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() > 1024 ||
+			info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+			return "", model.Problem("failed_precondition", "management.token must be a private unaliased credential owned by the current user")
+		}
+		return coreserver.ReadOperatorToken(path)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	token := rand.Text() + rand.Text()
+	file, err := os.CreateTemp(dir, ".management-token-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := fmt.Fprintln(file, token)
+	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
+		return "", err
+	}
+	if err := os.Link(file.Name(), path); err != nil {
+		return "", err
+	}
+	if err := os.Remove(file.Name()); err != nil {
+		return "", err
+	}
+	directory, err := os.Open(dir)
+	if err != nil {
+		return "", err
+	}
+	return token, errors.Join(directory.Sync(), directory.Close())
+}
+
+func coreConfigSource(coreDir, source string) string {
+	if source == "" {
+		return filepath.Join(filepath.Dir(coreDir), "core.yaml")
+	}
+	return source
+}
+
+func supervisorCoreSeed(source, coreDir, origin, generation string) (string, coreserver.Config, error) {
+	seed := "{}\n"
+	if source != "" {
+		data, err := readPrivateRegularFile(source, corehttp.MaxConfigBytes, false)
+		if err != nil {
+			return "", coreserver.Config{}, model.Problem("invalid_argument", "cannot read Core configuration")
+		}
+		seed = string(data)
+	}
+	config, err := coreserver.LoadSupervisorConfig(coreConfigSource(coreDir, source), strings.NewReader(seed), origin, coreDir, generation)
+	return seed, config, err
 }
 
 func supervisorCoreEnvironment(environment []string) []string {
@@ -208,13 +327,14 @@ func supervisorTriggerEnvironment(environment []string) []string {
 }
 
 func newDeployment() *cobra.Command {
-	var endpoint, tokenFile string
+	var endpoint, tokenFile, dir string
 	command := &cobra.Command{Use: "deployment", Short: "Read or change Supervisor deployment intent"}
 	command.PersistentFlags().StringVar(&endpoint, "endpoint", "http://"+supervisorListen, "Supervisor HTTP endpoint")
-	command.PersistentFlags().StringVar(&tokenFile, "token-file", "", "Private management Bearer credential file")
-	_ = command.MarkPersistentFlagRequired("token-file")
+	command.PersistentFlags().StringVar(&tokenFile, "token-file", "", "Private management Bearer credential (default STATE_DIR/management.token)")
+	command.PersistentFlags().StringVar(&dir, "state-dir", "", "Local deployment directory for the default credential (default ~/.superagent)")
 	for _, action := range []struct{ name, method, path string }{
 		{"status", http.MethodGet, "/status"},
+		{"core-status", http.MethodGet, "/components/core/status"},
 		{"start", http.MethodPost, "/deployment/start"},
 		{"stop", http.MethodPost, "/deployment/stop"},
 		{"restart-core", http.MethodPost, "/components/core/restart"},
@@ -258,7 +378,18 @@ func newDeployment() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			token, err := coreserver.ReadOperatorToken(tokenFile)
+			credential := tokenFile
+			if credential == "" {
+				if !net.ParseIP(origin.Hostname()).IsLoopback() {
+					return model.Problem("invalid_argument", "use an explicit token-file for a non-loopback endpoint")
+				}
+				stateDir, err := deploymentDir(dir)
+				if err != nil {
+					return err
+				}
+				credential = filepath.Join(stateDir, supervisor.ManagementTokenFile)
+			}
+			token, err := coreserver.ReadOperatorToken(credential)
 			if err != nil {
 				return err
 			}

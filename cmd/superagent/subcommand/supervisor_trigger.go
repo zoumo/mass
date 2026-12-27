@@ -209,8 +209,7 @@ func offlineTriggerConfiguration(stateDir, id string, spec supervisor.TriggerSpe
 func newOfflineTriggerConfig() *cobra.Command {
 	var dir string
 	command := &cobra.Command{Use: "trigger-config", Short: "Read or save stopped Trigger configuration without a running Supervisor"}
-	command.PersistentFlags().StringVar(&dir, "state-dir", "", "Existing Supervisor deployment directory")
-	_ = command.MarkPersistentFlagRequired("state-dir")
+	command.PersistentFlags().StringVar(&dir, "state-dir", "", "Existing deployment directory (default ~/.superagent)")
 	for _, action := range []string{"read", "save"} {
 		var inputPath string
 		var expectedRevision uint64
@@ -219,7 +218,7 @@ func newOfflineTriggerConfig() *cobra.Command {
 			if !supervisor.ValidTriggerID(id) {
 				return model.Problem("invalid_argument", "invalid Trigger ID")
 			}
-			stateDir, err := filepath.Abs(dir)
+			stateDir, err := deploymentDir(dir)
 			if err != nil {
 				return err
 			}

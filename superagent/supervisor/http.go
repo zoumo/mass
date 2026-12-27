@@ -91,7 +91,7 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 	case APIPrefix + "/components/core/config/apply":
 		s.manageCoreConfig(w, request, true)
 		return
-	case APIPrefix + "/status":
+	case APIPrefix + "/status", APIPrefix + "/components/core/status":
 		method = http.MethodGet
 	case APIPrefix + "/deployment/start":
 		method, action = http.MethodPost, "start"
@@ -99,6 +99,9 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 		method, action = http.MethodPost, "stop"
 	case APIPrefix + "/components/core/restart":
 		method, action = http.MethodPost, "restart"
+	case APIPrefix + "/components/core/stop":
+		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "Core is mandatory; stop the deployment instead"))
+		return
 	default:
 		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown management operation"))
 		return
@@ -111,7 +114,21 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 	if action == "" {
 		s.mu.Lock()
 		status := s.snapshot()
+		route := s.route
 		s.mu.Unlock()
+		if request.URL.Path == APIPrefix+"/components/core/status" {
+			writeJSON(w, http.StatusOK, status.Core)
+			return
+		}
+		if route != nil && status.Core.State == "ready" {
+			ctx, cancel := context.WithTimeout(request.Context(), time.Second)
+			defer cancel()
+			var observation corehttp.ExecutionConfig
+			status.ExecutionState = "unavailable"
+			if route.watchdogRequest(ctx, http.MethodGet, corehttp.ExecutionConfigPath, status.Core.Generation, s.config.CoreConfigToken, &observation) == nil {
+				status.ExecutionState = observation.State
+			}
+		}
 		writeJSON(w, http.StatusOK, status)
 		return
 	}
@@ -177,6 +194,9 @@ func awaitComponent(ctx, cycle context.Context, handle *childproc.Handle, genera
 	}
 	if errors.Is(err, errConfigurationUnavailable) {
 		return nil, "configuration_unavailable"
+	}
+	if errors.Is(err, errMassdUnavailable) {
+		return nil, "massd_unavailable"
 	}
 	if err != nil {
 		return nil, "invalid_startup_frame"

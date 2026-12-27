@@ -16,11 +16,15 @@ func offlineCoreConfiguration(coreDir, source, origin string, update *corehttp.C
 	if err != nil {
 		return view, err
 	}
-	var seed []byte
+	var seed string
 	if !initialized {
-		seed, _ = readPrivateRegularFile(source, corehttp.MaxConfigBytes, false)
+		if source == "" {
+			seed = "{}\n"
+		} else if data, err := readPrivateRegularFile(source, corehttp.MaxConfigBytes, false); err == nil {
+			seed = string(data)
+		}
 	}
-	result = coreserver.WithOfflineComponentConfig(coreDir, source, string(seed), origin, func(config *coreserver.ComponentConfig) error {
+	result = coreserver.WithOfflineComponentConfig(coreDir, coreConfigSource(coreDir, source), seed, origin, func(config *coreserver.ComponentConfig) error {
 		if update == nil {
 			view = config.Read()
 			return nil
@@ -35,21 +39,22 @@ func offlineCoreConfiguration(coreDir, source, origin string, update *corehttp.C
 func newOfflineCoreConfig() *cobra.Command {
 	var dir, source string
 	command := &cobra.Command{Use: "core-config", Short: "Read or save Core configuration in a stopped deployment without a running Supervisor"}
-	command.PersistentFlags().StringVar(&dir, "state-dir", "", "Existing Supervisor deployment directory")
-	command.PersistentFlags().StringVar(&source, "config", "", "Core bootstrap YAML path used by Supervisor")
-	_ = command.MarkPersistentFlagRequired("state-dir")
-	_ = command.MarkPersistentFlagRequired("config")
+	command.PersistentFlags().StringVar(&dir, "state-dir", "", "Existing deployment directory (default ~/.superagent)")
+	command.PersistentFlags().StringVar(&source, "config", "", "Optional original Core bootstrap YAML path")
 	for _, action := range []string{"read", "save"} {
 		var inputPath string
 		var expectedRevision uint64
 		subcommand := &cobra.Command{Use: action, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-			stateDir, err := filepath.Abs(dir)
+			stateDir, err := deploymentDir(dir)
 			if err != nil {
 				return err
 			}
-			configPath, err := filepath.Abs(source)
-			if err != nil {
-				return err
+			configPath := source
+			if source != "" {
+				configPath, err = filepath.Abs(source)
+				if err != nil {
+					return err
+				}
 			}
 			var update *corehttp.ConfigUpdate
 			if action == "save" {

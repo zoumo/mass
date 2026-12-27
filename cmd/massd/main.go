@@ -163,8 +163,11 @@ func run(parent context.Context, o options) (result error) {
 		version = o.local.Version
 	}
 	instance, err := massd.Start(ctx, massd.Options{
-		DataDir: o.Data, MetaStore: o.MetaStore,
-		SessionIdleTimeout: o.SessionIdleTimeout, PrototypeAutoApprovePermissions: o.Approve,
+		DataDir:                         o.Data,
+		MetaStore:                       o.MetaStore,
+		ExplicitRuntimesOnly:            o.local != nil,
+		SessionIdleTimeout:              o.SessionIdleTimeout,
+		PrototypeAutoApprovePermissions: o.Approve,
 		Transport: transport.Options{
 			Token: token, AllowedOrigins: o.AllowedOrigins, WriteTimeout: o.WriteTimeout,
 			TracerProvider: telemetry.traces, MeterProvider: telemetry.metrics,

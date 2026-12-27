@@ -151,7 +151,7 @@ func newWatchdogRun() *cobra.Command {
 }
 
 func newWatchdogConfig() *cobra.Command {
-	var stateDir, configPath string
+	var stateDir, deployment, configPath string
 	var revision uint64
 	command := &cobra.Command{
 		Use:   "config",
@@ -176,6 +176,19 @@ func newWatchdogConfig() *cobra.Command {
 				}
 				update = &corehttp.ConfigUpdate{ConfigYAML: string(config), ExpectedRevision: &revision}
 			}
+			if cmd.Flags().Changed("deployment-dir") {
+				dir, err := deploymentDir(deployment)
+				if err != nil {
+					return err
+				}
+				return supervisor.WithStoppedWatchdog(dir, func() error {
+					view, err := watchdog.ManagedOfflineConfig(filepath.Join(dir, "watchdog"), update)
+					if err != nil {
+						return err
+					}
+					return json.NewEncoder(cmd.OutOrStdout()).Encode(view)
+				})
+			}
 			view, err := watchdog.OfflineConfig(stateDir, update)
 			if err != nil {
 				return err
@@ -184,8 +197,10 @@ func newWatchdogConfig() *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&stateDir, "state-dir", "", "Absolute path to the stopped Watchdog state directory")
+	command.Flags().StringVar(&deployment, "deployment-dir", "", "Existing deployment for an offline managed Watchdog")
 	command.Flags().StringVar(&configPath, "file", "", "Saved settings YAML file")
 	command.Flags().Uint64Var(&revision, "expected-revision", 0, "Expected saved configuration revision")
-	_ = command.MarkFlagRequired("state-dir")
+	command.MarkFlagsOneRequired("state-dir", "deployment-dir")
+	command.MarkFlagsMutuallyExclusive("state-dir", "deployment-dir")
 	return command
 }
