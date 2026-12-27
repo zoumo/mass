@@ -58,7 +58,7 @@ func settledGeneration(dir, generation string) bool {
 		record.PID > 1 && errors.Is(syscall.Kill(record.PID, 0), syscall.ESRCH)
 }
 
-func openState(dir string) (_ intent, _ *os.File, result error) {
+func openState(dir string, create bool) (_ intent, _ *os.File, result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
 		return intent{}, nil, errors.New("state-dir must be a clean absolute path")
 	}
@@ -66,8 +66,10 @@ func openState(dir string) (_ intent, _ *os.File, result error) {
 	if resolved, err := filepath.EvalSymlinks(parent); err != nil || resolved != parent {
 		return intent{}, nil, errors.New("state-dir must have an existing parent without symlink aliases")
 	}
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return intent{}, nil, err
+	if create {
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+			return intent{}, nil, err
+		}
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
@@ -85,6 +87,9 @@ func openState(dir string) (_ intent, _ *os.File, result error) {
 		}
 	}
 	if !known {
+		if !create {
+			return intent{}, nil, errors.New("an existing Supervisor deployment is required")
+		}
 		for _, entry := range entries {
 			if entry.Name() != lockFile {
 				return intent{}, nil, fmt.Errorf("refusing nonempty unowned deployment directory %q", dir)
@@ -101,7 +106,7 @@ func openState(dir string) (_ intent, _ *os.File, result error) {
 		}
 	}()
 	info, err = os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) && !known {
+	if errors.Is(err, os.ErrNotExist) && !known && create {
 		state := intent{DeploymentID: rand.Text(), Running: true, Revision: 1, Restarts: make(map[string]uint64)}
 		return state, lock, saveState(dir, state)
 	}

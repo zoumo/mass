@@ -183,6 +183,14 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	if err := store.resetReadyBindings(ctx); err != nil {
 		return nil, err
 	}
+	if c.ComponentConfig != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := c.ComponentConfig.Finish(c.ComponentConfigRevision, ""); err != nil {
+			return nil, err
+		}
+	}
 	if relay != nil {
 		s.cua = newCUAHTTP(ctx, store, cuaPTYIdleTimeout, relay)
 	}

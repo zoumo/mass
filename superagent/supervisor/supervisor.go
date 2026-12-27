@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/internal/childproc"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -27,11 +28,15 @@ const (
 )
 
 type Config struct {
-	StateDir       string
-	Token          string
-	StartupTimeout time.Duration
-	PrepareCore    func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
+	StateDir          string
+	Token             string
+	StartupTimeout    time.Duration
+	PrepareCore       func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
+	CoreConfigToken   string
+	OfflineCoreConfig func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
 }
+
+var errConfigurationUnavailable = errors.New("Core configuration unavailable")
 
 type Status struct {
 	DeploymentID      string     `json:"deploymentId"`
@@ -65,7 +70,7 @@ type service struct {
 
 func Run(ctx context.Context, listener net.Listener, config Config, output io.Writer) (result error) {
 	defer listener.Close()
-	intent, lock, err := openState(config.StateDir)
+	intent, lock, err := openState(config.StateDir, true)
 	if err != nil {
 		return err
 	}
@@ -143,6 +148,10 @@ func (s *service) persist(next intent) bool {
 func (s *service) change(action, requestID string) (Status, *model.Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.changeLocked(action, requestID)
+}
+
+func (s *service) changeLocked(action, requestID string) (Status, *model.Error) {
 	if s.closing || s.fatal != nil {
 		return Status{}, model.Problem("unavailable", "deployment state is unavailable")
 	}
@@ -330,7 +339,7 @@ func (s *service) runCycle(life, cycle context.Context, revision uint64, failure
 		s.mu.Unlock()
 	}
 	s.clearGeneration(generation)
-	if reason == "slot_conflict" {
+	if reason == "slot_conflict" || reason == "configuration_unavailable" {
 		s.mu.Lock()
 		if s.fatal == nil && cycle.Err() == nil {
 			s.core = CoreStatus{State: "blocked", Reason: reason}
@@ -387,6 +396,9 @@ func startupEndpoint(line, generation string) (*url.URL, error) {
 	}
 	if frame.Status == "slot_conflict" {
 		return nil, childproc.ErrLockHeld
+	}
+	if frame.Status == "configuration_unavailable" {
+		return nil, errConfigurationUnavailable
 	}
 	if frame.Status != "ready" {
 		return nil, errors.New("invalid Core startup status")

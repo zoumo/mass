@@ -3,6 +3,7 @@ package subcommand
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/zoumo/mass/internal/childproc"
 	"github.com/zoumo/mass/internal/httpaddress"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/supervisor"
@@ -68,19 +70,33 @@ func newSupervisor() *cobra.Command {
 				defer logs.close()
 				coreDir := filepath.Join(dir, "core")
 				environment := supervisorCoreEnvironment(os.Environ())
+				configToken := rand.Text()
 				prepare := func(startup context.Context, origin, generation string) (childproc.Spec, error) {
-					data, err := readPrivateRegularFile(configPath, 1<<20, false)
+					initialized, err := coreserver.ComponentConfigInitialized(coreDir)
 					if err != nil {
-						return childproc.Spec{}, model.Problem("invalid_argument", "cannot read Core configuration")
+						return childproc.Spec{}, model.Problem("invalid_argument", "cannot inspect Core configuration")
 					}
-					config, err := coreserver.LoadSupervisorConfig(configPath, bytes.NewReader(data), origin, coreDir, generation)
+					deadline, _ := startup.Deadline()
+					input := managedCoreConfig{Token: configToken, Deadline: deadline}
+					if !initialized {
+						data, err := readPrivateRegularFile(configPath, corehttp.MaxConfigBytes, false)
+						if err != nil {
+							return childproc.Spec{}, model.Problem("invalid_argument", "cannot read Core configuration")
+						}
+						config, err := coreserver.LoadSupervisorConfig(configPath, bytes.NewReader(data), origin, coreDir, generation)
+						if err != nil {
+							return childproc.Spec{}, err
+						}
+						if err := config.CheckCoreInputs(); err != nil {
+							return childproc.Spec{}, err
+						}
+						if err := config.Massd.Probe(startup); err != nil {
+							return childproc.Spec{}, err
+						}
+						input.Seed = string(data)
+					}
+					data, err := json.Marshal(input)
 					if err != nil {
-						return childproc.Spec{}, err
-					}
-					if err := config.CheckCoreInputs(); err != nil {
-						return childproc.Spec{}, err
-					}
-					if err := config.Massd.Probe(startup); err != nil {
 						return childproc.Spec{}, err
 					}
 					args := []string{managedCoreEntry, "--config", configPath, "--supervisor-origin", origin,
@@ -96,6 +112,10 @@ func newSupervisor() *cobra.Command {
 				}
 				return supervisor.Run(ctx, listener, supervisor.Config{
 					StateDir: dir, Token: token, StartupTimeout: timeout, PrepareCore: prepare,
+					CoreConfigToken: configToken,
+					OfflineCoreConfig: func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
+						return offlineCoreConfiguration(coreDir, configPath, origin, update)
+					},
 				}, output)
 			})
 		},
@@ -141,7 +161,12 @@ func newDeployment() *cobra.Command {
 		{"start", http.MethodPost, "/deployment/start"},
 		{"stop", http.MethodPost, "/deployment/stop"},
 		{"restart-core", http.MethodPost, "/components/core/restart"},
+		{"core-config", http.MethodGet, "/components/core/config"},
+		{"save-core-config", http.MethodPut, "/components/core/config"},
+		{"apply-core-config", http.MethodPost, "/components/core/config/apply"},
 	} {
+		var expectedRevision uint64
+		var inputPath string
 		subcommand := &cobra.Command{Use: action.name, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			origin, err := httpaddress.ParseOrigin(endpoint)
 			if err != nil {
@@ -151,12 +176,34 @@ func newDeployment() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			request, err := http.NewRequestWithContext(cmd.Context(), action.method, origin.String()+supervisor.APIPrefix+action.path, http.NoBody)
+			var body io.Reader = http.NoBody
+			var payload any
+			switch action.name {
+			case "save-core-config":
+				data, err := readPrivateRegularFile(inputPath, corehttp.MaxConfigBytes, false)
+				if err != nil {
+					return err
+				}
+				payload = corehttp.ConfigUpdate{ExpectedRevision: &expectedRevision, ConfigYAML: string(data)}
+			case "apply-core-config":
+				payload = corehttp.ConfigApply{ExpectedRevision: &expectedRevision}
+			}
+			if payload != nil {
+				data, err := json.Marshal(payload)
+				if err != nil {
+					return err
+				}
+				body = bytes.NewReader(data)
+			}
+			request, err := http.NewRequestWithContext(cmd.Context(), action.method, origin.String()+supervisor.APIPrefix+action.path, body)
 			if err != nil {
 				return err
 			}
 			request.Header.Set("Authorization", "Bearer "+token)
-			if action.name == "restart-core" {
+			if payload != nil {
+				request.Header.Set("Content-Type", "application/json")
+			}
+			if action.name == "restart-core" || action.name == "apply-core-config" {
 				request.Header.Set("Idempotency-Key", requestID)
 			}
 			client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -177,9 +224,17 @@ func newDeployment() *cobra.Command {
 			_, err = io.Copy(cmd.OutOrStdout(), response.Body)
 			return err
 		}}
-		if action.name == "restart-core" {
+		if action.name == "restart-core" || action.name == "apply-core-config" {
 			subcommand.Flags().StringVar(&requestID, "request-id", "", "Stable ID for deduplicating restart retries")
 			_ = subcommand.MarkFlagRequired("request-id")
+		}
+		if action.name == "save-core-config" || action.name == "apply-core-config" {
+			subcommand.Flags().Uint64Var(&expectedRevision, "expected-revision", 0, "Expected saved Core configuration revision")
+			_ = subcommand.MarkFlagRequired("expected-revision")
+		}
+		if action.name == "save-core-config" {
+			subcommand.Flags().StringVar(&inputPath, "file", "", "Replacement Core YAML (credential references only)")
+			_ = subcommand.MarkFlagRequired("file")
 		}
 		command.AddCommand(subcommand)
 	}
