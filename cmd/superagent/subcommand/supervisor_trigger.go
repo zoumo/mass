@@ -61,7 +61,8 @@ func parseSupervisorTriggers(flags []string, corePath, tokenPath string) (map[st
 
 func newSupervisedTrigger() *cobra.Command {
 	var parentPID int
-	command := &cobra.Command{Use: supervisedTriggerEntry + " ID KIND SEED STATE_DIR ORIGIN GENERATION", Hidden: true, Args: cobra.ExactArgs(6),
+	command := &cobra.Command{
+		Use: supervisedTriggerEntry + " ID KIND SEED STATE_DIR ORIGIN GENERATION", Hidden: true, Args: cobra.ExactArgs(6),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			pipeSignals := make(chan os.Signal, 1)
 			signal.Notify(pipeSignals, syscall.SIGPIPE)

@@ -514,8 +514,10 @@ func newSupervisorFixture(t *testing.T) *supervisorFixture {
 }
 
 func (fixture *supervisorFixture) environment() []string {
-	return []string{"HOME=" + fixture.dir, "PATH=" + fixture.dir, "TMPDIR=" + fixture.dir,
-		"GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none"}
+	return []string{
+		"HOME=" + fixture.dir, "PATH=" + fixture.dir, "TMPDIR=" + fixture.dir,
+		"GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none",
+	}
 }
 
 func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout time.Duration, flags ...string) (*fixtureProcess, string) {
@@ -546,7 +548,8 @@ func (fixture *supervisorFixture) launchUsingCoreConfig(t *testing.T, listen str
 	args := []string{
 		"serve", "--state-dir", filepath.Join(fixture.dir, "deployment"),
 		"--token-file", filepath.Join(fixture.dir, "management.token"), "--listen", listen,
-		"--parent-pid", strconv.Itoa(os.Getpid()), "--startup-timeout", timeout.String()}
+		"--parent-pid", strconv.Itoa(os.Getpid()), "--startup-timeout", timeout.String(),
+	}
 	if coreConfig != "" {
 		args = append(args, "--core-config", coreConfig)
 	}

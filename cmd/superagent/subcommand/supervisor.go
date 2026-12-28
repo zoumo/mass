@@ -130,8 +130,10 @@ func newSupervisor() *cobra.Command {
 					if err != nil {
 						return childproc.Spec{}, err
 					}
-					args := []string{managedCoreEntry, "--config", coreSource, "--supervisor-origin", origin,
-						"--supervisor-core-dir", coreDir, "--supervisor-generation", generation}
+					args := []string{
+						managedCoreEntry, "--config", coreSource, "--supervisor-origin", origin,
+						"--supervisor-core-dir", coreDir, "--supervisor-generation", generation,
+					}
 					return childproc.Spec{
 						Program: program, Args: append(args, managedParentArgs()...), Input: data,
 						Env: environment, LiveLogs: logs.LogPipe, TermGrace: managedCoreShutdownTimeout,
@@ -159,8 +161,10 @@ func newSupervisor() *cobra.Command {
 							return childproc.Spec{}, err
 						}
 						args := []string{supervisedTriggerEntry, id, spec.Kind, spec.Seed, dir, origin, generation}
-						return childproc.Spec{Program: program, Args: append(args, managedParentArgs()...), Input: data,
-							Env: triggerEnvironment, LiveLogs: logs.LogPipe, TermGrace: triggerShutdownTimeout}, nil
+						return childproc.Spec{
+							Program: program, Args: append(args, managedParentArgs()...), Input: data,
+							Env: triggerEnvironment, LiveLogs: logs.LogPipe, TermGrace: triggerShutdownTimeout,
+						}, nil
 					},
 					OfflineTriggerConfig: func(spec supervisor.TriggerSpec, id, origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
 						return offlineTriggerConfiguration(dir, id, spec, origin, update)

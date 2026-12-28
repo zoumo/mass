@@ -3,7 +3,6 @@ package supervisor_test
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +17,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 const fixtureTraceID = "db64663e60fb444b8a93ea9c06c24413"

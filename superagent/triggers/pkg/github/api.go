@@ -22,8 +22,10 @@ import (
 
 const githubAPIOrigin = "https://api.github.com"
 
-var errGitHubRateLimited = errors.New("github_rate_limited")
-var errGitHubCredentialReuse = errors.New("github_credential_reuses_mass")
+var (
+	errGitHubRateLimited     = errors.New("github_rate_limited")
+	errGitHubCredentialReuse = errors.New("github_credential_reuses_mass")
+)
 
 type githubAPI struct {
 	client           *githubv4.Client

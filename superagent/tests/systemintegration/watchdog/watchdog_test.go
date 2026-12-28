@@ -6,11 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zoumo/mass/massd/pkg/massd"
-	"github.com/zoumo/mass/massd/pkg/runtime"
-
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/massd"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
 )
 

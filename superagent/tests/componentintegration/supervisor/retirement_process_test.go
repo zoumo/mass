@@ -73,9 +73,11 @@ func TestRetiredEntrypointsLeaveLegacyDataUntouched(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 	}
 	seed := filepath.Join(legacy, "stack.yaml")
-	for _, path := range []string{filepath.Join(data, "core.sqlite"), filepath.Join(data, "core.sqlite-wal"), filepath.Join(data, "core.sqlite-shm"),
+	for _, path := range []string{
+		filepath.Join(data, "core.sqlite"), filepath.Join(data, "core.sqlite-wal"), filepath.Join(data, "core.sqlite-shm"),
 		filepath.Join(data, "massd", "metadata.sqlite"), filepath.Join(data, "credentials", "admin.token"), filepath.Join(data, "mcp-files", "router.env"),
-		filepath.Join(legacy, "trigger-state", "github.sqlite"), filepath.Join(shared, "owner.lock"), filepath.Join(shared, "instance.json")} {
+		filepath.Join(legacy, "trigger-state", "github.sqlite"), filepath.Join(shared, "owner.lock"), filepath.Join(shared, "instance.json"),
+	} {
 		corefixture.WriteFile(t, path, "synthetic old state: "+filepath.Base(path))
 	}
 	alias := filepath.Join(root, "legacy-alias")

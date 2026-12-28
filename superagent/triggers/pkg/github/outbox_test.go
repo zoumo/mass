@@ -276,8 +276,10 @@ func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
 				return
 			}
 			receipts <- receipt
-			response := githubOutboxItem{ID: id, githubOutboxState: githubOutboxState{Status: "failed",
-				Receipt: &githubOutboxReceipt{ErrorCode: receipt.ErrorCode, Uncertain: receipt.Outcome == "unknown"}}}
+			response := githubOutboxItem{ID: id, githubOutboxState: githubOutboxState{
+				Status:  "failed",
+				Receipt: &githubOutboxReceipt{ErrorCode: receipt.ErrorCode, Uncertain: receipt.Outcome == "unknown"},
+			}}
 			if receipt.Outcome == "sent" {
 				response.Status = "sent"
 			} else if receipt.Outcome != "permanent_failure" {
@@ -337,8 +339,10 @@ func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
 	coreToken := strings.Repeat("x", 32)
 	client, err := coreclient.New(loopback.URL, time.Second, coreToken, githubSource, "1")
 	require.NoError(t, err)
-	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
-		Repositories: []githubRepository{{Repository: "demo/project", ReplyEnabled: new(true)}}}
+	config := githubConfig{
+		AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		Repositories: []githubRepository{{Repository: "demo/project", ReplyEnabled: new(true)}},
+	}
 	store, closeDB, err := openGitHubStore(t.Context(), config)
 	require.NoError(t, err)
 	defer closeDB()

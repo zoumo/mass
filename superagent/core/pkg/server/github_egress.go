@@ -20,14 +20,17 @@ import (
 
 const githubProviderOrigin = "https://api.github.com"
 
-var githubRepoRead = regexp.MustCompile(`^/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues/(comments/)?[1-9][0-9]*|issues/[1-9][0-9]*/comments|pulls/[1-9][0-9]*)$`)
-var githubCommentPost = regexp.MustCompile(`^/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*/comments$`)
+var (
+	githubRepoRead    = regexp.MustCompile(`^/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues/(comments/)?[1-9][0-9]*|issues/[1-9][0-9]*/comments|pulls/[1-9][0-9]*)$`)
+	githubCommentPost = regexp.MustCompile(`^/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*/comments$`)
+)
 
 var githubReadTransport = func() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	return transport
 }()
+
 var githubPostTransport = func() *http.Transport {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)

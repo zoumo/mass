@@ -13,9 +13,11 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
-var errGitHubEgressUnavailable = errors.New("github_core_egress_unavailable")
-var errGitHubEgressInvalid = errors.New("github_invalid_managed_request")
-var errGitHubManagementCredentialReuse = errors.New("github_credential_reuses_supervisor")
+var (
+	errGitHubEgressUnavailable         = errors.New("github_core_egress_unavailable")
+	errGitHubEgressInvalid             = errors.New("github_invalid_managed_request")
+	errGitHubManagementCredentialReuse = errors.New("github_credential_reuses_supervisor")
+)
 
 func newGitHubEgress(origin, coreToken string, credential corehttp.GitHubEgressRequest) http.RoundTripper {
 	client := trigger.HTTPClient(corehttp.GitHubEgressTimeout + time.Second)

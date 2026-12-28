@@ -20,8 +20,10 @@ func TestLaunchAdmissionAndRecoveryUseSameSlotLock(t *testing.T) {
 				t.Run(first, func(t *testing.T) {
 					dir := privateAdmissionDir(t)
 					record := componentIntent{Enabled: true, Unsettled: generation}
-					state := intent{DeploymentID: deployment, Revision: 1, Restarts: map[string]uint64{}, Unsettled: generation, Watchdog: &record,
-						Triggers: map[string]triggerIntent{"alpha": {componentIntent: record}}}
+					state := intent{
+						DeploymentID: deployment, Revision: 1, Restarts: map[string]uint64{}, Unsettled: generation, Watchdog: &record,
+						Triggers: map[string]triggerIntent{"alpha": {componentIntent: record}},
+					}
 					require.NoError(t, prepareLaunch(dir, deployment, slot, generation))
 					require.NoError(t, saveState(dir, state))
 					name, path := slot.paths(dir)

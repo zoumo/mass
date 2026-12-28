@@ -222,7 +222,6 @@ func TestStandaloneCoreOperatorViaDeploymentAddress(t *testing.T) {
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	require.JSONEq(t, `{"items":[]}`, string(output))
-
 }
 
 func checkMassctlSession(t *testing.T, endpoint, token string, binding sessionpkg.SessionBinding) {

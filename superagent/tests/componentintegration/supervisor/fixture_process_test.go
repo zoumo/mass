@@ -103,8 +103,10 @@ func startCoreEntrypoint(t *testing.T, binary, mode, dir, config string, environ
 	if mode == "supervised" {
 		state := filepath.Join(dir, "deployment")
 		raw = strings.Replace(raw, data, filepath.Join(state, "core"), 1)
-		args = []string{"serve", "--core-config", source, "--state-dir", state, "--listen", "127.0.0.1:0",
-			"--token-file", filepath.Join(mass.dir, "management.token"), "--parent-pid", strconv.Itoa(os.Getpid())}
+		args = []string{
+			"serve", "--core-config", source, "--state-dir", state, "--listen", "127.0.0.1:0",
+			"--token-file", filepath.Join(mass.dir, "management.token"), "--parent-pid", strconv.Itoa(os.Getpid()),
+		}
 	}
 	corefixture.WriteFile(t, source, raw+config)
 	command := exec.CommandContext(context.WithoutCancel(t.Context()), binary, args...)
@@ -179,6 +181,7 @@ func fixtureHTTPBody(t *testing.T, endpoint string) string {
 	require.NoError(t, err)
 	return string(data)
 }
+
 func protectManagedFixture(t *testing.T, parent *fixtureProcess, pid, group int) {
 	t.Helper()
 	actual, err := syscall.Getpgid(pid)
@@ -252,6 +255,7 @@ func managedLockAvailable(path string) bool {
 	defer lock.Close()
 	return syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
 }
+
 func awaitFixtureFile(ctx context.Context, path string) bool {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()

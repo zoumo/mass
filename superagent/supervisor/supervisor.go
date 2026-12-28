@@ -50,9 +50,11 @@ type Config struct {
 	}
 }
 
-var errConfigurationUnavailable = errors.New("component configuration unavailable")
-var errMassdUnavailable = errors.New("massd unavailable")
-var errStartupTimeout = errors.New("startup deadline exceeded")
+var (
+	errConfigurationUnavailable = errors.New("component configuration unavailable")
+	errMassdUnavailable         = errors.New("massd unavailable")
+	errStartupTimeout           = errors.New("startup deadline exceeded")
+)
 
 type Status struct {
 	DeploymentID      string                   `json:"deploymentId"`
@@ -235,8 +237,10 @@ func (s *service) snapshot() Status {
 	if core.State == "ready" && (s.route == nil || !s.route.active()) {
 		core.State = "stopping"
 	}
-	result := Status{DeploymentID: s.intent.DeploymentID, DesiredRunning: s.intent.Running, Revision: s.intent.Revision, Core: core,
-		Degraded: (s.intent.Running && core.State != "ready") || core.Reason == "cleanup_unknown"}
+	result := Status{
+		DeploymentID: s.intent.DeploymentID, DesiredRunning: s.intent.Running, Revision: s.intent.Revision, Core: core,
+		Degraded: (s.intent.Running && core.State != "ready") || core.Reason == "cleanup_unknown",
+	}
 	if len(s.triggers) != 0 {
 		result.Triggers = make(map[string]TriggerStatus, len(s.triggers))
 	}

@@ -37,7 +37,7 @@ type Configuration struct {
 
 func DatabasePath(dir string) string { return filepath.Join(dir, "trigger.sqlite") }
 
-func Open(dir string, seed func() (string, error), validate func(string) error, lock func(string) error) (*Configuration, error) {
+func Open(dir string, seed func() (string, error), validate, lock func(string) error) (*Configuration, error) {
 	root := filepath.Dir(filepath.Dir(dir))
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || filepath.Base(filepath.Dir(dir)) != "triggers" {
 		return nil, model.Problem("invalid_argument", "invalid Trigger slot directory")

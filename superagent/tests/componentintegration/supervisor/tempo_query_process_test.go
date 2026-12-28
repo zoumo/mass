@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +19,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 func TestTempoTraceQueryAcrossProcessEntrypoints(t *testing.T) {

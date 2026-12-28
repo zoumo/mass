@@ -126,8 +126,10 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 	}()
 	info, err = os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) && !known && create {
-		state := intent{DeploymentID: rand.Text(), Running: !reserveCoreBootstrap, CoreBootstrapPending: reserveCoreBootstrap,
-			Revision: 1, Restarts: make(map[string]uint64)}
+		state := intent{
+			DeploymentID: rand.Text(), Running: !reserveCoreBootstrap, CoreBootstrapPending: reserveCoreBootstrap,
+			Revision: 1, Restarts: make(map[string]uint64),
+		}
 		state, err = withTriggerInventory(dir, state, inventory)
 		if err != nil {
 			return intent{}, nil, err
