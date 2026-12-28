@@ -336,17 +336,17 @@ func (m *failHistoryCleanupMeta) UpdateSession(r resource.Session) (resource.Ses
 func newCloseFixtureWithState(t *testing.T, state events.SessionState) *closeFixture {
 	t.Helper()
 	projection := new(gatedMeta)
-	fixture := newCloseFixtureWithMeta(t, func(meta metastore.MetaStore) metastore.MetaStore {
+	testFixture := newCloseFixtureWithMeta(t, func(meta metastore.MetaStore) metastore.MetaStore {
 		projection.MetaStore = meta
 		return projection
 	})
 	require.Eventually(t, projection.idleProjected.Load, time.Second, time.Millisecond, "opening Idle event was not projected")
-	current, err := fixture.store.Meta.GetSession(fixture.ref)
+	current, err := testFixture.store.Meta.GetSession(testFixture.ref)
 	require.NoError(t, err)
 	current.Status.State = state
-	_, err = fixture.store.Meta.UpdateSession(current)
+	_, err = testFixture.store.Meta.UpdateSession(current)
 	require.NoError(t, err)
-	return fixture
+	return testFixture
 }
 
 func mustSession(t *testing.T, svc *service.Service, ref resource.SessionRef) resource.Session {

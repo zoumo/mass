@@ -448,7 +448,12 @@ func TestLiveSessionConfigurationNativeUncertainAndPreflight(t *testing.T) {
 			ref := resource.SessionRef{SessionID: created.Status.SessionID}
 			change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "unknown/model"}
 			done := liveConfigAsync(t, c, ref, change)
-			peer.Next(t).Disconnect()
+			call := peer.Next(t)
+			if kind == "codex" {
+				require.Equal(t, "thread/settings/update", call.Method)
+				call.AwaitWriteBarrier(t)
+			}
+			call.Disconnect()
 			result := liveConfigResult(t, done)
 			var problem *runtime.OperationError
 			require.ErrorAs(t, result.err, &problem)

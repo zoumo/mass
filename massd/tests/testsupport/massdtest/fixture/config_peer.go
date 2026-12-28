@@ -23,16 +23,19 @@ import (
 )
 
 type ConfigNativeCall struct {
-	Method        string
-	Params        map[string]any
-	Respond       func(any)
-	Emit          func(any)
-	Notify        func(method string, params any)
-	Reject        func()
-	RejectCode    func(int)
-	RejectMessage func(string)
-	Disconnect    func()
+	Method            string
+	Params            map[string]any
+	Respond           func(any)
+	Emit              func(any)
+	Notify            func(method string, params any)
+	Reject            func()
+	RejectCode        func(int)
+	RejectMessage     func(string)
+	AwaitWriteBarrier func(*testing.T)
+	Disconnect        func()
 }
+
+const configWriteBarrierPrefix = "config-fixture-write-barrier/"
 
 type ConfigNativePeer struct {
 	Archived      atomic.Bool
@@ -116,6 +119,9 @@ func newConfigNativePeer(t *testing.T, bin, kind string, contextUsage bool, vers
 func (p *ConfigNativePeer) serve(conn net.Conn) {
 	defer conn.Close()
 	defer func() { p.mu.Lock(); delete(p.conns, conn); p.mu.Unlock() }()
+	disconnected := make(chan struct{})
+	defer close(disconnected)
+	barrierReplies := make(chan map[string]any, 1)
 	var writeMu sync.Mutex
 	send := func(v any) {
 		writeMu.Lock()
@@ -168,6 +174,14 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 		}
 		method, _ := v["method"].(string)
 		params, _ := v["params"].(map[string]any)
+		if responseID, ok := v["id"].(string); p.Kind == "codex" && method == "" && ok && strings.HasPrefix(responseID, configWriteBarrierPrefix) {
+			select {
+			case barrierReplies <- v:
+			case <-p.done:
+				return
+			}
+			continue
+		}
 		disconnect := func() { _ = conn.Close() }
 		respond := func(result any) { send(map[string]any{"id": v["id"], "result": result}) }
 		reject := func() {
@@ -261,6 +275,25 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 				startupSettings = false
 				continue
 			}
+			var awaitWriteBarrier func(*testing.T)
+			if p.Kind == "codex" {
+				barrierID := fmt.Sprintf("%s%v", configWriteBarrierPrefix, v["id"])
+				awaitWriteBarrier = func(t *testing.T) {
+					t.Helper()
+					send(map[string]any{"id": barrierID, "method": "fixture/write_barrier", "params": map[string]any{"threadId": p.ID}})
+					select {
+					case reply := <-barrierReplies:
+						require.Equal(t, barrierID, reply["id"])
+						problem, ok := reply["error"].(map[string]any)
+						require.True(t, ok, "native writer barrier must return a separate rejection")
+						require.EqualValues(t, -32602, problem["code"])
+					case <-disconnected:
+						t.Fatal("native peer disconnected before the writer barrier")
+					case <-Context(t).Done():
+						t.Fatal("native writer barrier did not reply")
+					}
+				}
+			}
 			select {
 			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Notify: func(method string, params any) {
 				send(map[string]any{"method": method, "params": params})
@@ -268,7 +301,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 				send(map[string]any{"id": v["id"], "error": map[string]any{"code": code, "message": "SECRET native rejection"}})
 			}, RejectMessage: func(message string) {
 				send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": v["request_id"], "error": message}})
-			}, Disconnect: disconnect}:
+			}, AwaitWriteBarrier: awaitWriteBarrier, Disconnect: disconnect}:
 			case <-p.done:
 				return
 			}
