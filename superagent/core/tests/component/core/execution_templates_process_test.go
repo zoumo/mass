@@ -1,8 +1,10 @@
 package core_test
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -27,13 +29,20 @@ func TestExecutionTemplateConfig(t *testing.T) {
 
 	require.Equal(t, f.Dir, config.Sessions.Router.Workspace)
 	require.Equal(t, "superagent", config.Sessions.Namespace)
-	loadCompose := func(raw string) (coreserver.Config, error) {
-		section := strings.Replace(raw, "massd:\n  endpoint: wss://mass.example.test/massd/\n", "", 1)
-		return coreserver.LoadComposeConfig(f.Config, strings.NewReader(section))
+	coreDir := filepath.Join(f.Dir, "core")
+	loadManaged := func(raw string) (coreserver.Config, error) {
+		raw = strings.Replace(raw, "dataDir: "+f.Data, "dataDir: "+coreDir, 1)
+		raw = strings.Replace(raw, fmt.Sprintf("workspace: %q", f.Dir), fmt.Sprintf("workspace: %q", coreDir), 1)
+		return coreserver.LoadSupervisorConfig(f.Config, strings.NewReader(raw), "http://127.0.0.1:24370", coreDir, "")
 	}
-	composed, err := loadCompose(string(valid))
+	managed, err := loadManaged(string(valid))
 	require.NoError(t, err)
-	require.Equal(t, config.Sessions, composed.Sessions)
+	require.Equal(t, config.Sessions.Ticket, managed.Sessions.Ticket)
+	require.Equal(t, config.Sessions.Issue, managed.Sessions.Issue)
+	require.Equal(t, config.Sessions.Router.ExecutionProfile, managed.Sessions.Router.ExecutionProfile)
+	require.Equal(t, coreDir, managed.Sessions.Router.Workspace)
+	digest := sha256.Sum256([]byte(coreDir))
+	require.Equal(t, fmt.Sprintf("sa-%x", digest[:10]), managed.Sessions.Namespace)
 
 	// A stable HTTPS endpoint can point at Core from a different massd host.
 	remote := "https://core.example.com"
@@ -77,8 +86,8 @@ func TestExecutionTemplateConfig(t *testing.T) {
 			raw := strings.Replace(string(valid), tc.from, tc.to, 1)
 			corefixture.WriteFile(t, f.Config, raw)
 			_, standaloneErr := coreserver.LoadConfig(f.Config)
-			_, composeErr := loadCompose(raw)
-			for _, err := range []error{standaloneErr, composeErr} {
+			_, managedErr := loadManaged(raw)
+			for _, err := range []error{standaloneErr, managedErr} {
 				var configErr *model.Error
 				require.ErrorAs(t, err, &configErr)
 				require.Equal(t, "invalid_argument", configErr.Code)

@@ -2,6 +2,24 @@
 // Delete an entry when a public scenario in the owning test directory replaces it.
 const privateGoTests = [
   {
+    package: 'cmd/massd',
+    test: 'TestUnixSocketDaemonAndCLI',
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'MASS daemon and CLI',
+    privateAccess: 'Run the daemon command with isolated state and a real Unix listener, then use the CLI entry point.',
+    moveWhen: 'A daemon and CLI process fixture supports a dedicated authenticated Unix socket.',
+  },
+  {
+    package: 'superagent/core/pkg/server',
+    test: 'TestUnixSocketExternalMassd',
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'Core external MASS',
+    privateAccess: 'Open a real external MASS WebSocket through the running Core client factory.',
+    moveWhen: 'A public Core fixture with a runtime binding proves the same external Unix socket connection.',
+  },
+  {
     package: 'massd/pkg/service',
     test: 'TestUnexpectedRelayEOFIsolatesOriginalSession',
     level: 'Component Integration Testing',

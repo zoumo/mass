@@ -13,9 +13,11 @@ import (
 )
 
 func TestRoleSessionConfigurationDefaults(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	configPath := filepath.Join(dir, "core.yaml")
-	defaultTemplate := coreserver.TicketTemplate{Name: "default", RuntimeRef: "codex"}
+	profile := sessionpkg.ExecutionProfile{RuntimeRef: "codex"}
+	defaultTemplate := coreserver.TicketTemplate{Name: "default", ExecutionProfile: profile}
 	for _, tc := range []struct {
 		name, yaml, namespace, workspace string
 		router, issue                    sessionpkg.ExecutionProfile
@@ -44,9 +46,22 @@ func TestRoleSessionConfigurationDefaults(t *testing.T) {
 			corefixture.WriteFile(t, configPath, raw)
 			config, err := coreserver.LoadConfig(configPath)
 			require.NoError(t, err)
-			composed, err := coreserver.LoadComposeConfig(configPath, strings.NewReader(raw))
+			managedYAML := "dataDir: ./core\n" + strings.ReplaceAll(tc.yaml, "./other/router", "./core/other/router")
+			managed, err := coreserver.LoadSupervisorConfig(configPath, strings.NewReader(managedYAML), "http://127.0.0.1:24370", filepath.Join(filepath.Dir(configPath), "core"), "")
 			require.NoError(t, err)
-			require.Equal(t, config.Sessions, composed.Sessions)
+			require.Equal(t, config.Sessions.Ticket, managed.Sessions.Ticket)
+			require.Equal(t, config.Sessions.Issue, managed.Sessions.Issue)
+			require.Equal(t, config.Sessions.Router.ExecutionProfile, managed.Sessions.Router.ExecutionProfile)
+			wantManagedWorkspace := filepath.Join(dir, "core", "router-workspace")
+			if tc.workspace == "other/router" {
+				wantManagedWorkspace = filepath.Join(dir, "core", tc.workspace)
+			}
+			require.Equal(t, wantManagedWorkspace, managed.Sessions.Router.Workspace)
+			if tc.namespace == "superagent" {
+				require.Regexp(t, "^sa-[0-9a-f]{20}$", managed.Sessions.Namespace)
+			} else {
+				require.Equal(t, tc.namespace, managed.Sessions.Namespace)
+			}
 			require.Equal(t, tc.namespace, config.Sessions.Namespace)
 			require.Equal(t, tc.router, config.Sessions.Router.ExecutionProfile)
 			require.Equal(t, filepath.Join(dir, tc.workspace), config.Sessions.Router.Workspace)
@@ -62,14 +77,23 @@ func TestRoleSessionConfigurationDefaults(t *testing.T) {
 		{"sessions: {issue: []}\n", "sessions.issue"},
 		{"sessions: {ticket: null}\n", "sessions"},
 		{"sessions: {ticket: {templates: [null]}}\n", "sessions.ticket.templates"},
-		{"listen: 127.0.0.1:0\n", "fixed listen port"},
 	} {
 		t.Run(tc.yaml, func(t *testing.T) {
 			corefixture.WriteFile(t, configPath, tc.yaml)
 			_, err := coreserver.LoadConfig(configPath)
 			require.ErrorContains(t, err, tc.field)
-			_, err = coreserver.LoadComposeConfig(configPath, strings.NewReader(tc.yaml))
+			_, err = coreserver.LoadSupervisorConfig(configPath, strings.NewReader(tc.yaml), "http://127.0.0.1:24370", filepath.Join(filepath.Dir(configPath), "core"), "")
 			require.ErrorContains(t, err, tc.field)
 		})
 	}
+	t.Run("listener is owned by Supervisor", func(t *testing.T) {
+		const raw = "listen: 127.0.0.1:0\n"
+		corefixture.WriteFile(t, configPath, raw)
+		_, err := coreserver.LoadConfig(configPath)
+		require.ErrorContains(t, err, "fixed listen port")
+		managed, err := coreserver.LoadSupervisorConfig(configPath, strings.NewReader(raw), "http://127.0.0.1:24370", filepath.Join(dir, "core"), "")
+		require.NoError(t, err)
+		require.Equal(t, "127.0.0.1:0", managed.Listen)
+		require.Equal(t, "http://127.0.0.1:24370", managed.ExternalURL)
+	})
 }

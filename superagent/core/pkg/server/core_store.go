@@ -59,6 +59,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		EmbeddedMassdDir:  embeddedMassdDir,
 		MCPCredentialsDir: mcpCredentialsDir,
 	}, storage.OpenOptions{
+		AcquireDataLock:   c.AcquireDataLock,
 		TraceAssociations: s.telemetry.tracesEnabled,
 		Initialize: func(ctx context.Context, tx *sql.Tx) error {
 			return s.initializeRouter(ctx, tx)
@@ -141,17 +142,17 @@ func (s *Store) newTicketService() *ticketpkg.Service {
 		SaveBindingBody: func(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 			return saveBindingBody(ctx, tx, coreBindingFromTicket(b))
 		},
-		CreateBinding:  s.createTicketBinding,
+		CreateBinding: func(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, snapshot sessionpkg.TemplateSnapshot) (sessionpkg.SessionBinding, error) {
+			return s.createTicketBinding(ctx, tx, ticket, snapshot.Profile, snapshot)
+		},
 		RestoreBinding: s.restoreTicketBinding,
 		StartBinding:   s.startTicketBinding,
 		RetireBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at string, cancel bool) (sessionpkg.SessionBinding, error) {
 			binding, err := retireTicketBinding(ctx, tx, t, at, cancel)
 			return ticketBindingFromCore(binding), err
 		},
-		CancelArchive: issuepkg.CancelArchive,
-		TicketProfile: func(name string) (sessionpkg.ExecutionProfile, error) {
-			return s.config.Sessions.Ticket.ticketProfile(name)
-		},
+		CancelArchive:    issuepkg.CancelArchive,
+		TicketTemplate:   s.config.ticketSnapshot,
 		RecordCreation:   ticketCreation.save,
 		MarkTicketTarget: markMCPTicketTarget,
 		Trace:            ticketpkg.TraceHooks{StartOperation: s.telemetry.startOperation, OperationOutcome: operationOutcome, SaveEvent: internalEnqueue.save},

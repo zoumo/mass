@@ -38,24 +38,27 @@ func Command(ctx context.Context, executable string, args ...string) *exec.Cmd {
 }
 
 type Process struct {
-	Cmd           *exec.Cmd
-	Endpoint      string
-	MASSDEndpoint string
-	Stderr        bytes.Buffer
-	Done          chan error
-	Stopped       bool
+	Cmd      *exec.Cmd
+	Endpoint string
+	Stderr   bytes.Buffer
+	Done     chan error
+	Stopped  bool
 }
 
 type Fixture struct {
-	t                        *testing.T
-	Dir, Config, Data, Token string
-	Executable               string
+	t                              *testing.T
+	Dir, Home, Config, Data, Token string
+	Executable                     string
+	defaultMASS                    string
 }
 
 func New(t *testing.T) *Fixture {
 	t.Helper()
-	dir := t.TempDir()
-	f := &Fixture{t: t, Dir: dir, Config: filepath.Join(dir, "config.yaml"), Data: filepath.Join(dir, "data"), Token: strings.Repeat("a", 48)}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	f := &Fixture{t: t, Dir: dir, Home: home, Config: filepath.Join(dir, "config.yaml"), Data: filepath.Join(dir, "data"), Token: strings.Repeat("a", 48)}
 	f.Configure(0)
 	return f
 }
@@ -102,18 +105,15 @@ func (f *Fixture) Start(env ...string) *Process {
 
 func (f *Fixture) StartConfigured(env ...string) *Process {
 	f.t.Helper()
-	return f.StartCommand("serve", f.Config, env...)
+	f.ensureMASS()
+	return f.startCore(env...)
 }
 
-func (f *Fixture) StartCommand(command, config string, env ...string) *Process {
+func (f *Fixture) startCore(env ...string) *Process {
 	f.t.Helper()
 	p := &Process{Done: make(chan error, 1)}
-	p.Cmd = exec.CommandContext(context.Background(), f.coreExecutable(), command, "--config", config)
-	home := filepath.Join(f.Dir, "empty-home")
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		f.t.Fatal(err)
-	}
-	p.Cmd.Env = append([]string{"HOME=" + home, "PATH=" + home}, env...)
+	p.Cmd = exec.CommandContext(context.Background(), f.coreExecutable(), "core", "serve", "--config", f.Config)
+	p.Cmd.Env = append([]string{"HOME=" + f.Home, "PATH=" + f.Home}, env...)
 	p.Cmd.Env = append(p.Cmd.Env, RaceEnv())
 	p.Cmd.Stderr = &p.Stderr
 	stdout, err := p.Cmd.StdoutPipe()
@@ -139,15 +139,13 @@ func (f *Fixture) StartCommand(command, config string, env ...string) *Process {
 	select {
 	case b := <-line:
 		var info struct {
-			Endpoint      string `json:"endpoint"`
-			MassdEndpoint string `json:"massdEndpoint"`
+			Endpoint string `json:"endpoint"`
 		}
 		if json.Unmarshal(b, &info) != nil || info.Endpoint == "" {
 			waitErr := p.abortStartup(f.t)
 			f.t.Fatalf("startup failed: %v %s %s", waitErr, b, p.Stderr.String())
 		}
 		p.Endpoint = info.Endpoint
-		p.MASSDEndpoint = info.MassdEndpoint
 	case <-time.After(20 * time.Second):
 		waitErr := p.abortStartup(f.t)
 		f.t.Fatalf("startup timeout: %v %s", waitErr, p.Stderr.String())
@@ -309,8 +307,9 @@ func Page(t *testing.T, p *Process, kind string) model.Page {
 
 func (f *Fixture) Fails(code string) {
 	f.t.Helper()
-	cmd := exec.CommandContext(context.Background(), BuildCoreWithGates(f.t), "serve", "--config", f.Config)
-	cmd.Env = []string{"HOME=" + f.Dir, "PATH=" + f.Dir, RaceEnv()}
+	f.ensureMASS()
+	cmd := exec.CommandContext(context.Background(), BuildCoreWithGates(f.t), "core", "serve", "--config", f.Config)
+	cmd.Env = []string{"HOME=" + f.Home, "PATH=" + f.Dir, RaceEnv()}
 	out, err := cmd.CombinedOutput()
 	if err == nil || !bytes.Contains(out, []byte(code)) {
 		f.t.Fatalf("expected startup %s: %v %s", code, err, out)

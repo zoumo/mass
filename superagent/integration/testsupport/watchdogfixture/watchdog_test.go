@@ -42,7 +42,7 @@ func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 		Handler: slog.DiscardHandler,
 		finish:  sync.OnceFunc(func() { close(finished) }),
 	})
-	config, server, served := startCore(t, true, logger)
+	config, server, served := startCore(t, logger)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()
@@ -55,7 +55,18 @@ func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 	dialer := net.Dialer{Timeout: 5 * time.Second}
 	conn, err := dialer.DialContext(t.Context(), "tcp", address)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	continued := false
+	t.Cleanup(func() {
+		assert.NoError(t, conn.Close())
+		if !continued {
+			return
+		}
+		select {
+		case <-finished:
+		case <-time.After(5 * time.Second):
+			t.Error("timed out waiting for the interrupted HTTP handler to finish")
+		}
+	})
 	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
 	_, err = fmt.Fprintf(conn, "POST %s/scheduled-tasks HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n"+
 		"Content-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n", coreserver.APIPrefix, address, token)
@@ -64,13 +75,12 @@ func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
 	require.Equal(t, http.StatusContinue, response.StatusCode)
-	t.Cleanup(func() {
-		select {
-		case <-finished:
-		case <-time.After(5 * time.Second):
-			t.Error("timed out waiting for the interrupted HTTP handler to finish")
-		}
-	})
+	continued = true
+	select {
+	case <-finished:
+		t.Fatal("HTTP handler finished before the drain deadline was exercised")
+	default:
+	}
 
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now())
 	defer cancel()

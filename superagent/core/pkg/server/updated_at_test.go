@@ -52,10 +52,10 @@ INSERT INTO work_items(seq,type,parent_id,title,workspace,status,revision,create
 }
 
 func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
-	server, httpServer := startCoreResourceFixture(t)
+	config := testStoreConfig(t)
+	config.Massd = &MassdConfig{Endpoint: "invalid"}
+	server, httpServer := startConfiguredCoreResourceFixture(t, config)
 	store, ctx := server.store, t.Context()
-	store.config = testStoreConfig(t)
-	server.config.Massd = &MassdConfig{Endpoint: "invalid"}
 	_, err := store.database().ExecContext(ctx, storage.QueryIndexSchema)
 	require.NoError(t, err)
 

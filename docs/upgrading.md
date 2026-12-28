@@ -4,6 +4,23 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Upgrade the per-user shared instance
+
+1. Drain Sessions and stop all consumers that can launch the shared daemon.
+   With the installed old binary, run `massd shared stop`. Do not proceed
+   if shutdown cannot be confirmed; check `~/.massd/run/massd.log`.
+2. Back up `~/.massd/data` (including its ownership marker) and any native
+   Agent state needed to resume Sessions. Save both old executables.
+3. Install the new companion `massd` and `superagent` together, restart
+   one consumer, and verify its MASS status and the saved Runtime and
+   Session identities before starting other consumers.
+4. To roll back a failed upgrade, stop the new instance with its matching
+   binary, then restore the matching old binaries and the verified backup.
+   Do not delete an unknown socket or lock to force a takeover.
+
+Older embedded or standalone data is not imported by shared discovery.
+Any transfer from a different data layout is an external operation.
+
 ## Upgrade MASS JSON-RPC from v3 to v4
 
 Upgrade massd and its clients, including massctl and Superagent Core, together.
@@ -45,35 +62,28 @@ the matching backup and old binaries together. The old sender cannot use
 v8. Discarded data cannot be recovered without a backup. Reconcile any
 intervening changes before reusing the saved v8 state.
 
-## Preserve Compose state when upgrading
+## Replace retired Superagent entry points
 
-If your deployment used the previous Compose defaults, keep its existing
-paths when you upgrade to a release that supports `rootDir`.
+`superagent compose`, interim `superagent supervisor`, and direct
+`superagent serve --config` are no longer accepted. For deployments use
+`superagent serve` with an optional `--core-config` and separate
+`--trigger ID:KIND:CONFIG` declarations. For a standalone Core use
+`superagent core serve --config CORE.yaml` with explicit MASS or
+`--shared-massd`. Move Watchdog callers to `deployment check-watchdog`
+or standalone `watchdog run` with their respective credentials. See
+[Supervisor v1](../superagent/docs/api/supervisor.md) for the command and API
+mapping. The independent Docker Compose telemetry stack is unchanged.
 
-1. Stop Compose and any other writers. Back up the Compose YAML, Core data
-   directory, Router workspace, and the enabled components' state files and
-   adjacent SQLite sidecars.
-2. Set each applicable field to the absolute path already in use. Keep any
-   existing explicit paths. Use the table to find paths that used the
-   previous defaults.
-
-   | Compose field | Previous default location |
-   | --- | --- |
-   | `core.dataDir` | `superagent-core-data/` next to the YAML |
-   | `core.sessions.router.workspace` | `router-workspace/` inside the previous Core data directory |
-   | `triggers.github.stateFile` | `trigger-state/github.sqlite` next to the YAML |
-
-   For the Router, use the original absolute workspace string. A different
-   path to the same directory does not preserve the Router binding.
-3. Restart Compose with the pinned paths. Compose refuses to switch an
-   omitted field to a different default if it finds state at the previous
-   default. Compose does not move or copy state. DWS and standalone defaults
-   do not change.
-
-To roll back, stop the new process. Use the previous release and the saved
-Compose YAML with the original state locations. Older releases do not accept
-`rootDir` or `triggers.github.stateFile`. Retain any state written to new
-locations before returning to the previous layout.
+Treat legacy aggregate YAML and runtime data as inputs to an external
+operator-led migration, not to the new deployment. Pause intake, settle
+in-flight deliveries and stop the old writers. Keep a consistent backup of
+configuration, databases and sidecars, credentials, workspaces, and adapter
+state. Start the candidate against a new state directory and a separately
+verified MASS instance. No product command imports, merges, backs up, moves,
+or rolls back the old data. Resolve conflicts and validate any external
+conversion before cutover. To return to the previous release, stop the new
+deployment and follow the operator's external rollback plan; do not point the
+new binary at the old root or its aliases.
 
 ## Cut over to Issues
 
@@ -125,21 +135,15 @@ MASS event history. Resume depends on the native Agent store.
    to recreate.
 2. For standalone `massd`, set `dataDir` or `--data` to a new, empty absolute
    path. Choose `metaStore.backend` as `sqlite` or `file` before startup.
-   For embedded MASS, set the Core `dataDir` to a new, empty absolute path.
-   Core creates MASS under `<dataDir>/massd`.
-   For Core that connects to standalone MASS, give Core its own new, empty
-   `dataDir`. Set `massd.endpoint` and `massd.tokenFile` for the new daemon.
-3. Before starting Core, configure the Router, Issue, and Ticket profiles
-   with the Runtime names you plan to use.
-4. Start standalone MASS and check `/readyz`. For embedded MASS, start Core
-   and connect through its
-   [MASS WebSocket mount](../superagent/README.md#accessing-embedded-mass-with-massctl).
+   Give Core a separate empty data directory and configure the MASS endpoint.
+3. Configure the Router, Issue, and Ticket profiles with the Runtime names you plan to use.
+4. Start standalone MASS and check `/readyz`.
    Recreate custom Runtimes. Set their default tools with
    `massctl runtime create --tools-json` or
    `massctl runtime update --tools-json`. For example, pass
    `--tools-json '{"elicitation":true,"restrictLocal":false}'` to request
    native elicitation and leave local tools available by default.
-5. Start Core if you use standalone MASS. Wait for the Router binding to
+5. Start Core. Wait for the Router binding to
    reach `ready`. Core sets `tools.elicitation` to `false` for Role Sessions.
    With the remote computer configured, Core also sets `tools.restrictLocal`
    to `true`. For directly managed Sessions, pass explicit overrides to
@@ -164,8 +168,7 @@ reconciliation.
 ## Remove the Superagent exporter
 
 The standalone `superagent-exporter` binary, `superagent/exporter` module, and
-Compose `exporter` section have been removed. Before upgrading, remove any
-`exporter` section from your Compose YAML; Compose rejects unknown top-level
+legacy `exporter` configuration have been removed. The current entry points reject unknown
 sections. Stop any external `superagent-exporter` processes or service units.
 If you need to retain prior sync records, archive the existing
 `exporter-state/state.sqlite` file and its SQLite sidecars. Core's change list
@@ -358,7 +361,7 @@ with the original database and SQLite sidecars for historical inspection.
 2. Set a new empty `dataDir`. If you reuse the same standalone `massd`, keep
    the working `massd.endpoint` and set a fresh `sessions.namespace` on the new
    Core. Use a DNS label of at most 24 bytes, distinct from the namespace
-   assigned to the old Core. In Compose, these settings are under `core`.
+   assigned to the old Core.
 
    ```yaml
    dataDir: /absolute/run/core-v42
@@ -396,14 +399,11 @@ Session history available for rollback.
 1. Pause intake. Confirm the outcome of in-flight delivery and Outbox sends
    before stopping the old Triggers and Core. Keep their configuration and data
    available, including any SQLite journals.
-2. Copy the new [Compose example](../superagent/compose.example.yaml). Keep the
-   new Core and Trigger data paths separate from the previous deployment. Core
-   creates its embedded MASS data under `<dataDir>/massd` and its two
-   credentials under `<dataDir>/credentials`. To use a standalone MASS,
-   configure its endpoint and choose a new `sessions.namespace` for Core.
-3. Start Compose. Read its ready record, then check `/readyz`, `/status`, and
-   the Web homepage at `/console/`. In embedded mode, use
-   `credentials/admin.token` to verify MASS RPC and Core management commands.
+2. Prepare a fresh [Supervisor deployment](../superagent/README.md#manage-a-deployment).
+   Provision MASS and configure the Core and Trigger components independently.
+3. Start Supervisor, confirm the Core slot is ready, then check `/readyz`,
+   `/status`, and the Web homepage at `/console/`. Verify MASS RPC at the
+   selected daemon's own endpoint using its own credential.
 4. Point ingress and API clients at the Core listener. Forward `/` so Core can
    redirect it to `/console/`. Route these paths to the same listener:
 
@@ -414,7 +414,7 @@ Session history available for rollback.
    | `/v1/core/*` | `/apis/core/v1/*` |
    | CUA stdio server | `/apis/mcp/cua`, when enabled |
    | `/v1/telemetry/{traces,metrics,performance}` | `/apis/core/v1/telemetry/{traces,metrics,performance}` |
-   | Embedded `/massd/{jsonrpc,livez,readyz}` | `/apis/massd/{jsonrpc,livez,readyz}` |
+   | Embedded `/massd/{jsonrpc,livez,readyz}` | Endpoints on the selected MASS daemon |
    | `/livez`, `/readyz`, and `/status` | `/livez`, `/readyz`, and `/status` |
 
 5. For an existing Core with role Sessions, follow
@@ -491,7 +491,7 @@ is empty or the new sections are present. Core also rejects a base URL for
 `/api/v1/query_range`.
 
 The following example keeps the original OpenObserve backend and a custom trace
-stream. For Compose, indent both sections under `core`.
+stream. Set both sections in Core YAML.
 
 ```yaml
 metricsQuery:
@@ -540,24 +540,12 @@ the shared receiver.
 ### Migrate `SUPERAGENT_GITHUB_TOKEN`
 
 To migrate a launch that previously set `SUPERAGENT_GITHUB_TOKEN`, configure
-`tokenEnv: SUPERAGENT_GITHUB_TOKEN` directly under `auth:` (standalone config)
-or under `triggers.github.auth:` (Compose), or switch to `tokenFile` or `ghUser`
-instead of `tokenEnv`.
-
-Standalone config:
+`tokenEnv: SUPERAGENT_GITHUB_TOKEN` under `auth:` for a standalone Trigger.
+For a supervised Trigger, use the private `auth.tokenFile` reference.
 
 ```yaml
 auth:
   tokenEnv: SUPERAGENT_GITHUB_TOKEN
-```
-
-Compose config:
-
-```yaml
-triggers:
-  github:
-    auth:
-      tokenEnv: SUPERAGENT_GITHUB_TOKEN
 ```
 
 See

@@ -13,7 +13,7 @@ import {
 } from './offline-test-levels.mjs'
 
 const reportScript = fileURLToPath(new URL('./offline-test-report.mjs', import.meta.url))
-const deploymentTest = 'TestOperatorAndEmbeddedMASSViaDeploymentAddress'
+const deploymentTest = 'TestStandaloneCoreOperatorViaDeploymentAddress'
 const interfaceReason = 'no non-loopback IPv4 interface available'
 const required = {
   [coreIntegration]: ['TestCutoverTriggerTicketAcrossRestart', 'TestTriggerDispatchPressure'],
@@ -89,6 +89,7 @@ test('CI groups partition the local layers including private tests and guard-onl
     [coreIntegration, 'core-integration'],
     [coreIntegration + '/newfeature', 'core-integration'],
     ['massd/tests/componentintegration/newfeature', 'massd-integration'],
+    ['superagent/tests/componentintegration/supervisor', 'other-go'],
     [trigger + '/newfeature', 'other-go'],
     ['massd/tests/system/newfeature', 'other-go'],
     ['superagent/tests/system/newfeature', 'other-go'],
@@ -121,7 +122,7 @@ test('CI groups partition the local layers including private tests and guard-onl
   for (const [pkg, group] of additions) assert.equal(owners.get(pkg + ' TestNewBehavior'), group, pkg)
   for (const { package: pkg, test } of privateGoTests) {
     assert.equal(owners.get(pkg + ' TestOrdinary'), 'component')
-    assert.equal(owners.get(pkg + ' ' + test), pkg.startsWith('massd/') ? 'massd-integration' : 'core-integration')
+    assert.equal(owners.get(pkg + ' ' + test), pkg === 'cmd/massd' || pkg.startsWith('massd/') ? 'massd-integration' : 'core-integration')
   }
   assert.equal(owners.get('massd/examples/sdkprobe TestProbeSuite'), 'massd-integration')
   assert.equal(owners.get('massd/tests/systemintegration/codex TestRecordingDiagnosticCodexMassSmoke'), 'component')
@@ -182,7 +183,7 @@ test('mixed group reports both levels and rejects lost, repeated, failed and mis
 
 function writeBrowserReport(report) {
   const scenarios = ['observer', 'routing', 'message-path', 'issue-block', 'session-reuse', 'native-chat',
-    'disabled', 'traces', 'metrics', 'both', 'routing']
+    'disabled', 'traces', 'metrics', 'both', 'routing', 'watchdog']
   const log = scenarios.flatMap((scenario, index) => ['start', 'ready', 'released'].map(
     (state, elapsed) => `MASS_BROWSER_FIXTURE ${scenario} ${index + 1} ${state} ${elapsed}`,
   )).join('\n')
@@ -199,7 +200,9 @@ test('Web group checks browser inventory and clean exit of every fixture instanc
   const report = reportFixture(context, 'web')
   const log = writeBrowserReport(report)
   report.write('test-plan.json', { web: [['case', '']] })
-  assert.equal(report.run().length, 11)
+  const rows = report.run()
+  assert.equal(rows.length, 12)
+  assert.ok(rows.some(row => row.configuration === 'playwright-fixture' && row.test === 'watchdog' && row.status === 'pass'))
   report.write('test-plan.json', { web: [['case', ''], ['missing', '']] })
   report.run(/Missing planned Playwright case/)
   report.write('test-plan.json', { web: [['case', ''], ['case', '']] })
@@ -211,6 +214,8 @@ test('Web group checks browser inventory and clean exit of every fixture instanc
   report.run(/message-path PID 3: invalid fixture lifecycle/)
   report.write('playwright.log', log.replace(/^MASS_BROWSER_FIXTURE issue-block .*\n/gm, ''))
   report.run(/issue-block: expected every fixture instance to start, become ready and exit cleanly, got 0\/0/)
+  report.write('playwright.log', log.replace('watchdog 12 released', 'watchdog 12 failed'))
+  report.run(/watchdog: expected every fixture instance to start, become ready and exit cleanly, got 0\/1/)
 })
 
 test('local aggregates enforce shared plans and accept legacy Go-only reports', context => {

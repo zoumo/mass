@@ -112,6 +112,10 @@ _Avoid_: 将实时事件流等同于完整会话历史或可靠消费进度。
 
 ## Superagent
 
+**Supervisor**：持有一个部署的独占锁与稳定 HTTP 入口，保存启停意图并调和受管组件。Core 持有业务数据。共享与外接 massd 都不受部署停止操作影响。
+
+**组件代次**：一次受管进程启动的身份。就绪、退出和清理证据只适用于对应代次；未确认清理时不启动替代进程。
+
 **Superagent Web**：Superagent 面向用户的 Web 应用，涵盖工作状态查看、诊断和经授权的业务操作。
 _Avoid_: Observer（应用名称）
 
@@ -132,6 +136,8 @@ _Avoid_: Observer（应用名称）
 **Ticket Session**：代表 Ticket 接收工作并用 `reply_issue` 回复进展、结果或求助的 MASS Session。
 
 **回复提醒**：Core 确认当前 Ticket 会话空闲且尚未收到对应派发的有效回复时，向该会话发送的单次提示。
+
+**Trigger 实例**：Supervisor 部署中以实例 ID 标识的一个 Trigger 槽位；同类适配器可拥有多个实例，各自管理启停、配置版本和本地投递状态。见 [Trigger 实例管理](superagent/docs/api/supervisor.md#trigger-instances)。
 
 **Thread**：Trigger 标识的讨论串，按路由策略交给 Router 或直达订阅者。
 

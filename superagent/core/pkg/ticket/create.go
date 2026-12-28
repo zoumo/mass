@@ -15,7 +15,7 @@ import (
 )
 
 func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Issue, b sessionpkg.SessionBinding, request CreateTicketRequest) (Ticket, error) {
-	if s.ticketProfile == nil || s.createBinding == nil {
+	if s.ticketTemplate == nil || s.createBinding == nil {
 		return Ticket{}, model.Problem("unavailable", "Ticket template contract is not configured")
 	}
 	workspace := request.Workspace
@@ -29,7 +29,7 @@ func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Iss
 	if strings.TrimSpace(request.Title) == "" {
 		return Ticket{}, model.Problem("invalid_argument", "title is required")
 	}
-	profile, err := s.ticketProfile(request.Template)
+	snapshot, err := s.ticketTemplate(request.Template)
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -52,7 +52,7 @@ func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Iss
 	if err != nil {
 		return Ticket{}, err
 	}
-	binding, err := s.createBinding(ctx, tx, value, profile)
+	binding, err := s.createBinding(ctx, tx, value, snapshot)
 	if err != nil {
 		return Ticket{}, err
 	}

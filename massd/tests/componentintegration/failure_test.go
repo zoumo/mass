@@ -369,17 +369,20 @@ func (s *failureSuite) TestBoundedOverloadRetainsDelivery() {
 	release()
 	// All original facts remain queryable after the storage gate is released.
 	deadline := time.Now().Add(20 * time.Second)
-	count := 0
+	var history store.HistoryPage
+	var historyErr error
 	for time.Now().Before(deadline) {
-		p, e := s.st.Events.ListHistory(ref.SessionID, store.HistoryQuery{Limit: 1000})
-		s.Require().NoError(e)
-		count = len(p.Events)
-		if count == 160 {
-			break
+		history, historyErr = s.st.Events.ListHistory(ref.SessionID, store.HistoryQuery{Limit: 1000})
+		if !errors.Is(historyErr, store.ErrReplicaNotReady) {
+			s.Require().NoError(historyErr)
+			if len(history.Events) >= 160 {
+				break
+			}
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	s.Require().Equal(160, count)
+	s.Require().NoError(historyErr)
+	s.Require().Len(history.Events, 160)
 	s.T().Log("PASS native Codex overload fails locally, owns close, and settles all 160 original facts without reader reconciliation")
 }
 

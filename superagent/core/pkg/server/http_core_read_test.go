@@ -20,6 +20,11 @@ import (
 
 func startCoreResourceFixture(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
+	return startConfiguredCoreResourceFixture(t, Config{})
+}
+
+func startConfiguredCoreResourceFixture(t *testing.T, config Config) (*Server, *httptest.Server) {
+	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "core.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
@@ -27,12 +32,13 @@ func startCoreResourceFixture(t *testing.T) (*Server, *httptest.Server) {
 	_, err = db.ExecContext(t.Context(), storage.Schema+";"+storage.TraceAssociationSchema)
 	require.NoError(t, err)
 	store := &Store{
+		config:      config,
 		persistence: storage.FromDB(db), telemetry: newCoreTelemetry(TelemetryOptions{}),
 		bindingRedaction: bindingRedactionCache{readGate: make(chan struct{}, 1)},
 	}
 	store.issue = store.newIssueService()
 	store.ticket = store.newTicketService()
-	s := &Server{store: store}
+	s := &Server{config: config, store: store}
 	httpServer := httptest.NewUnstartedServer(nil)
 	s.listener = httpServer.Listener
 	httpServer.Config.Handler = s.guardHTTP(s.newHTTPAPI().router)

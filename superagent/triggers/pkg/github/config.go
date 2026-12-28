@@ -43,7 +43,6 @@ func (r githubRepository) repliesEnabled() bool {
 
 func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (githubConfig, error) {
 	c := githubConfig{PollSeconds: 60}
-	var stateFile string
 	standalone := section == nil
 	var raw []byte
 	if standalone {
@@ -62,31 +61,14 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 	if err := validateGitHubLabelFilterYAML(raw); err != nil {
 		return c, err
 	}
-	if standalone {
-		if err := trigger.DecodeYAML(path, bytes.NewReader(raw), &c); err != nil {
-			return c, err
-		}
-	} else {
-		composed := struct {
-			githubConfig `yaml:",inline"`
-			StateFile    string `yaml:"stateFile"`
-		}{githubConfig: c}
-		if err := trigger.DecodeYAML(path, bytes.NewReader(raw), &composed); err != nil {
-			return c, err
-		}
-		c, stateFile = composed.githubConfig, composed.StateFile
-		if stateFile != "" && !filepath.IsAbs(stateFile) {
-			return c, errors.New("stateFile must be an absolute path in a resolved Compose section")
-		}
+	if err := trigger.DecodeYAML(path, bytes.NewReader(raw), &c); err != nil {
+		return c, err
 	}
 	absolutePath, err := filepath.Abs(path)
 	if err != nil {
 		return c, errors.New("cannot resolve GitHub Trigger configuration path")
 	}
-	c.DatabasePath = stateFile
-	if c.DatabasePath == "" {
-		c.DatabasePath = filepath.Join(filepath.Dir(absolutePath), "trigger-state", "github.sqlite")
-	}
+	c.DatabasePath = filepath.Join(filepath.Dir(absolutePath), "trigger-state", "github.sqlite")
 	if err := c.Auth.validate(filepath.Dir(absolutePath)); err != nil {
 		return c, err
 	}

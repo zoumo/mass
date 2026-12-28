@@ -15,7 +15,7 @@ const corePerformance = 'superagent/tests/componentintegration/performance/trigg
 const codexDiagnosis = 'massd/tests/systemintegration/codex'
 const watchdogClaude = 'superagent/tests/systemintegration/watchdog'
 const browserFixtures = ['observer', 'routing', 'message-path', 'issue-block', 'session-reuse', 'native-chat',
-  'disabled', 'traces', 'metrics', 'both']
+  'disabled', 'traces', 'metrics', 'both', 'watchdog']
 // These cases exercise the offline guards and keep their original skip reasons.
 const guardedOfflineTests = {
   'massd/pkg/eventstore/file': {
@@ -36,6 +36,8 @@ const guardedOfflineTests = {
   [browserFixturePackage]: {
     TestObserverBrowserFixture: { reason: 'explicit browser fixture only' },
     TestRoutingObserverBrowserFixture: { reason: 'explicit routing browser fixture only' },
+    TestWatchdogBrowserFixture: { reason: 'explicit Watchdog browser fixture only' },
+    TestWatchdogBrowserFixtureCleanup: { reason: 'requires revision-matched offline Watchdog fixtures', optional: true },
   },
   [watchdogClaude]: {
     TestWatchdogRealClaude: {
@@ -44,7 +46,7 @@ const guardedOfflineTests = {
     },
   },
   [coreIntegration]: {
-    TestOperatorAndEmbeddedMASSViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
+    TestStandaloneCoreOperatorViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
   },
 }
 
@@ -95,7 +97,7 @@ const groups = {
 function groupFor(layer, pkg) {
   if (layer === 'component') return 'component'
   if (layer === 'system') return 'other-go'
-  if (pkg.startsWith('massd/')) return 'massd-integration'
+  if (pkg === 'cmd/massd' || pkg.startsWith('massd/')) return 'massd-integration'
   if (pkg.startsWith('superagent/core/') || pkg === coreIntegration || pkg.startsWith(coreIntegration + '/')) {
     return 'core-integration'
   }

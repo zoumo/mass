@@ -247,7 +247,7 @@ test('Watchdog opens an independent Issue after clearing board filters', async (
   const beta = { ...issue, id: 'mass-i21', title: 'Beta' }
   await mockIssues(page, [alpha, beta])
   const latest = { observedAt: createdAt, status: 'finding', reason: 'suspected_missed_acceptance', issueId: beta.id }
-  await page.route('**/apis/core/v1/watchdog', route => route.fulfill({ json: { enabled: true, running: true, latest } }))
+  await page.route('**/apis/supervisor/v1/components/watchdog/status', route => route.fulfill({ json: { enabled: true, state: 'ready', observation: { latest } } }))
   await page.goto('/console/board?search=Alpha&kind=issue')
   const board = page.getByLabel('Issue 与 Ticket 看板')
   const card = board.getByRole('link', { name: /Alpha/ })
@@ -260,6 +260,8 @@ test('Watchdog opens an independent Issue after clearing board filters', async (
   await page.getByRole('radio', { name: '全部' }).check()
   await expect(page).toHaveURL('/console/board')
   await rail.getByRole('link', { name: 'Watchdog' }).click()
+  await page.getByLabel('Supervisor 管理凭据').fill('watchdog-fixture')
+  await page.getByRole('button', { name: '连接', exact: true }).click()
   await page.getByRole('link', { name: '查看 Issue' }).click()
   await expect(page).toHaveURL('/console/issue?id=mass-i21')
   await expect(back).toHaveAttribute('href', '/console/board')

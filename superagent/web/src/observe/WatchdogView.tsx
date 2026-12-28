@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react'
 import WorkbenchLink from './WorkbenchLink'
 import { formatTime } from '../workbench'
-import { useRecord, useRefresh, viewHref } from './observer'
+import { useRefresh, viewHref } from './observer'
 import './watchdog.css'
 
 const statuses = {
@@ -14,7 +15,7 @@ const reasons: Record<string, string> = {
   no_candidate: '没有待巡检的 回复',
   normal_waiting: '回复 正在正常等待验收',
   insufficient_evidence: '证据不足',
-  core_read_failed: '读取 Core 状态失败',
+  evidence_unavailable: 'Core 巡检证据不可用',
   invalid_endpoint: 'Core 地址无效',
   agent_failed: '巡检 Session 执行失败',
   invalid_output: '巡检 Session 的输出无效',
@@ -34,18 +35,67 @@ type Check = {
   recommendation?: string
 }
 
+type Status = { enabled: boolean; state: string; observation?: { latest?: Check } }
+
+let managementCredential = ''
+
 export default function WatchdogView() {
-  const { online } = useRefresh()
-  const record = useRecord<{ enabled: boolean; running: boolean; latest?: Check }>('watchdog')
-  const latest = record.data?.latest
+  const { online, revision } = useRefresh()
+  const [token, setToken] = useState(managementCredential)
+  const [draft, setDraft] = useState('')
+  const [record, setRecord] = useState<Status>()
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!online || !token) return
+    const controller = new AbortController()
+    setLoading(true)
+    fetch('/apis/supervisor/v1/components/watchdog/status', {
+      signal: controller.signal, headers: { Authorization: 'Bearer ' + token },
+      cache: 'no-store', redirect: 'error', credentials: 'omit',
+    }).then(async response => {
+      if (response.status === 404) return { enabled: false, state: 'stopped' }
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      return response.json() as Promise<Status>
+    }).then(data => {
+      if (controller.signal.aborted) return
+      setRecord(data)
+      setError('')
+    }).catch(reason => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '无法连接 Supervisor')
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false)
+    })
+    return () => controller.abort()
+  }, [online, revision, token])
+
+  const latest = record?.observation?.latest
   return <>
-    {online && record.loading && !record.data && !record.error &&
-      <p className="empty" role="status">正在读取巡检结果…</p>}
-    {record.error && <p className="read-error" role="alert">
-      巡检结果读取失败 · {record.error}{record.data && ' · 快照已过时'}
+    <form onSubmit={event => {
+      event.preventDefault()
+      managementCredential = draft.trim()
+      setToken(managementCredential)
+      setDraft('')
+      setRecord(undefined)
+      setError('')
+    }}>
+      <label>Supervisor 管理凭据 <input type="password" autoComplete="off" value={draft} onChange={event => setDraft(event.target.value)} /></label>
+      <button type="submit" disabled={!draft.trim()}>连接</button>
+      {token && <button type="button" onClick={() => {
+        managementCredential = ''
+        setToken('')
+        setRecord(undefined)
+        setError('')
+        setLoading(false)
+      }}>断开</button>}
+    </form>
+    {!token && <p className="empty">输入当前部署的管理凭据以读取巡检结果。</p>}
+    {loading && !record && <p className="empty" role="status">正在读取巡检结果…</p>}
+    {error && <p className="read-error" role="alert">
+      巡检结果读取失败 · {error}{record && ' · 快照已过时'}
     </p>}
-    {record.data && <p className="panel empty" role="status">
-      {!record.data.enabled ? 'Watchdog 尚未启用。' : !record.data.running ? 'Watchdog 已停止。'
+    {record && <p className="panel empty" role="status">
+      {!record.enabled ? 'Watchdog 尚未启用。' : record.state !== 'ready' ? 'Watchdog 未就绪。'
         : latest ? 'Watchdog 正在运行。' : 'Watchdog 正在运行，等待首轮巡检完成。'}
     </p>}
     {latest && <section className="panel watchdog-check" aria-labelledby="watchdog-latest">

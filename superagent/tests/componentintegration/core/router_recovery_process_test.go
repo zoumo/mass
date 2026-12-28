@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -456,8 +457,7 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 
 func TestRouterDecidedDuringUnsettledDispatchSurvivesRestart(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
-	f, config, _ := embeddedProcessFixture(t, peer)
-	corefixture.WriteFile(t, f.Config, config)
+	f, config, _, massData, _, stopMASS := nativeProcessFixture(t, peer)
 	gate := t.TempDir()
 	const stage = "internal_event_before_settlement"
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
@@ -474,6 +474,8 @@ func TestRouterDecidedDuringUnsettledDispatchSurvivesRestart(t *testing.T) {
 	})
 	corefixture.WaitRouteStatus(t, p, source.EventID, "dispatching")
 	p.Stop(t, true)
+	require.NoError(t, stopMASS(syscall.SIGTERM))
+	configureNativeMASS(t, f, config, massData)
 	p = f.Start()
 	next := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("after-decision"))
 	call = peer.next(t, "turn/start")
@@ -528,11 +530,12 @@ func TestRouterPreparationRetainsUnknownInput(t *testing.T) {
 
 func TestRouterPreparationResumesUnknownOwner(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
-	fixture, config, operatorFile := embeddedProcessFixture(t, peer)
-	corefixture.WriteFile(t, fixture.Config, config)
+	fixture, config, operatorFile, massData, _, stopMASS := nativeProcessFixture(t, peer)
 	process := fixture.Start()
 	original := corefixture.WaitBinding(t, process, "router", "", "ready")
 	process.Stop(t, true)
+	require.NoError(t, stopMASS(syscall.SIGTERM))
+	configureNativeMASS(t, fixture, config, massData)
 	process = fixture.Start()
 	ready := corefixture.WaitBinding(t, process, "router", "", "ready")
 	require.Equal(t, original.ID, ready.ID)
@@ -553,16 +556,16 @@ func TestRouterPreparationResumesUnknownOwner(t *testing.T) {
 func TestRouterMissingIdentityAcceptsNextTask(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
-	f, config, _ := embeddedProcessFixture(t, peer)
-	corefixture.WriteFile(t, f.Config, config)
+	f, config, _, massData, _, stopMASS := nativeProcessFixture(t, peer)
 	p := f.Start()
 	old := corefixture.WaitBinding(t, p, "router", "", "ready")
 	oldToken := corefixture.RoleToken(t, f, old)
 	issue, source := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, old), "router-before-loss")
 	decided := corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+source.MessageID)
 	p.Stop(t, true)
+	require.NoError(t, stopMASS(syscall.SIGTERM))
 	token := strings.Repeat("R", 48)
-	endpoint, _, factory := startRecoveryMASS(t, filepath.Join(f.Data, "massd"), token, nil)
+	endpoint, _, factory := startRecoveryMASS(t, massData, token, nil)
 	factory.missing.Store(&old)
 	path := f.SeedToken("massd-router.token", token)
 	corefixture.WriteFile(t, f.Config, config+fmt.Sprintf("massd:\n  endpoint: %s\n  tokenFile: %s\n", endpoint, path))
@@ -587,12 +590,13 @@ func TestRouterMissingIdentityAcceptsNextTask(t *testing.T) {
 func TestRouterPersistentFailureBacksOffAcrossRestart(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
-	f, config, _ := embeddedProcessFixture(t, peer)
-	corefixture.WriteFile(t, f.Config, config)
+	f, config, _, massData, _, stopMASS := nativeProcessFixture(t, peer)
 	p := f.Start()
 	old := corefixture.WaitBinding(t, p, "router", "", "ready")
 	p.Stop(t, true)
-	endpoint, _, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
+	crashNativeMASS(t, peer, stopMASS)
+	endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
+	requireUnconfirmedNativeSession(t, mass, old)
 	var calls atomic.Int32
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
 		if method == "session/resume" {

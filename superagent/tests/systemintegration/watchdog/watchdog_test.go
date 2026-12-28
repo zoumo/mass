@@ -4,9 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/massd"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
 )
 
@@ -16,15 +19,17 @@ func TestWatchdogRealClaude(t *testing.T) {
 	if claude == "" {
 		t.Skip("set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the real Claude Code executable")
 	}
-	binary := watchdogfixture.BuildSuperagent(t)
-	peerDir := t.TempDir()
 	executable, err := filepath.Abs(claude)
 	require.NoError(t, err)
-	require.NoError(t, os.Symlink(executable, filepath.Join(peerDir, "claude")))
-	t.Setenv("PATH", peerDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	endpoint, token, db := watchdogfixture.StartCore(t, false)
-	watchdogfixture.SeedReplies(t, db)
-	result := watchdogfixture.RunCLI(t, binary, endpoint, token)
+	mass := watchdogfixture.StartDedicatedMASS(t, massd.RuntimeDeclaration{
+		Name: "claude", Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": executable}},
+	})
+	core := watchdogfixture.StartEvidenceCore(t, mass.Endpoint, mass.TokenFile)
+	watchdogfixture.SeedReplies(t, core.DB)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	component := watchdogfixture.StartIndependent(t, filepath.Join(root, "watchdog"), core, mass.Endpoint, mass.TokenFile, 0)
+	result := component.RunOnce(t, 20*time.Second)
 	require.False(t, result.ReleaseUnconfirmed)
 	require.Contains(t, []string{"suspected_missed_acceptance", "normal_waiting", "insufficient_evidence"}, result.Reason)
 	require.Equal(t, "evt-9", result.EventID)

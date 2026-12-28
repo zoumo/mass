@@ -47,6 +47,9 @@ func (a *githubAPI) notificationPage(ctx context.Context, since time.Time, page,
 	}
 	res, err := a.http.Do(req)
 	if err != nil {
+		if rejection := githubEgressRejection(err); rejection != nil {
+			return nil, 0, 0, rejection
+		}
 		if ctx.Err() != nil {
 			return nil, 0, 0, ctx.Err()
 		}

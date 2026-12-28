@@ -333,15 +333,20 @@ func (m *failHistoryCleanupMeta) UpdateSession(r resource.Session) (resource.Ses
 	return m.MetaStore.UpdateSession(r)
 }
 
-func (f *closeFixture) setState(t *testing.T, state events.SessionState) {
+func newCloseFixtureWithState(t *testing.T, state events.SessionState) *closeFixture {
 	t.Helper()
-	_, err := f.store.Meta.UpdateSession(mustSession(t, f.svc, f.ref))
-	require.NoError(t, err)
-	current, err := f.svc.GetSession(f.ref)
+	projection := new(gatedMeta)
+	testFixture := newCloseFixtureWithMeta(t, func(meta metastore.MetaStore) metastore.MetaStore {
+		projection.MetaStore = meta
+		return projection
+	})
+	require.Eventually(t, projection.idleProjected.Load, time.Second, time.Millisecond, "opening Idle event was not projected")
+	current, err := testFixture.store.Meta.GetSession(testFixture.ref)
 	require.NoError(t, err)
 	current.Status.State = state
-	_, err = f.store.Meta.UpdateSession(current)
+	_, err = testFixture.store.Meta.UpdateSession(current)
 	require.NoError(t, err)
+	return testFixture
 }
 
 func mustSession(t *testing.T, svc *service.Service, ref resource.SessionRef) resource.Session {
@@ -463,8 +468,7 @@ func TestCloseAcceptanceRejectsWorkBeforeLaneIsMarked(t *testing.T) {
 }
 
 func TestCloseFailureFencesThenExplicitRetrySucceeds(t *testing.T) {
-	f := newCloseFixture(t)
-	f.setState(t, events.Running)
+	f := newCloseFixtureWithState(t, events.Running)
 	f.driver.closeErrors = []error{errors.New("private provider failure")}
 	f.driver.releaseClose()
 
@@ -552,10 +556,10 @@ func TestCloseSessionWithPreconditionRejectsTakenOverSession(t *testing.T) {
 }
 
 func TestCloseSessionWithPreconditionLeavesChangedUnknownUntouched(t *testing.T) {
-	f := newCloseFixture(t)
+	f := newCloseFixtureWithState(t, events.Unknown)
 	f.driver.releaseClose()
-	f.setState(t, events.Unknown)
 	stale := mustSession(t, f.svc, f.ref)
+	require.Equal(t, events.Unknown, stale.Status.State)
 	staleCopy := stale
 	staleCopy.Metadata.Annotations = map[string]string{"test": "changed"}
 	changed, err := f.store.Meta.UpdateSession(staleCopy)
@@ -576,8 +580,7 @@ func TestCloseSessionWithPreconditionLeavesChangedUnknownUntouched(t *testing.T)
 }
 
 func TestCloseUnknownWithHandleCallsSDK(t *testing.T) {
-	f := newCloseFixture(t)
-	f.setState(t, events.Unknown)
+	f := newCloseFixtureWithState(t, events.Unknown)
 	f.driver.closeErrors = []error{errors.New("close failed")}
 	f.driver.releaseClose()
 

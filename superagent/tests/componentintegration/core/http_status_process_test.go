@@ -23,7 +23,6 @@ import (
 func TestStandaloneStatusProbes(t *testing.T) {
 	f := corefixture.New(t)
 	p := f.Start()
-	require.Equal(t, "ws"+strings.TrimPrefix(p.Endpoint, "http")+"/apis/massd/jsonrpc", p.MASSDEndpoint)
 	for path, outcome := range map[string]string{"/livez": "alive", "/readyz": "ready"} {
 		status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, path, "", nil)
 		require.Equal(t, http.StatusOK, status)
@@ -44,7 +43,7 @@ func TestStandaloneStatusProbes(t *testing.T) {
 	require.Equal(t, "pending", checkStandaloneStackStatus(t, p, "ready", "ready").Router)
 	for _, path := range []string{"/livez", "/readyz"} {
 		status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/massd"+path, "", nil)
-		require.Equal(t, http.StatusOK, status)
+		require.Equal(t, http.StatusNotFound, status)
 	}
 }
 
@@ -70,7 +69,6 @@ func TestStandaloneStatusWithExternalMassd(t *testing.T) {
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(config), "  endpoint: "+endpoint+"\n", "  endpoint: "+endpoint+"\n  tokenFile: "+tokenFile+"\n", 1))
 
 	p := f.Start()
-	require.Empty(t, p.MASSDEndpoint)
 	checkStandaloneStackStatus(t, p, "ready", "ready", token, endpoint, external.URL)
 	for _, path := range []string{"/apis/massd/jsonrpc", "/apis/massd/livez", "/apis/massd/readyz"} {
 		status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, path, token, nil)

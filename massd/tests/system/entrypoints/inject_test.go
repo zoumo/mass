@@ -303,7 +303,11 @@ func TestInjectNativeDaemonConcurrencyAndClosing(t *testing.T) {
 func TestInjectNativeDaemonUnknown(t *testing.T) {
 	c, _, peer, ref := injectDaemon(t, "codex")
 	first := injectAsync(t, c, ref)
-	peer.Next(t).Disconnect()
+	call := peer.Next(t)
+	require.Equal(t, "thread/inject_items", call.Method)
+	require.Equal(t, ref.SessionID, call.Params["threadId"])
+	call.AwaitWriteBarrier(t)
+	call.Disconnect()
 	result := injectResultOf(t, first)
 	injectProblem(t, result.err, "outcome_unknown")
 	require.Equal(t, runtime.Bool(true), result.receipt.Acceptance.Sent)

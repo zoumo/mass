@@ -115,6 +115,8 @@ func TestClaudeMCPFormURLAndPermissionSettlement(t *testing.T) {
 }
 
 func TestCodexMCPURLClosesWhenNativeRequestResolves(t *testing.T) {
+	const resolutionBarrierModel = "mcp-resolution-barrier"
+	const resolutionBarrierID = 94
 	var scenario map[string]any
 	raw := fixture.ReadScenario(t, "codex-question.json")
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -137,9 +139,16 @@ func TestCodexMCPURLClosesWhenNativeRequestResolves(t *testing.T) {
 	frames[question+1].(map[string]any)["wire"] = map[string]any{
 		"id": "question-1", "result": map[string]any{"action": "accept", "content": nil, "_meta": nil},
 	}
-	frames = slices.Insert(frames, question+2, any(fixture.ScenarioFrame(question+3, "server", map[string]any{
-		"method": "serverRequest/resolved", "params": map[string]any{"threadId": "codex-session", "requestId": "question-1"},
-	})))
+	frames = slices.Insert(frames, question+2,
+		any(fixture.ScenarioFrame(question+3, "client", map[string]any{
+			"id": resolutionBarrierID, "method": "thread/settings/update",
+			"params": map[string]any{"threadId": "codex-session", "model": resolutionBarrierModel},
+		})),
+		any(fixture.ScenarioFrame(question+4, "server", map[string]any{"id": resolutionBarrierID, "result": map[string]any{}})),
+		any(fixture.ScenarioFrame(question+5, "server", map[string]any{
+			"method": "serverRequest/resolved", "params": map[string]any{"threadId": "codex-session", "requestId": "question-1"},
+		})),
+	)
 	for i, frame := range frames {
 		frame.(map[string]any)["ordinal"] = i + 1
 	}
@@ -156,6 +165,9 @@ func TestCodexMCPURLClosesWhenNativeRequestResolves(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
 			urlRef = payload.Interaction
+			barrier, err := svc.SetSessionConfig(fixture.Context(t), ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: resolutionBarrierModel})
+			require.NoError(t, err)
+			require.Equal(t, runtime.Bool(true), barrier.Receipt.Acceptance.NativeAccepted)
 		case events.InteractionClosed:
 			require.Equal(t, urlRef, payload.Interaction)
 			require.Equal(t, events.InteractionAnswered, payload.Outcome)

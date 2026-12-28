@@ -18,6 +18,17 @@ import (
 func main() {
 	args := strings.Join(os.Args[1:], " ")
 	if args == "--version" {
+		if receipt := os.Getenv("DWS_FIXTURE_VERSION_RECEIPT"); receipt != "" {
+			record, err := json.Marshal(struct {
+				PID, Parent int
+				Args        []string
+			}{os.Getpid(), os.Getppid(), os.Args[1:]})
+			pending := receipt + ".tmp"
+			if err != nil || os.WriteFile(pending, record, 0o600) != nil || os.Rename(pending, receipt) != nil {
+				os.Exit(2)
+			}
+			time.Sleep(30 * time.Second)
+		}
 		fmt.Println("dws version v1.0.64 (test executable)")
 		return
 	}
@@ -51,7 +62,11 @@ func main() {
 	case "user_im_message_receive_group":
 		selector = flag(command, "--group")
 	}
-	if selector == "" || flag(command, "--profile") != "corp:account" || flag(command, "--format") != "ndjson" || !strings.Contains(args, " --flatten ") {
+	profile := os.Getenv("DWS_FIXTURE_PROFILE")
+	if profile == "" {
+		profile = "corp:account"
+	}
+	if selector == "" || flag(command, "--profile") != profile || flag(command, "--format") != "ndjson" || !strings.Contains(args, " --flatten ") {
 		fmt.Fprintln(os.Stderr, "Error: unexpected arguments")
 		os.Exit(2)
 	}

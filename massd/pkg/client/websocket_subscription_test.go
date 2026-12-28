@@ -255,8 +255,8 @@ func TestClientSubscriptionConnectionsAndOwnership(t *testing.T) {
 	wsClient := newTestClient(t, websocketURL(fixture.http), "test-token")
 	t.Cleanup(func() { _ = wsClient.Close() })
 
-	var initialized initialized
-	require.NoError(t, wsClient.Initialize(t.Context(), nil, &initialized))
+	var initializeResult initialized
+	require.NoError(t, wsClient.Initialize(t.Context(), nil, &initializeResult))
 	first, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
 	require.NoError(t, err)
 	fixture.api.setPrePublish()

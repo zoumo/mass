@@ -1,8 +1,9 @@
 package server
 
 import (
-	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -17,7 +18,6 @@ import (
 
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/massd/pkg/massd"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
@@ -37,33 +37,82 @@ type Config struct {
 	ExternalURL      string                     `mapstructure:"externalURL"`
 	ReadAllowedHosts []string                   `mapstructure:"readAllowedHosts"`
 	// StorageMaxPages optionally bounds SQLite main database growth (4096-byte pages).
-	StorageMaxPages int                 `mapstructure:"storageMaxPages"`
-	MetricsQuery    *MetricsQueryConfig `mapstructure:"-"`
-	TraceQuery      *TraceQueryConfig   `mapstructure:"-"`
-	// ComposeTriggerStatus reads Trigger observations from the local supervisor.
-	ComposeTriggerStatus func(context.Context) corehttp.TriggerStatuses `mapstructure:"-"`
-	WatchdogInterval     time.Duration                                  `mapstructure:"-"`
-	IdleReminderDelay    time.Duration                                  `mapstructure:"idleReminderDelay"`
-	WatchdogLogger       *slog.Logger                                   `mapstructure:"-"`
-	HTTPLogger           *slog.Logger                                   `mapstructure:"-"`
+	StorageMaxPages      int                 `mapstructure:"storageMaxPages"`
+	MetricsQuery         *MetricsQueryConfig `mapstructure:"-"`
+	TraceQuery           *TraceQueryConfig   `mapstructure:"-"`
+	AcquireDataLock      func(string) error  `mapstructure:"-"`
+	IdleReminderDelay    time.Duration       `mapstructure:"idleReminderDelay"`
+	HTTPLogger           *slog.Logger        `mapstructure:"-"`
+	SupervisorGeneration string              `mapstructure:"-"`
 	codeModeBinaryPath   string
+
+	ComponentConfig           *ComponentConfig `mapstructure:"-"`
+	ComponentConfigToken      string           `mapstructure:"-"`
+	ComponentConfigRevision   uint64           `mapstructure:"-"`
+	WatchdogEvidenceTokenFile string           `mapstructure:"watchdogEvidenceTokenFile"`
+	watchdogEvidenceToken     string
 }
 
 func LoadConfig(path string) (Config, error) {
-	return loadConfig(path, nil)
+	return loadConfig(path, nil, "", "")
 }
 
-// LoadComposeConfig reads a Core section from Compose.
-func LoadComposeConfig(path string, section io.Reader) (Config, error) {
-	return loadConfig(path, section)
+func LoadSupervisorConfig(path string, input io.Reader, origin, dataDir, generation string) (Config, error) {
+	config, err := loadConfig(path, input, origin, dataDir)
+	if err != nil {
+		return config, err
+	}
+	if config.DataDir != dataDir {
+		return config, model.Problem("invalid_argument", "supervised Core dataDir must match the deployment core directory")
+	}
+	if filepath.Base(dataDir) != "core" {
+		return config, model.Problem("invalid_argument", "supervised Core dataDir must be the deployment core directory")
+	}
+	for _, path := range []string{dataDir, config.Sessions.Router.Workspace} {
+		resolved, err := resolveExistingPrefix(path)
+		relative, relErr := filepath.Rel(dataDir, resolved)
+		if err != nil || relErr != nil || resolved != path || !filepath.IsLocal(relative) {
+			return config, model.Problem("invalid_argument", "supervised Core workspace and data must remain in the deployment without aliases")
+		}
+	}
+	if err := rejectLegacyMassdData(dataDir); err != nil {
+		return config, err
+	}
+	config.SupervisorGeneration = generation
+	return config, nil
 }
 
-func loadConfig(path string, section io.Reader) (Config, error) {
+func rejectLegacyMassdData(dataDir string) error {
+	if _, err := os.Lstat(filepath.Join(dataDir, embeddedMassdDir)); !errors.Is(err, os.ErrNotExist) {
+		return model.Problem("invalid_argument", "Core cannot use an existing embedded MASS data directory")
+	}
+	return nil
+}
+
+func resolveExistingPrefix(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", errors.New("path must be absolute")
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil || !errors.Is(err, os.ErrNotExist) || path == "/" {
+		return resolved, err
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("path contains an unresolved link")
+	}
+	parent, err := resolveExistingPrefix(filepath.Dir(path))
+	return filepath.Join(parent, filepath.Base(path)), err
+}
+
+func loadConfig(path string, section io.Reader, supervisorOrigin, managedDataDir string) (Config, error) {
 	var c Config
 	v := viper.New()
 	v.SetConfigFile(path)
 	v.SetConfigType("yaml")
-	v.SetDefault("dataDir", "./superagent-core-data")
+	if managedDataDir == "" {
+		managedDataDir = "./superagent-core-data"
+	}
+	v.SetDefault("dataDir", managedDataDir)
 	v.SetDefault("listen", "127.0.0.1:24370")
 	if section == nil {
 		file, err := os.Open(path)
@@ -74,8 +123,12 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 		section = file
 	}
 	var fields map[string]any
-	if err := yaml.NewDecoder(section).Decode(&fields); err != nil {
+	input := yaml.NewDecoder(section)
+	if err := input.Decode(&fields); err != nil {
 		return c, model.Problem("invalid_argument", "cannot read YAML configuration")
+	}
+	if fields == nil || !errors.Is(input.Decode(new(any)), io.EOF) {
+		return c, model.Problem("invalid_argument", "Core configuration must be one YAML mapping")
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
@@ -111,12 +164,10 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	c.Runtimes, err = takeRuntimes(fields)
-	if err != nil {
-		return c, err
-	}
-	if external != nil && c.Runtimes != nil {
-		return c, model.Problem("invalid_argument", "runtimes and external massd are mutually exclusive")
+	for name := range fields {
+		if strings.EqualFold(name, "runtimes") {
+			return c, model.Problem("invalid_argument", "Core cannot declare runtimes; configure them in massd")
+		}
 	}
 	if err := v.MergeConfigMap(fields); err != nil {
 		return c, model.Problem("invalid_argument", "cannot read YAML configuration")
@@ -140,6 +191,7 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 		return c, model.Problem("invalid_argument", "configuration contains unknown or invalid fields")
 	}
 	c.DataDir = resolve(c.DataDir)
+	c.WatchdogEvidenceTokenFile = resolve(c.WatchdogEvidenceTokenFile)
 	c.Features = features
 	c.RemoteComputer = remoteComputer
 	if c.RemoteComputer != nil {
@@ -163,6 +215,10 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 		}
 	}
 	c.Sessions = sessions
+	if c.Sessions.Namespace == "" && supervisorOrigin != "" {
+		digest := sha256.Sum256([]byte(managedDataDir))
+		c.Sessions.Namespace = fmt.Sprintf("sa-%x", digest[:10])
+	}
 	if c.Sessions.Router.Workspace == "" {
 		c.Sessions.Router.Workspace = filepath.Join(c.DataDir, routerWorkspaceDir)
 	} else {
@@ -180,6 +236,14 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	}
 	if c.DataDir == "" || c.StorageMaxPages < 0 {
 		return c, model.Problem("invalid_argument", "dataDir is required and storageMaxPages must be nonnegative")
+	}
+	if supervisorOrigin != "" {
+		if c.ExternalURL != "" {
+			if _, err := c.mcpOrigin(); err != nil {
+				return c, err
+			}
+		}
+		c.Listen, c.ExternalURL = "127.0.0.1:0", supervisorOrigin
 	}
 	_, portNumber, err := httpaddress.SplitListen(c.Listen)
 	if err != nil {
@@ -247,7 +311,8 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 			return SessionsConfig{}, model.Problem("invalid_argument", "configuration contains duplicate sessions fields")
 		}
 		found = true
-		if _, ok := raw.(map[string]any); !ok {
+		sessionFields, ok := raw.(map[string]any)
+		if !ok {
 			return SessionsConfig{}, model.Problem("invalid_argument", "sessions must be a mapping")
 		}
 		decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
@@ -273,18 +338,41 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 			}
 			return SessionsConfig{}, model.Problem("invalid_argument", "sessions contains unknown or invalid fields")
 		}
+		for key, value := range sessionFields {
+			if strings.EqualFold(key, "router") {
+				router, _ := value.(map[string]any)
+				for field := range router {
+					sessions.routerRuntimeExplicit = sessions.routerRuntimeExplicit || strings.EqualFold(field, "runtimeRef")
+				}
+			}
+		}
 		delete(fields, name)
 	}
 	if sessions.Ticket.Templates == nil {
-		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", RuntimeRef: "codex"}}
+		profile := sessionpkg.ExecutionProfile{RuntimeRef: "codex"}
+		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", ExecutionProfile: profile}}
 	}
 	return sessions, nil
 }
 
 func (c Config) String() string { return "superagent configuration" }
 
-// CheckComposeDependencies checks inputs that must be valid before Compose creates state directories.
-func (c Config) CheckComposeDependencies() error {
+// CheckCoreInputs validates credentials and query settings without opening Core state.
+func (c Config) CheckCoreInputs() error {
+	if err := c.CheckObservationInputs(); err != nil {
+		return err
+	}
+	if c.Massd != nil {
+		external := *c.Massd
+		return loadMassdToken(&external)
+	}
+	return nil
+}
+
+func (c Config) CheckObservationInputs() error {
+	if _, err := c.readWatchdogEvidenceToken(); err != nil {
+		return err
+	}
 	metrics, err := openMetricsQuery(c.MetricsQuery)
 	if err != nil {
 		return err
@@ -295,10 +383,6 @@ func (c Config) CheckComposeDependencies() error {
 		return err
 	}
 	traces.Close()
-	if c.Massd != nil {
-		external := *c.Massd
-		return external.loadToken()
-	}
 	return nil
 }
 

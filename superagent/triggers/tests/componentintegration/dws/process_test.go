@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
@@ -38,14 +39,16 @@ func dwsCommand(t *testing.T, args ...string) *exec.Cmd {
 
 func coreStart(t *testing.T, dir, addr string) *triggertest.Process {
 	t.Helper()
+	dir, err := filepath.EvalSymlinks(dir)
+	require.NoError(t, err)
 	dataDir := filepath.Join(dir, "data")
 	triggertest.SeedCoreTriggerToken(t, dataDir)
-	cfg := fmt.Sprintf("dataDir: %q\nlisten: %q\n", dataDir, addr)
+	cfg := fmt.Sprintf("dataDir: %q\nlisten: %q\nmassd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n", dataDir, addr)
 	path := filepath.Join(dir, "core.yaml")
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p := triggertest.Start(t, triggertest.CorePath(t), []string{"serve", "--config", path}, []string{"PATH=" + dir, "HOME=" + dir})
+	p := triggertest.Start(t, triggertest.CorePath(t), []string{"core", "serve", "--config", path}, []string{"PATH=" + dir, "HOME=" + dir})
 	p.Endpoint(t, "endpoint")
 	return p
 }

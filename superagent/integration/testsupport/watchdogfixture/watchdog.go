@@ -2,66 +2,29 @@
 package watchdogfixture
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-func BuildSuperagent(t *testing.T) string {
-	t.Helper()
-	if binary := os.Getenv("SUPERAGENT_CORE"); binary != "" {
-		return binary
-	}
-	binary := filepath.Join(t.TempDir(), "superagent")
-	_, source, _, ok := runtime.Caller(0)
-	require.True(t, ok)
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./cmd/superagent")
-	cmd.Dir = filepath.Join(filepath.Dir(source), "..", "..", "..", "..")
-	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off", "GOWORK=off")
-	data, err := cmd.CombinedOutput()
-	require.NoError(t, err, "%s", data)
-	return binary
-}
-
-func StartCore(t *testing.T, external bool) (string, string, *sql.DB) {
-	t.Helper()
-	config, server, served := startCore(t, external, nil)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
-		defer cancel()
-		require.NoError(t, stopCore(ctx, server, served))
-	})
-	db, err := sql.Open("sqlite", filepath.Join(config.DataDir, "core.sqlite")+"?_pragma=busy_timeout(5000)")
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close(), "close Watchdog fixture database connection") })
-	return server.Endpoint(), config.AdminTokenPath(), db
-}
-
-func startCore(t *testing.T, external bool, logger *slog.Logger) (coreserver.Config, *coreserver.Server, <-chan error) {
+func startCore(t *testing.T, logger *slog.Logger) (coreserver.Config, *coreserver.Server, <-chan error) {
 	t.Helper()
 	dir := t.TempDir()
-	yaml := "dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"
-	if external {
-		yaml += "massd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"
-	}
-	config, err := coreserver.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(yaml))
+	yaml := "dataDir: core\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n" + "massd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"
+	source := filepath.Join(dir, "core.yaml")
+	corefixture.WriteFile(t, source, yaml)
+	config, err := coreserver.LoadConfig(source)
 	require.NoError(t, err)
 	config.HTTPLogger = logger
 	server, err := coreserver.StartWithContext(t.Context(), config, coreserver.TelemetryOptions{})
@@ -157,34 +120,4 @@ func SeedReplies(t *testing.T, db *sql.DB) {
 		insertReply(event, sent)
 	}
 	require.NoError(t, tx.Commit())
-}
-
-func Command(t *testing.T, binary, endpoint, tokenFile string, extra ...string) *exec.Cmd {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 150*time.Second)
-	t.Cleanup(cancel)
-	args := append([]string{"watchdog", "--endpoint", endpoint, "--operator-token-file", tokenFile}, extra...)
-	return exec.CommandContext(ctx, binary, args...)
-}
-
-func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) sessionpkg.WatchdogResult {
-	t.Helper()
-	process := StartProcess(t, Command(t, binary, endpoint, tokenFile, extra...))
-	if err := process.Wait(150 * time.Second); err != nil {
-		t.Fatalf("wait for Watchdog CLI: %v%s", err, process.diagnostics())
-	}
-	stderr, err := os.ReadFile(process.StderrPath)
-	require.NoError(t, err)
-	require.Empty(t, string(stderr))
-	stdout, err := os.ReadFile(process.StdoutPath)
-	require.NoError(t, err)
-	return DecodeResult(t, stdout)
-}
-
-func DecodeResult(t *testing.T, output []byte) sessionpkg.WatchdogResult {
-	t.Helper()
-	require.Equal(t, 1, bytes.Count(output, []byte{'\n'}), "%s", output)
-	var result sessionpkg.WatchdogResult
-	require.NoError(t, json.Unmarshal(output, &result), "%s", output)
-	return result
 }

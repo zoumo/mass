@@ -19,6 +19,12 @@ type ExecutionProfile struct {
 	DisableNativeEvents bool   `mapstructure:"disableNativeEvents" json:"disableNativeEvents,omitempty" doc:"Disable live native events for new Sessions using this profile."`
 }
 
+type TemplateSnapshot struct {
+	Name    string           `json:"name"`
+	Version string           `json:"version"`
+	Profile ExecutionProfile `json:"profile"`
+}
+
 type BindingConfig struct {
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
@@ -186,7 +192,8 @@ type SessionBinding struct {
 	RetiredAt                string          `json:"retiredAt,omitempty"`
 	ReminderEventID          string          `json:"reminderEventId,omitempty"`
 
-	ConfigChange *BindingConfigChange `json:"configChange,omitempty"`
+	ConfigChange     *BindingConfigChange `json:"configChange,omitempty"`
+	TemplateSnapshot *TemplateSnapshot    `json:"templateSnapshot,omitempty" hidden:"true"`
 }
 
 func (b SessionBinding) MayHaveSession() bool {

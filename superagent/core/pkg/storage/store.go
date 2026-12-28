@@ -67,7 +67,10 @@ type Config struct {
 
 // OpenOptions provides the small set of composition hooks needed during startup.
 // Initialize runs inside the schema transaction before it is committed.
+// AcquireDataLock, if supplied, acquires the validated directory's ownership lock
+// and keeps it held until the caller has finished closing the store and its dependents.
 type OpenOptions struct {
+	AcquireDataLock   func(string) error
 	TraceAssociations bool
 	Initialize        func(context.Context, *sql.Tx) error
 	AfterWorkspace    func(context.Context, *sql.Tx) error
@@ -182,25 +185,32 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 	if _, err := checkDatabaseHeader(dbPath); err != nil {
 		return nil, err
 	}
-	lock, err := os.OpenFile(filepath.Join(c.DataDir, ".core.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return nil, model.Problem("unavailable", "cannot open Core ownership lock")
+	s := &Store{}
+	lockPath := filepath.Join(c.DataDir, ".core.lock")
+	if options.AcquireDataLock != nil {
+		if err := options.AcquireDataLock(lockPath); err != nil {
+			return nil, err
+		}
+	} else {
+		lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+		if err != nil {
+			return nil, model.Problem("unavailable", "cannot open Core ownership lock")
+		}
+		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			_ = lock.Close()
+			return nil, model.Problem("conflict", "data directory is already owned by another Core")
+		}
+		s.lock = lock
 	}
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = lock.Close()
-		return nil, model.Problem("conflict", "data directory is already owned by another Core")
-	}
-	hasHeader, err := checkDatabaseHeader(dbPath)
-	if err != nil {
-		_ = lock.Close()
-		return nil, err
-	}
-	s := &Store{lock: lock}
 	defer func() {
 		if retErr != nil {
 			_ = s.Close()
 		}
 	}()
+	hasHeader, err := checkDatabaseHeader(dbPath)
+	if err != nil {
+		return nil, err
+	}
 	dbFile, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, storageError()

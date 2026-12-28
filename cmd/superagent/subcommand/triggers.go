@@ -1,16 +1,11 @@
 package subcommand
 
 import (
-	"bufio"
-	"errors"
-	"io"
-	"os"
-	"os/signal"
-	"strings"
-	"syscall"
+	"context"
 
 	"github.com/spf13/cobra"
 
+	"github.com/zoumo/mass/internal/childproc"
 	"github.com/zoumo/mass/superagent/triggers/pkg/dws"
 )
 
@@ -19,6 +14,7 @@ func newTriggers() *cobra.Command {
 	for _, kind := range []string{triggerGitHub, triggerDWS} {
 		trigger := &cobra.Command{Use: kind}
 		trigger.AddCommand(newTriggerConfigCommand(kind, "check"), newTriggerConfigCommand(kind, "serve"))
+		command.AddCommand(trigger)
 		var endpoint string
 		status := &cobra.Command{
 			Use:   "status",
@@ -34,13 +30,12 @@ func newTriggers() *cobra.Command {
 		if kind == triggerDWS {
 			trigger.AddCommand(dwsEvidenceCommands()...)
 		}
-		command.AddCommand(trigger)
 	}
 	return command
 }
 
 func newTriggerConfigCommand(kind, action string) *cobra.Command {
-	var path, coreEndpoint string
+	var path string
 	description := "Run the trigger in the foreground"
 	if action == "check" {
 		description = "Validate configuration and local prerequisites"
@@ -50,39 +45,20 @@ func newTriggerConfigCommand(kind, action string) *cobra.Command {
 		Short: description,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			var section io.Reader
-			var upstreamToken string
-			if cmd.Flags().Changed("compose-core-endpoint") {
-				section = cmd.InOrStdin()
-				if kind == triggerGitHub {
-					input := bufio.NewReader(section)
-					line, err := input.ReadString('\n')
-					if err != nil || len(line) <= 1 {
-						return errors.New("missing GitHub credential in Compose input")
-					}
-					upstreamToken = strings.TrimSuffix(line, "\n")
-					section = input
+			return componentSignals(cmd, false, 0, 0, func(ctx context.Context, _ *childproc.Parent) error {
+				component, err := loadStandaloneTrigger(kind, path)
+				if err != nil {
+					return err
 				}
-			}
-			component, _, err := loadTrigger(kind, path, section, coreEndpoint)
-			if err != nil {
-				return err
-			}
-			if upstreamToken != "" {
-				component = bindTriggerToken(component, upstreamToken)
-			}
-			if action == "check" {
-				return component.Check(ctx, cmd.OutOrStdout())
-			}
-			return component.Serve(ctx, cmd.OutOrStdout())
+				if action == "check" {
+					return component.Check(ctx, cmd.OutOrStdout())
+				}
+				return component.Serve(ctx, cmd.OutOrStdout())
+			})
 		},
 	}
 	command.Flags().StringVar(&path, "config", "", "Trigger YAML configuration file")
 	_ = command.MarkFlagRequired("config")
-	command.Flags().StringVar(&coreEndpoint, "compose-core-endpoint", "", "Use the Compose configuration section and Core endpoint")
-	_ = command.Flags().MarkHidden("compose-core-endpoint")
 	return command
 }
 
@@ -90,7 +66,7 @@ func dwsEvidenceCommands() []*cobra.Command {
 	build := func(use, short string, args cobra.PositionalArgs, op func(dws.Component, *cobra.Command, []string) error) *cobra.Command {
 		var path string
 		c := &cobra.Command{Use: use, Short: short, Args: args, RunE: func(cmd *cobra.Command, args []string) error {
-			adapter, err := dws.Load(path, nil, "")
+			adapter, err := dws.Load(path)
 			if err != nil {
 				return err
 			}

@@ -24,7 +24,7 @@ func TestCoreRejectsRemovedConfigurationFields(t *testing.T) {
 			corefixture.WriteFile(t, path, payload)
 			_, err := coreserver.LoadConfig(path)
 			require.ErrorContains(t, err, "unknown or invalid fields")
-			_, err = coreserver.LoadComposeConfig(path, strings.NewReader(payload))
+			_, err = coreserver.LoadSupervisorConfig(path, strings.NewReader(payload), "http://127.0.0.1:24370", filepath.Join(filepath.Dir(path), "core"), "")
 			require.ErrorContains(t, err, "unknown or invalid fields")
 		})
 	}

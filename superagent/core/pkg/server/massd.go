@@ -2,26 +2,37 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"path/filepath"
+	"io"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
 
 	"github.com/zoumo/mass/massd/pkg/client"
-	"github.com/zoumo/mass/massd/pkg/massd"
-	"github.com/zoumo/mass/massd/pkg/service"
-	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const embeddedMassdDir = "massd"
 
+var ErrMASSCredential = errors.New("MASS credential unavailable")
+
 type MassdConfig struct {
 	Endpoint  string `mapstructure:"endpoint"`
+	Socket    string `mapstructure:"socket"`
 	TokenFile string `mapstructure:"tokenFile"`
 	token     string
+	tokenFile corehttp.CredentialFileID
+	version   string
+}
+
+func NewSharedMassdConfig(endpoint, socket, tokenFile, version string) *MassdConfig {
+	return &MassdConfig{Endpoint: endpoint, Socket: socket, TokenFile: tokenFile, version: version}
 }
 
 func takeMassdConfig(fields map[string]any) (*MassdConfig, error) {
@@ -58,73 +69,74 @@ func takeMassdConfig(fields map[string]any) (*MassdConfig, error) {
 	return config, nil
 }
 
-func (c *MassdConfig) validateEndpoint() error {
+func (c MassdConfig) validateEndpoint() error {
 	if _, err := client.WebSocketEndpoint(c.Endpoint); err != nil {
 		return model.Problem("invalid_argument", "massd.endpoint must be a ws/wss MASS endpoint")
 	}
+	if c.Socket != "" {
+		if err := unixsocket.ValidatePath(c.Socket); err != nil {
+			return model.Problem("invalid_argument", "massd.socket: "+err.Error())
+		}
+		if c.TokenFile == "" {
+			return model.Problem("invalid_argument", "massd.socket requires massd.tokenFile")
+		}
+	}
 	return nil
 }
 
-func (c *MassdConfig) loadToken() error {
-	if c.TokenFile != "" {
-		b, err := readPrivate(c.TokenFile)
+func loadMassdToken(config *MassdConfig) error {
+	if config.TokenFile != "" {
+		token, identity, err := config.readTokenFile(0)
 		if err != nil {
-			return model.Problem("invalid_argument", "massd.tokenFile must be a readable private regular file")
+			return err
 		}
-		c.token = strings.TrimSpace(string(b))
-		if c.token == "" {
-			return model.Problem("invalid_argument", "empty massd tokenFile")
-		}
+		config.token, config.tokenFile = token, identity
 	}
 	return nil
 }
 
-func takeRuntimes(fields map[string]any) ([]massd.RuntimeDeclaration, error) {
-	var declarations []massd.RuntimeDeclaration
-	for key, value := range fields {
-		if !strings.EqualFold(key, "runtimes") {
-			continue
-		}
-		delete(fields, key)
-		entries, ok := value.([]any)
-		if !ok || declarations != nil {
-			return nil, model.Problem("invalid_argument", "runtimes must be a single list")
-		}
-		declarations = make([]massd.RuntimeDeclaration, len(entries))
-		for index, entry := range entries {
-			fields, ok := entry.(map[string]any)
-			if !ok {
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d] must be a mapping", index))
-			}
-			name, _ := fields["name"].(string)
-			kind, _ := fields["type"].(string)
-			config, _ := fields["config"].(map[string]any)
-			switch {
-			case name == "":
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].name must be a nonempty string", index))
-			case kind == "":
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].type must be a nonempty string", index))
-			case config == nil:
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].config must be an object", index))
-			case len(fields) != 3:
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d] contains unknown fields", index))
-			}
-			declarations[index] = massd.RuntimeDeclaration{Name: name, Type: kind, Config: config}
-		}
+func (c MassdConfig) readTokenFile(limit int64) (string, corehttp.CredentialFileID, error) {
+	var identity corehttp.CredentialFileID
+	invalid := fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "massd.tokenFile must be a readable private regular file"))
+	file, err := os.OpenFile(c.TokenFile, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", identity, invalid
 	}
-	return declarations, nil
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+		return "", identity, invalid
+	}
+	var reader io.Reader = file
+	if limit > 0 {
+		reader = io.LimitReader(file, limit+1)
+	}
+	data, err := io.ReadAll(reader)
+	if err != nil || limit > 0 && int64(len(data)) > limit {
+		return "", identity, invalid
+	}
+	token := strings.TrimSpace(string(data))
+	if token == "" {
+		return "", identity, fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "empty massd tokenFile"))
+	}
+	if c.Socket != "" && strings.ContainsAny(token, " \t\r\n") {
+		return "", identity, fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "massd.tokenFile must contain one Bearer token"))
+	}
+	return token, corehttp.OpenedCredentialFileID(info), nil
 }
 
-func (c Config) startEmbeddedMassd(ctx context.Context, options TelemetryOptions, adminToken string) (*massd.Instance, error) {
-	return massd.Start(ctx, massd.Options{
-		DataDir:            filepath.Join(c.DataDir, embeddedMassdDir),
-		Runtimes:           c.Runtimes,
-		SessionIdleTimeout: service.DefaultSessionIdleTimeout,
-		Transport: transport.Options{
-			Token: adminToken, WriteTimeout: massd.DefaultWriteTimeout,
-			TracerProvider: options.Traces, MeterProvider: options.Metrics,
-		},
+func (c MassdConfig) Probe(ctx context.Context) error {
+	if err := loadMassdToken(&c); err != nil {
+		return err
+	}
+	mass, err := client.New(c.Endpoint, c.token, client.Options{
+		SocketPath: c.Socket, WriteTimeout: time.Second, SubscriptionQueueCapacity: 1,
 	})
+	if err != nil {
+		return err
+	}
+	defer mass.Close()
+	return mass.Initialize(ctx, nil, nil)
 }
 
 func (s *Server) massClient() (*client.Client, error) {
@@ -133,8 +145,11 @@ func (s *Server) massClient() (*client.Client, error) {
 		SubscriptionQueueCapacity: 32,
 		ChatSubscriptionQueueWait: 5 * time.Second,
 	}
-	if s.embeddedMassd != nil {
-		return client.NewInProcess(s.embeddedMassd.Handler().Connect, options)
-	}
-	return client.New(s.config.Massd.Endpoint, s.config.Massd.token, options)
+	return s.config.Massd.client(options)
+}
+
+func (c MassdConfig) client(options client.Options) (*client.Client, error) {
+	options.SocketPath = c.Socket
+	options.ExpectedServerVersion = c.version
+	return client.New(c.Endpoint, c.token, options)
 }
