@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,9 +14,7 @@ import (
 )
 
 func TestSharedMassdProbeRequiresWebSocketInitialization(t *testing.T) {
-	base, err := filepath.EvalSymlinks("/tmp")
-	require.NoError(t, err)
-	home, err := os.MkdirTemp(base, "m4-probe-")
+	home, err := shortFixtureHome("m4-probe-")
 	require.NoError(t, err)
 	serverExited := true
 	t.Cleanup(func() {

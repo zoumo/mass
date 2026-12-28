@@ -153,7 +153,11 @@ func stat(info os.FileInfo) *syscall.Stat_t { return info.Sys().(*syscall.Stat_t
 
 func identity(info os.FileInfo) fileID {
 	sys := stat(info)
-	return fileID{Device: uint64(sys.Dev), Inode: sys.Ino}
+	return newFileID(sys.Dev, sys.Ino)
+}
+
+func newFileID[Device ~int32 | ~uint32 | ~uint64](device Device, inode uint64) fileID {
+	return fileID{Device: uint64(device), Inode: inode}
 }
 
 func privateInfo(path string, mode fs.FileMode) (os.FileInfo, error) {
