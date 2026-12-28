@@ -257,7 +257,11 @@ func openManagementToken(dir string) (string, error) {
 			info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
 			return "", model.Problem("failed_precondition", "management.token must be a private unaliased credential owned by the current user")
 		}
-		return coreserver.ReadOperatorToken(path)
+		token, err := coreserver.ReadOperatorToken(path)
+		if err != nil {
+			return "", err
+		}
+		return token, syncManagementTokenDirectory(dir)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -267,22 +271,32 @@ func openManagementToken(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(file.Name())
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = os.Remove(file.Name())
+		}
+	}()
+	if err := file.Chmod(0o600); err != nil {
+		return "", errors.Join(err, file.Close())
+	}
 	_, writeErr := fmt.Fprintln(file, token)
 	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
 		return "", err
 	}
-	if err := os.Link(file.Name(), path); err != nil {
-		return "", err
+	if err := renameManagementTokenExclusive(file.Name(), path); err != nil {
+		return "", fmt.Errorf("publish management token: %w", err)
 	}
-	if err := os.Remove(file.Name()); err != nil {
-		return "", err
-	}
+	renamed = true
+	return token, syncManagementTokenDirectory(dir)
+}
+
+func syncManagementTokenDirectory(dir string) error {
 	directory, err := os.Open(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return token, errors.Join(directory.Sync(), directory.Close())
+	return errors.Join(directory.Sync(), directory.Close())
 }
 
 func coreConfigSource(coreDir, source string) string {
