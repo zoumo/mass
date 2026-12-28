@@ -21,6 +21,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 const (
@@ -141,21 +142,18 @@ func testenvHost(t *testing.T, mode, name string) {
 
 func observeTestenvHost(t *testing.T, mode, binary string) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "testenv-observer-")
+	dir, err := testpeer.ShortFixtureRoot(os.TempDir(), "testenv-observer-")
 	require.NoError(t, err)
-	root := dir
 	settled := false
 	t.Cleanup(func() {
 		if !settled || t.Failed() {
-			t.Logf("preserving testenv observer root: %s", root)
+			t.Logf("preserving testenv observer root: %s", dir)
 			return
 		}
-		if err := os.RemoveAll(root); err != nil {
-			t.Errorf("remove released testenv observer root %s: %v", root, err)
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove released testenv observer root %s: %v", dir, err)
 		}
 	})
-	dir, err = filepath.EvalSymlinks(dir)
-	require.NoError(t, err)
 	temp := filepath.Join(dir, "temp")
 	require.NoError(t, os.Mkdir(temp, 0o700))
 	home := filepath.Join(dir, "home")
@@ -211,9 +209,10 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 				t.Errorf("testenv observer had to intervene after leak: pid=%d pgid=%d", process.PID, process.Group)
 			}
 		}
+		cleanupContext := context.WithoutCancel(t.Context())
 		var releaseErr error
 		if !waitForFixtureCleanup(func() bool {
-			releaseErr = testenvReleaseError(host, processes, instances)
+			releaseErr = testenvReleaseError(cleanupContext, host, processes, instances)
 			return releaseErr == nil
 		}, 3*time.Second) {
 			t.Errorf("testenv observer cleanup unconfirmed: %v", releaseErr)
@@ -285,7 +284,7 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 	}
 	var releaseErr error
 	released := waitForFixtureCleanup(func() bool {
-		releaseErr = testenvReleaseError(host, processes, instances)
+		releaseErr = testenvReleaseError(t.Context(), host, processes, instances)
 		return releaseErr == nil
 	}, 40*time.Second)
 	require.True(t, released, "testenv teardown did not settle: %v", releaseErr)
@@ -423,7 +422,7 @@ func signalTestenvFallback(process testenv.ObservedProcess) (bool, error) {
 	return true, nil
 }
 
-func testenvReleaseError(host *fixtureProcess, processes []testenv.ObservedProcess, instances []observedTestenv) error {
+func testenvReleaseError(ctx context.Context, host *fixtureProcess, processes []testenv.ObservedProcess, instances []observedTestenv) error {
 	select {
 	case <-host.done:
 	default:
@@ -439,8 +438,11 @@ func testenvReleaseError(host *fixtureProcess, processes []testenv.ObservedProce
 		}
 	}
 	for _, instance := range instances {
-		for _, process := range [][2]int{{instance.Mass.PID, instance.Mass.PGID},
-			{instance.Supervisor.PID, instance.Supervisor.PGID}, {instance.CorePID, instance.CorePID}} {
+		for _, process := range [][2]int{
+			{instance.Mass.PID, instance.Mass.PGID},
+			{instance.Supervisor.PID, instance.Supervisor.PGID},
+			{instance.CorePID, instance.CorePID},
+		} {
 			if process[0] > 1 && !errors.Is(syscall.Kill(process[0], 0), syscall.ESRCH) ||
 				process[1] > 1 && !errors.Is(syscall.Kill(-process[1], 0), syscall.ESRCH) {
 				return fmt.Errorf("reported testenv PID %d or group %d has not exited", process[0], process[1])
@@ -460,7 +462,7 @@ func testenvReleaseError(host *fixtureProcess, processes []testenv.ObservedProce
 			if !ip.IsLoopback() || address.Port() == "" || address.Port() == "0" {
 				return fmt.Errorf("refusing non-loopback or unbound testenv release probe: %s", address.Host)
 			}
-			listener, err := net.Listen("tcp", address.Host)
+			listener, err := new(net.ListenConfig).Listen(ctx, "tcp", address.Host)
 			if err != nil {
 				return fmt.Errorf("testenv listener %s not released: %w", address.Host, err)
 			}
@@ -527,7 +529,7 @@ func TestTestenvObserverFallbackVerifiesExitAndResources(t *testing.T) {
 	require.ErrorContains(t, err, "unconfirmed testenv identity")
 	require.False(t, intervened)
 	require.NoError(t, syscall.Kill(process.pid, 0))
-	require.ErrorContains(t, testenvReleaseError(host, nil, nil), "Wait not confirmed")
+	require.ErrorContains(t, testenvReleaseError(t.Context(), host, nil, nil), "Wait not confirmed")
 
 	lockPath := filepath.Join(dir, "owner.lock")
 	lock, err := childproc.LockFile(lockPath)
@@ -550,11 +552,11 @@ func TestTestenvObserverFallbackVerifiesExitAndResources(t *testing.T) {
 	require.Equal(t, syscall.SIGKILL, exit.Sys().(syscall.WaitStatus).Signal())
 	require.ErrorIs(t, syscall.Kill(process.pid, 0), syscall.ESRCH)
 	require.ErrorIs(t, syscall.Kill(-process.group, 0), syscall.ESRCH)
-	require.ErrorContains(t, testenvReleaseError(host, []testenv.ObservedProcess{confirmed}, instances), "lock not released")
+	require.ErrorContains(t, testenvReleaseError(t.Context(), host, []testenv.ObservedProcess{confirmed}, instances), "lock not released")
 	require.DirExists(t, dir)
 	require.NoError(t, lock.Close())
-	require.ErrorContains(t, testenvReleaseError(host, []testenv.ObservedProcess{confirmed}, instances), "listener")
+	require.ErrorContains(t, testenvReleaseError(t.Context(), host, []testenv.ObservedProcess{confirmed}, instances), "listener")
 	require.DirExists(t, dir)
 	require.NoError(t, listener.Close())
-	require.NoError(t, testenvReleaseError(host, []testenv.ObservedProcess{confirmed}, instances))
+	require.NoError(t, testenvReleaseError(t.Context(), host, []testenv.ObservedProcess{confirmed}, instances))
 }

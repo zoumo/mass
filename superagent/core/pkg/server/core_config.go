@@ -311,7 +311,7 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 			return SessionsConfig{}, model.Problem("invalid_argument", "configuration contains duplicate sessions fields")
 		}
 		found = true
-		mapping, ok := raw.(map[string]any)
+		sessionFields, ok := raw.(map[string]any)
 		if !ok {
 			return SessionsConfig{}, model.Problem("invalid_argument", "sessions must be a mapping")
 		}
@@ -338,7 +338,7 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 			}
 			return SessionsConfig{}, model.Problem("invalid_argument", "sessions contains unknown or invalid fields")
 		}
-		for key, value := range mapping {
+		for key, value := range sessionFields {
 			if strings.EqualFold(key, "router") {
 				router, _ := value.(map[string]any)
 				for field := range router {
