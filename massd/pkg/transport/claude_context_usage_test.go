@@ -79,9 +79,13 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	getter := dialRPC(t, server, rpcHeaders(""))
 	sendText(t, getter, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, getter).Error)
+	statusRequests := 0
 	readStatus := func() resource.SessionStatus {
-		sendCall(t, getter, "get", "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+		statusRequests++
+		requestID := fmt.Sprintf("get-%d", statusRequests)
+		sendCall(t, getter, requestID, "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
 		frame := readRPC(t, getter)
+		require.Equal(t, fmt.Sprintf("%q", requestID), string(frame.ID))
 		require.Nil(t, frame.Error)
 		var current resource.Session
 		require.NoError(t, json.Unmarshal(frame.Result, &current))

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -150,7 +151,7 @@ type readerProgressFixture struct {
 	openFirst, openSecond, allowClose func()
 }
 
-func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop bool) readerProgressFixture {
+func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop bool, configure ...func(*service.Options)) readerProgressFixture {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false) //nolint:contextcheck // The fixture owns the stores for the lifetime of the test.
 	require.NoError(t, err)
@@ -174,7 +175,11 @@ func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop boo
 		EventStore: st.Events, first: first, second: second,
 		markFirstAppendStarted: sync.OnceFunc(func() { close(firstAppendStarted) }),
 	}
-	fixture.service = service.NewWithOptions(st.Meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": liveConfigFactory{driver}}), service.Options{})
+	var opts service.Options
+	for _, apply := range configure {
+		apply(&opts)
+	}
+	fixture.service = service.NewWithOptions(st.Meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": liveConfigFactory{driver}}), opts)
 	t.Cleanup(func() {
 		fixture.openFirst()
 		fixture.openSecond()
@@ -307,7 +312,8 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 			defer cancel()
-			fixture := newReaderProgressFixture(t, ctx, false)
+			telemetry := newServiceTelemetryFixture(t)
+			fixture := newReaderProgressFixture(t, ctx, false, telemetry.configure)
 			svc, driver := fixture.service, fixture.driver
 			fixture.allowClose()
 			slow := resource.SessionRef{SessionID: "slow"}
@@ -359,8 +365,11 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 			require.NoError(t, err)
 			require.Eventually(t, func() bool {
 				current, err := svc.GetSession(slow)
-				return err == nil && current.Status.Reason == "session_close_failed"
-			}, time.Second, time.Millisecond)
+				return err == nil && current.Status.Reason == "session_close_failed" && len(telemetry.spans("mass.session.close")) == 1
+			}, time.Second, time.Millisecond, "the original overload close must finish before Stop can retry it")
+			closeSpan := telemetry.spans("mass.session.close")[0]
+			require.Contains(t, closeSpan.Attributes(), attribute.String("trigger", "overload"))
+			require.Contains(t, closeSpan.Attributes(), attribute.String("outcome", "outcome_unknown"))
 			require.Eventually(t, func() bool { return driver.factsRead.Load() >= 257 }, time.Second, time.Millisecond)
 			_, err = svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
 			require.NoError(t, err)
@@ -402,8 +411,13 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 			}
 			fixture.openFirst()
 			require.Eventually(t, func() bool {
-				return driver.factsRead.Load() > readAtPause
+				return driver.factsRead.Load() > readAtPause || len(stopped) != 0
 			}, 5*time.Second, time.Millisecond, "one freed lane slot must let the original reader continue")
+			if driver.factsRead.Load() <= readAtPause {
+				result := <-stopped
+				require.NoError(t, result.err, "Stop returned before the original reader resumed")
+				t.Fatalf("Stop returned %q before the original reader resumed", result.value.Status.State)
+			}
 			fixture.openSecond()
 			select {
 			case result := <-stopped:
