@@ -26,6 +26,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/superagent/supervisor"
 )
@@ -540,7 +541,7 @@ func (process *fixtureProcess) captureFixtureDependents(t *testing.T) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "/bin/ps", "-ax", "-ww", "-o", "pid=,ppid=,pgid=,lstart=,command=").Output()
+	table, err := testenv.ObserveProcesses(ctx)
 	if err != nil {
 		t.Errorf("cannot confirm fixture process ownership: %v", err)
 		return false
@@ -548,17 +549,8 @@ func (process *fixtureProcess) captureFixtureDependents(t *testing.T) bool {
 	program := strings.Join(strings.Fields(process.ownedProgram), " ") + " "
 	parent := strconv.Itoa(process.cmd.Process.Pid)
 	confirmed := true
-	for line := range strings.SplitSeq(string(output), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		pidText := strings.Fields(line)[0]
-		pid, err := strconv.Atoi(pidText)
-		if err != nil || pid <= 1 {
-			continue
-		}
-		observed := parseLifecycleProcess(pid, strings.TrimPrefix(line, pidText))
+	for _, row := range table {
+		observed := lifecycleProcess{pid: row.PID, parent: row.Parent, group: row.Group, birth: row.Birth, entry: row.Entry}
 		args, owned := strings.CutPrefix(observed.entry, program)
 		if !owned {
 			continue
