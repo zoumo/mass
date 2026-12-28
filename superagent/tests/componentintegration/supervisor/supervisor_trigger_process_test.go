@@ -407,9 +407,6 @@ for arg do
   fi
   if [ "$arg" = --profile ]; then want_profile=yes; fi
 done
-if [ "$1" = event ] && [ "$2" = consume ] && [ -d "$DWS_FIXTURE_INPUT-$3" ]; then
-  export DWS_FIXTURE_INPUT="$DWS_FIXTURE_INPUT-$3"
-fi
 if [ -f "$HOME/hold-dws-version" ]; then
   if [ "$1" = event ] && [ "$2" = consume ] && [ "$3" != --help ]; then
     printf '%s\n' "$$" > "$HOME/dws-consume-entered"

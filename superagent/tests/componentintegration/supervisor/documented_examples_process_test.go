@@ -24,10 +24,14 @@ import (
 	"github.com/zoumo/mass/superagent/supervisor"
 )
 
-const (
-	exampleDWSDirect = "user_im_message_receive_o2o_all"
-	exampleDWSSelf   = "user_im_message_receive_o2o"
-)
+const exampleDWSStream = "user_im_message_receive_o2o_all"
+
+type documentedDWSObservation struct {
+	ConsumerReady                 bool
+	ReadyConsumers, Consumers     int
+	Accepted, Unmatched, Rejected int
+	OwnDirectFiltered             int
+}
 
 func TestSupervisorDocumentedExamples(t *testing.T) {
 	fixture := newSupervisorFixture(t)
@@ -43,8 +47,6 @@ func TestSupervisorDocumentedExamples(t *testing.T) {
 	dwsPath := filepath.Join(fixture.dir, "alpha.yaml")
 	githubPath := filepath.Join(fixture.dir, "example-github.yaml")
 	flags := prepareSupervisorTriggerFixtures(t, fixture)
-	feed := filepath.Join(fixture.dir, "feed-corp:alpha-"+exampleDWSSelf)
-	require.NoError(t, os.Mkdir(feed, 0o700))
 	corefixture.WriteFile(t, corePath, core+fmt.Sprintf("\nmassd:\n  endpoint: %q\n  tokenFile: ./mass.token\n", fixture.massEndpoint))
 	corefixture.WriteFile(t, dwsPath, strings.Replace(dws, "CORP_ID:USER_ID", "corp:alpha", 1))
 	corefixture.WriteFile(t, githubPath, github)
@@ -78,7 +80,7 @@ func TestSupervisorDocumentedExamples(t *testing.T) {
 	coreStatus := fixture.await(t, endpoint, "ready", "").Core
 	dwsStatus := awaitSupervisorTrigger(t, fixture, endpoint, "alpha", "ready", "")
 	protectManagedFixture(t, process, dwsStatus.PID, dwsStatus.PID)
-	consumers := awaitDocumentedDWSConsumers(t, fixture, process, endpoint, dwsStatus)
+	consumer := awaitDocumentedDWSConsumer(t, fixture, process, endpoint, dwsStatus, 0, 0, 0)
 	githubStatus := awaitSupervisorTrigger(t, fixture, endpoint, "github", "ready", "")
 	protectManagedFixture(t, process, githubStatus.PID, githubStatus.PID)
 	require.Equal(t, http.StatusOK, fixture.response(t, endpoint, http.MethodGet, "/readyz", "", "", ""))
@@ -109,20 +111,48 @@ func TestSupervisorDocumentedExamples(t *testing.T) {
 		var result struct{ Status string }
 		require.NoError(t, json.Unmarshal(output, &result))
 		require.Equal(t, example.receipt, result.Status)
+		t.Logf("documented %s check: %s", example.kind, result.Status)
 	}
 
-	event := `{"type":"user_im_message_receive_o2o","message_id":"docs-dws-example","conversation_id":"CID:a/b%","sender_open_dingtalk_id":"self","content":"记录 offline documentation example","event_time":1794761143211}`
-	corefixture.WriteFile(t, filepath.Join(feed, "pending.json"), event)
-	require.NoError(t, os.Rename(filepath.Join(feed, "pending.json"), filepath.Join(feed, "event-001.json")))
-	require.Eventually(t, func() bool {
-		code, data, err := supervisorTriggerRequest(t.Context(), fixture, endpoint, http.MethodGet, "/apis/core/v1/trigger-messages", nil)
-		return err == nil && code == http.StatusOK && strings.Contains(string(data), `"sourceMessageId":"docs-dws-example"`)
-	}, 8*time.Second, 30*time.Millisecond)
+	feed := filepath.Join(fixture.dir, "feed-corp:alpha")
+	for index, event := range []struct{ id, conversation, sender, content string }{
+		{"docs-dws-wrong-direct-prefix", "CID:other-dm", "peer", "记录 only matches selfChat"},
+		{"docs-dws-wrong-self-prefix", "CID:a/b%", "self", "助理 only matches direct"},
+		{"docs-dws-outgoing-direct", "CID:other-dm", "self", "助理 outgoing"},
+		{"docs-dws-direct", "CID:other-dm", "peer", "助理 offline direct example"},
+		{"docs-dws-self", "CID:a/b%", "self", "记录 offline selfChat example"},
+	} {
+		body := fmt.Sprintf(`{"type":%q,"message_id":%q,"conversation_id":%q,"sender_open_dingtalk_id":%q,"content":%q,"event_time":1794761143211}`,
+			exampleDWSStream, event.id, event.conversation, event.sender, event.content)
+		pending := filepath.Join(feed, "pending.json")
+		corefixture.WriteFile(t, pending, body)
+		require.NoError(t, os.Rename(pending, filepath.Join(feed, fmt.Sprintf("event-%03d.json", index+1))))
+	}
+	require.Equal(t, consumer, awaitDocumentedDWSConsumer(t, fixture, process, endpoint, dwsStatus, 2, 2, 1),
+		"both scopes must use the original native consumer")
+	code, data, err := supervisorTriggerRequest(t.Context(), fixture, endpoint, http.MethodGet, "/apis/core/v1/trigger-messages", nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code)
+	var page struct {
+		Items []struct {
+			SourceMessageID string `json:"sourceMessageId"`
+			ThreadID        string `json:"threadId"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(data, &page))
+	require.Len(t, page.Items, 2)
+	routed := make(map[string]string, len(page.Items))
+	for _, item := range page.Items {
+		routed[item.SourceMessageID] = item.ThreadID
+	}
+	require.Equal(t, map[string]string{
+		"docs-dws-direct": "dws:alpha:CID%3Aother-dm:docs-dws-direct",
+		"docs-dws-self":   "dws:alpha:CID%3Aa%2Fb%25:docs-dws-self",
+	}, routed)
+	t.Logf("documented DWS: one %s pid=%d pgid=%d birth=%s, both scopes admitted and three controls filtered", exampleDWSStream, consumer.pid, consumer.group, consumer.birth)
 	stopSupervisorFixture(t, process, endpoint)
 	requireCoreReaped(t, coreStatus)
-	for _, consumer := range consumers {
-		requireTriggerReaped(t, dwsStatus.PID, consumer)
-	}
+	requireTriggerReaped(t, dwsStatus.PID, consumer.pid)
 	requireCoreReaped(t, githubStatus.CoreStatus)
 	requireLifecycleGroupsGone(t, process.cmd.Process.Pid, coreStatus.PID, dwsStatus.PID, githubStatus.PID)
 	requireDeploymentReleased(t, filepath.Join(fixture.dir, "deployment"), endpoint)
@@ -130,48 +160,46 @@ func TestSupervisorDocumentedExamples(t *testing.T) {
 	t.Log("document examples: Core original session bootstrap plus explicit private MASS; DWS profile substituted with offline events; GitHub YAML byte-identical with synthetic token and loopback upstream")
 }
 
-func awaitDocumentedDWSConsumers(t *testing.T, fixture *supervisorFixture, process *fixtureProcess, endpoint string, generation supervisor.TriggerStatus) map[string]int {
+func awaitDocumentedDWSConsumer(t *testing.T, fixture *supervisorFixture, process *fixtureProcess, endpoint string, generation supervisor.TriggerStatus, accepted, unmatched, ownDirectFiltered int) lifecycleProcess {
 	t.Helper()
 	path := supervisor.APIPrefix + "/components/triggers/alpha/status"
 	prefix := filepath.Join(fixture.dir, "testdws") + " event consume "
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	type consumerStatus struct {
-		ConsumerReady             bool
-		ReadyConsumers, Consumers int
-	}
-	var lastObservation consumerStatus
+	var lastObservation documentedDWSObservation
 	for ctx.Err() == nil {
 		table, err := testenv.ObserveProcesses(ctx)
 		if ctx.Err() != nil {
 			break
 		}
 		require.NoError(t, err)
-		consumers := make(map[string]int, 2)
+		var consumer lifecycleProcess
 		for _, row := range table {
 			args, owned := strings.CutPrefix(row.Entry, prefix)
-			if !owned || row.Parent != generation.PID || row.Group != generation.PID {
+			if !owned || args == "--help" {
 				continue
 			}
-			process.rememberDependent(lifecycleProcess{pid: row.PID, parent: row.Parent, group: row.Group, birth: row.Birth, entry: row.Entry})
-			event, _, _ := strings.Cut(args, " ")
-			require.Contains(t, []string{exampleDWSDirect, exampleDWSSelf}, event)
-			require.NotContains(t, consumers, event, "duplicate native consumer")
-			consumers[event] = row.PID
+			require.Equal(t, generation.PID, row.Parent)
+			require.Equal(t, generation.PID, row.Group)
+			require.NotEmpty(t, row.Birth)
+			observed := lifecycleProcess{pid: row.PID, parent: row.Parent, group: row.Group, birth: row.Birth, entry: row.Entry}
+			process.rememberDependent(observed)
+			require.Equal(t, exampleDWSStream+" --profile corp:alpha --flatten --format ndjson", args)
+			require.Zero(t, consumer.pid, "duplicate native consumer")
+			consumer = observed
 		}
 		code, data, err := supervisorTriggerRequest(ctx, fixture, endpoint, http.MethodGet, path, nil)
 		var status supervisor.TriggerStatus
 		if err == nil && code == http.StatusOK && json.Unmarshal(data, &status) == nil {
 			require.Equal(t, generation.Generation, status.Generation, "documented DWS generation changed while awaiting native consumers")
 			require.Equal(t, generation.PID, status.PID)
-			var observation consumerStatus
+			var observation documentedDWSObservation
 			if json.Unmarshal(status.Observation, &observation) == nil {
 				lastObservation = observation
-				if status.State == "ready" && observation.ConsumerReady && observation.ReadyConsumers == 2 && observation.Consumers == 2 &&
-					consumers[exampleDWSDirect] > 1 && consumers[exampleDWSSelf] > 1 {
-					require.NotEqual(t, consumers[exampleDWSDirect], consumers[exampleDWSSelf])
-					t.Logf("documented DWS ready: direct=%d selfChat=%d pgid=%d", consumers[exampleDWSDirect], consumers[exampleDWSSelf], generation.PID)
-					return consumers
+				if status.State == "ready" && observation.ConsumerReady && observation.ReadyConsumers == 1 && observation.Consumers == 1 &&
+					observation.Accepted == accepted && observation.Unmatched == unmatched &&
+					observation.OwnDirectFiltered == ownDirectFiltered && observation.Rejected == 0 && consumer.pid > 1 {
+					return consumer
 				}
 			}
 		}
@@ -180,6 +208,7 @@ func awaitDocumentedDWSConsumers(t *testing.T, fixture *supervisorFixture, proce
 		case <-time.After(30 * time.Millisecond):
 		}
 	}
-	t.Fatalf("documented DWS did not report two live native consumers: observation=%+v; %v", lastObservation, ctx.Err())
-	return nil
+	t.Fatalf("documented DWS did not report one live consumer and expected admissions and filters (%d/%d/%d): observation=%+v; %v",
+		accepted, unmatched, ownDirectFiltered, lastObservation, ctx.Err())
+	return lifecycleProcess{}
 }
