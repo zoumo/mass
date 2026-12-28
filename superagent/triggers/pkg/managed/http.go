@@ -74,14 +74,14 @@ func (control *Control) Handler(status http.Handler, ready func() bool) http.Han
 	})
 }
 
-func (control *Control) Server(status http.Handler, ready func() bool) (*http.Server, func() error) {
+func (control *Control) Server(status http.Handler, ready func() bool) (*http.Server, func(context.Context) error) {
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, Handler: control.Handler(status, ready)}
 	if control == nil {
-		return server, server.Close
+		return server, func(context.Context) error { return server.Close() }
 	}
 	server.ReadTimeout = 5 * time.Second
 	server.WriteTimeout = 5 * time.Second
-	return server, func() error { return server.Shutdown(context.Background()) }
+	return server, server.Shutdown
 }
 
 func (control *Control) configure(w http.ResponseWriter, request *http.Request) {
@@ -112,7 +112,9 @@ func (control *Control) configure(w http.ResponseWriter, request *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	output := json.NewEncoder(w)
 	if err == nil {
-		_ = output.Encode(view)
+		if err := output.Encode(view); err != nil {
+			panic(http.ErrAbortHandler)
+		}
 		return
 	}
 	var problem *model.Error
@@ -127,5 +129,7 @@ func (control *Control) configure(w http.ResponseWriter, request *http.Request) 
 		code = http.StatusServiceUnavailable
 	}
 	w.WriteHeader(code)
-	_ = output.Encode(map[string]*model.Error{"error": problem})
+	if err := output.Encode(map[string]*model.Error{"error": problem}); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }

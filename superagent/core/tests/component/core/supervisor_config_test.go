@@ -1,7 +1,7 @@
 package core_test
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +40,7 @@ func TestSupervisorConfigAtomicSave(t *testing.T) {
 	require.NoError(t, config.Finish(loaded.ComponentConfigRevision, ""))
 
 	denied := coreserver.WithOfflineComponentConfig(coreDir, source, seed, origin, func(*coreserver.ComponentConfig) error {
-		return fmt.Errorf("offline writer unexpectedly entered")
+		return errors.New("offline writer unexpectedly entered")
 	})
 	require.ErrorIs(t, denied, childproc.ErrLockHeld)
 
@@ -74,7 +74,7 @@ func TestSupervisorConfigAtomicSave(t *testing.T) {
 	require.EqualValues(t, 2, saved.SavedRevision)
 	require.EqualValues(t, 1, saved.AppliedRevision)
 	require.True(t, saved.PendingRestart)
-	require.True(t, strings.Contains(saved.ConfigYAML, "model: alpha") != strings.Contains(saved.ConfigYAML, "model: beta"))
+	require.NotEqual(t, strings.Contains(saved.ConfigYAML, "model: alpha"), strings.Contains(saved.ConfigYAML, "model: beta"))
 	_, err = config.Save(corehttp.ConfigUpdate{ExpectedRevision: &saved.SavedRevision, ConfigYAML: seed + "---\nunknown: document\n"})
 	require.Error(t, err)
 	require.Equal(t, saved, config.Read())

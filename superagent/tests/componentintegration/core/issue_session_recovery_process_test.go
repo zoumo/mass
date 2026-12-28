@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -206,7 +207,7 @@ func TestIssueMissingMaterialDoesNotIsolateUnknownOwner(t *testing.T) {
 	original, receipt := nativeWorkIssue(t, fixture, process, peer, router, "unknown-owner")
 	prior := corefixture.WaitDelivered(t, process, receipt.MessageID, "issue", original.OwnerID)
 	process.Stop(t, true)
-	stopMASS()
+	require.NoError(t, stopMASS(syscall.SIGTERM))
 
 	massToken := strings.Repeat("E", 48)
 	endpoint, mass, factory := startRecoveryMASS(t, massData, massToken, nil)
@@ -266,7 +267,7 @@ func TestIssueSessionOwnerRetry(t *testing.T) {
 			const history = "Original Issue history before owner loss"
 			sendIssueRecoveryChat(t, p, peer, b, "Keep this history", "before-loss", history)
 			p.Stop(t, true)
-			stopMASS()
+			require.NoError(t, stopMASS(syscall.SIGTERM))
 			endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
 			require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: router.SessionID}, nil))
 			var calls, closes atomic.Int32
@@ -312,7 +313,7 @@ func TestIssueSessionOwnerRecoveryRejectsPendingCredential(t *testing.T) {
 	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	b, _ := nativeWorkIssue(t, f, p, peer, router, "retire-during-recovery")
 	p.Stop(t, true)
-	stopMASS()
+	require.NoError(t, stopMASS(syscall.SIGTERM))
 	configureNativeMASS(t, f, config, massData)
 	gate := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
 	finishResume := sync.OnceFunc(func() { close(gate.release) })
@@ -344,8 +345,9 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	b, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, router), "issue-lost-resume")
 	waiting := corefixture.RoleWork[issuepkg.Issue](t, p, corefixture.RoleToken(t, f, b), "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Confirm implementation")))
 	p.Stop(t, true)
-	stopMASS()
+	crashNativeMASS(t, peer, stopMASS)
 	endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
+	requireUnconfirmedNativeSession(t, mass, b)
 	require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: router.SessionID}, nil))
 	var calls atomic.Int32
 	dropped := make(chan struct{}, 1)

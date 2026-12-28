@@ -176,7 +176,7 @@ func triggerSeed(path string) func() (string, error) {
 		resolved, err := filepath.EvalSymlinks(path)
 		info, statErr := os.Lstat(path)
 		if err != nil || resolved != path || statErr != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
-			return "", errors.New("Trigger bootstrap file is unavailable or aliased")
+			return "", errors.New("trigger bootstrap file is unavailable or aliased")
 		}
 		data, err := readPrivateRegularFile(path, corehttp.MaxConfigBytes, false)
 		return string(data), err

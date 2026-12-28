@@ -139,7 +139,7 @@ func (s *service) githubEgress(w http.ResponseWriter, request *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), corehttp.GitHubEgressTimeout+time.Second)
 	defer cancel()
-	defer context.AfterFunc(route.ctx, cancel)()
+	defer route.cancelOnRetirement(cancel)()
 	if !route.active() {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -173,7 +173,7 @@ func (s *service) githubEgress(w http.ResponseWriter, request *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		_ = connection.SetWriteDeadline(time.Now().Add(corehttp.GitHubEgressTimeout))
-		defer connection.SetWriteDeadline(time.Time{})
+		defer func() { _ = connection.SetWriteDeadline(time.Time{}) }()
 		w.Header().Set("Content-Length", response.Header.Get("Content-Length"))
 		if _, err := io.CopyN(w, response.Body, response.ContentLength); err != nil {
 			panic(http.ErrAbortHandler)

@@ -82,8 +82,8 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 	parent := process.cmd.Process.Pid
 	parentIdentity := observeLifecycleProcess(t, parent, os.Getpid(), parent, " serve ")
 	endpoint := awaitManagementEndpoint(t, process)
-	first := fixture.awaitCore(t, endpoint, "ready", "").Core
 	relay := observeSupervisorRelay(t, process)
+	first := fixture.awaitCore(t, endpoint, "ready", "").Core
 	coreIdentity := observeOrphanCandidate(t, process, first.PID, parent, first.PID, " __managed-core ")
 
 	const clearMarker = "regression-stderr-relay-before-fill"
@@ -98,14 +98,15 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 			break
 		}
 	}
-	flood, cancelFlood := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancelFlood()
 	const fillMarker = "regression-stderr-relay-fill"
 	padding := fillMarker + strings.Repeat("x", 200)
+	flood, cancelFlood := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelFlood()
+	fixture.fillStderrPipe(flood, t, endpoint, writer, padding)
 	for range 256 {
 		requestCoreLog(t, flood, fixture, endpoint, padding)
 	}
-	require.False(t, stderrPipeWritable(t, writer), "real Core logs did not fill the unread stderr pipe")
+	require.False(t, stderrPipeWritable(t, writer), "the unread stderr pipe became writable during the flood")
 	require.NoError(t, writer.Close())
 	cancelFlood()
 	require.Equal(t, relay, readLifecycleProcess(relay.pid), "the relay must remain live with a full pipe")
@@ -139,6 +140,34 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 	require.Equal(t, "drain_cutoff", readLogDiagnostics(t, fixture.state, blockedMarker).Relay.Outcome)
 	require.NoError(t, fixture.rpc(t).Initialize(t.Context(), nil, nil))
 	t.Log("relayed a real Core access log, saturated stderr with Core traffic, recovered Core, then reached EOF after graceful Wait")
+}
+
+func (fixture *serveFixture) fillStderrPipe(ctx context.Context, t *testing.T, endpoint string, writer *os.File, marker string) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	requests := 0
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("real Core logs did not saturate stderr after %d successful requests: %v", requests, ctx.Err())
+		default:
+		}
+		if requests != 0 && !stderrPipeWritable(t, writer) {
+			t.Logf("unread stderr pipe saturated after %d real Core requests", requests)
+			return
+		}
+		if requests < 512 {
+			for range 16 {
+				requestCoreLog(t, ctx, fixture, endpoint, marker)
+				requests++
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
 }
 
 func stderrPipeWritable(t *testing.T, writer *os.File) bool {
@@ -206,7 +235,7 @@ func requestCoreLog(t *testing.T, ctx context.Context, fixture *serveFixture, en
 	require.NoError(t, err)
 	request.Header.Set("User-Agent", marker)
 	response, err := fixture.http.Do(request)
-	require.NoError(t, err)
+	require.NoError(t, err, "Core access-log request did not reach a response")
 	defer response.Body.Close()
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	_, err = io.Copy(io.Discard, response.Body)
@@ -413,25 +442,76 @@ func (process lifecycleProcess) signal(t *testing.T, sig syscall.Signal) {
 func observeOrphanCandidate(t *testing.T, supervisor *fixtureProcess, pid, parent, group int, entry string) lifecycleProcess {
 	t.Helper()
 	observed := observeLifecycleProcess(t, pid, parent, group, entry)
-	t.Cleanup(func() {
-		if !managedSupervisorKilled(supervisor) || errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			return
+	supervisor.dependents = append(supervisor.dependents, observed)
+	return observed
+}
+
+func (process *fixtureProcess) cleanupObservedDependents(t *testing.T) bool {
+	t.Helper()
+	if len(process.dependents) == 0 {
+		return true
+	}
+	select {
+	case <-process.done:
+	default:
+		t.Error("refusing dependent fallback before Supervisor Wait")
+		return false
+	}
+	released := func() bool {
+		for _, observed := range process.dependents {
+			if !errors.Is(syscall.Kill(observed.pid, 0), syscall.ESRCH) ||
+				!errors.Is(syscall.Kill(-observed.group, 0), syscall.ESRCH) {
+				return false
+			}
 		}
-		current := readLifecycleProcess(pid)
+		return true
+	}
+	if waitForFixtureCleanup(released, 3*time.Second) {
+		return true
+	}
+	for _, observed := range process.dependents {
+		if errors.Is(syscall.Kill(observed.pid, 0), syscall.ESRCH) {
+			continue
+		}
+		current := readLifecycleProcess(observed.pid)
 		if current.parent == 1 {
 			current.parent = observed.parent
 		}
 		if current != observed {
-			t.Errorf("refusing fallback signal for changed fixture identity pid=%d", pid)
-			return
+			t.Errorf("refusing fallback signal for changed fixture identity pid=%d", observed.pid)
+			continue
 		}
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-			t.Errorf("fixture fallback pid=%d: %v", pid, err)
+		target := observed.pid
+		if observed.group == observed.pid {
+			target = -observed.group
 		}
-		t.Errorf("fixture pid=%d required fallback rather than natural parent-loss cleanup", pid)
-		awaitManagedExit(t, pid)
-	})
-	return observed
+		if err := syscall.Kill(target, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Errorf("fixture fallback pid=%d: %v", observed.pid, err)
+		}
+		t.Errorf("fixture pid=%d required fallback rather than natural parent-loss cleanup", observed.pid)
+	}
+	if waitForFixtureCleanup(released, 3*time.Second) {
+		return true
+	}
+	t.Error("observed fixture PIDs or process groups survived Supervisor Wait and fallback")
+	return false
+}
+
+func waitForFixtureCleanup(released func() bool, budget time.Duration) bool {
+	timer := time.NewTimer(budget)
+	defer timer.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if released() {
+			return true
+		}
+		select {
+		case <-timer.C:
+			return released()
+		case <-ticker.C:
+		}
+	}
 }
 
 func observeSupervisorRelay(t *testing.T, process *fixtureProcess) lifecycleProcess {
@@ -441,7 +521,7 @@ func observeSupervisorRelay(t *testing.T, process *fixtureProcess) lifecycleProc
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "/bin/ps", "-ax", "-o", "pid=,ppid=").Output()
 	require.NoError(t, err)
-	for _, line := range strings.Split(string(output), "\n") {
+	for line := range strings.SplitSeq(string(output), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 2 || fields[1] != strconv.Itoa(parent) {
 			continue
@@ -469,7 +549,7 @@ func requireDeploymentReleased(t *testing.T, state, endpoint string) {
 	for _, name := range []string{".supervisor.lock", "core/.core.lock"} {
 		require.True(t, managedLockAvailable(filepath.Join(state, name)), "deployment lock %s was not released", name)
 	}
-	listener, err := net.Listen("tcp", strings.TrimPrefix(endpoint, "http://"))
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", strings.TrimPrefix(endpoint, "http://"))
 	require.NoError(t, err, "management listener was not released")
 	require.NoError(t, listener.Close())
 	t.Logf("deployment locks and management address released: %s", endpoint)

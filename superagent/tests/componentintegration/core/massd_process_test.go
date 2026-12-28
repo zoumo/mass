@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -29,6 +32,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -333,8 +337,9 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	requireBindingHistory(t, p, router.ID, original)
 	peer.quiet(t, 300*time.Millisecond)
 	p.Stop(t, true)
-	stopMASS()
-	configureNativeMASS(t, f, config, data)
+	crashNativeMASS(t, peer, stopMASS)
+	mass, _ := configureNativeMASS(t, f, config, data)
+	requireUnconfirmedNativeSession(t, mass, router)
 	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
 
 	p = f.Start()
@@ -361,7 +366,7 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	t.Log("Observed two native submissions of the same event on one Session, including one same-identity delivery retry after the crash")
 }
 
-func nativeProcessFixture(t *testing.T, peer *nativeSubmitPeer) (*corefixture.Fixture, string, string, string, *client.Client, func()) {
+func nativeProcessFixture(t *testing.T, peer *nativeSubmitPeer) (*corefixture.Fixture, string, string, string, *client.Client, func(syscall.Signal) error) {
 	t.Helper()
 	f, operator := corefixture.EventFixture(t, corefixture.UnavailableFixtureMassd)
 	raw, err := os.ReadFile(f.Config)
@@ -373,12 +378,34 @@ func nativeProcessFixture(t *testing.T, peer *nativeSubmitPeer) (*corefixture.Fi
 	return f, base, operator, data, rpc, stop
 }
 
-func configureNativeMASS(t *testing.T, f *corefixture.Fixture, base, data string) (*client.Client, func()) {
+func configureNativeMASS(t *testing.T, f *corefixture.Fixture, base, data string) (*client.Client, func(syscall.Signal) error) {
 	t.Helper()
-	endpoint, rpc, token, stop := startStandaloneMassd(t, corefixture.BuildMASSD(t), data)
+	endpoint, rpc, token, stop := launchStandaloneMassd(t, corefixture.BuildMASSD(t), data)
 	corefixture.WriteFile(t, filepath.Join(f.Dir, "external.token"), token)
 	corefixture.WriteFile(t, f.Config, base+"massd:\n  endpoint: "+endpoint+"\n  tokenFile: ./external.token\n")
 	return rpc, stop
+}
+
+func crashNativeMASS(t *testing.T, peer *nativeSubmitPeer, stop func(syscall.Signal) error) {
+	t.Helper()
+	require.NoError(t, stop(syscall.SIGKILL))
+	require.Eventually(t, func() bool {
+		released := true
+		peer.active.Range(func(_, _ any) bool {
+			released = false
+			return false
+		})
+		return released
+	}, 5*time.Second, 20*time.Millisecond, "native relay connections survived MASS SIGKILL and Wait")
+}
+
+func requireUnconfirmedNativeSession(t *testing.T, mass *client.Client, binding sessionpkg.SessionBinding) {
+	t.Helper()
+	var observed resource.Session
+	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &observed))
+	require.Equal(t, binding.SessionUID, observed.Metadata.UID)
+	require.Equal(t, events.Unknown, observed.Status.State)
+	require.Equal(t, "state_unconfirmed_after_restart", observed.Status.Reason)
 }
 
 func requireBindingHistory(t *testing.T, p *corefixture.Process, bindingID string, messages ...string) {
@@ -415,13 +442,23 @@ func createNativeRuntime(t *testing.T, rpc *client.Client, relay, addr string) {
 
 func startStandaloneMassd(t *testing.T, binary, data string) (string, *client.Client, string, func()) {
 	t.Helper()
+	endpoint, rpc, token, stop := launchStandaloneMassd(t, binary, data)
+	return endpoint, rpc, token, func() {
+		t.Helper()
+		require.NoError(t, stop(syscall.SIGTERM))
+	}
+}
+
+func launchStandaloneMassd(t *testing.T, binary, data string) (string, *client.Client, string, func(syscall.Signal) error) {
+	t.Helper()
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "massd.yaml")
 	token := strings.Repeat("E", 48)
 	tokenFile := filepath.Join(dir, "massd.token")
 	corefixture.WriteFile(t, tokenFile, token)
 	corefixture.WriteFile(t, cfg, "{}")
-	command := exec.CommandContext(context.Background(), binary, "--config", cfg, "--data", data, "--listen", "127.0.0.1:0", "--token-file", tokenFile)
+	command := exec.CommandContext(context.WithoutCancel(t.Context()), binary, "--config", cfg, "--data", data, "--listen", "127.0.0.1:0", "--token-file", tokenFile)
+	command.WaitDelay = 2 * time.Second
 	command.Env = []string{"HOME=" + dir, "PATH=" + dir, corefixture.RaceEnv()}
 	stdout, err := command.StdoutPipe()
 	require.NoError(t, err)
@@ -430,22 +467,45 @@ func startStandaloneMassd(t *testing.T, binary, data string) (string, *client.Cl
 	require.NoError(t, command.Start())
 	done := make(chan error, 1)
 	go func() { done <- command.Wait() }()
-	stop := sync.OnceFunc(func() {
-		_ = command.Process.Signal(syscall.SIGTERM)
-		select {
-		case err := <-done:
-			// A fatal assertion inside OnceFunc would panic during cleanup.
-			if err != nil {
-				t.Errorf("standalone MASS exited with %v\n%s", err, stderr.String())
+	var stopOnce sync.Once
+	var stopErr error
+	stop := func(signal syscall.Signal) error {
+		stopOnce.Do(func() {
+			signalErr := command.Process.Signal(signal)
+			select {
+			case err := <-done:
+				if signal == syscall.SIGKILL {
+					exit, killed := errors.AsType[*exec.ExitError](err)
+					if killed {
+						status, ok := exit.ProcessState.Sys().(syscall.WaitStatus)
+						killed = ok && status.Signaled() && status.Signal() == syscall.SIGKILL
+					}
+					if signalErr != nil {
+						stopErr = fmt.Errorf("signal standalone MASS: %w", signalErr)
+					}
+					if !killed {
+						stopErr = errors.Join(stopErr, errors.New("standalone MASS did not exit via SIGKILL"), err)
+					}
+				} else if err != nil {
+					stopErr = fmt.Errorf("standalone MASS exited with %w\n%s", err, stderr.String())
+				}
+				if strings.Contains(stderr.String(), "DATA RACE") {
+					stopErr = errors.Join(stopErr, errors.New("standalone MASS reported a data race"))
+				}
+				t.Logf("standalone MASS process released pid=%d signal=%s", command.Process.Pid, signal)
+			case <-time.After(20 * time.Second):
+				_ = command.Process.Kill()
+				stopErr = errors.New("standalone MASS did not settle")
+				select {
+				case <-done:
+				case <-time.After(3 * time.Second):
+					stopErr = errors.New("standalone MASS was not reaped after forced cleanup")
+				}
 			}
-		case <-time.After(20 * time.Second):
-			_ = command.Process.Kill()
-			<-done
-			t.Error("standalone MASS did not settle")
-		}
-		t.Logf("standalone MASS process released pid=%d", command.Process.Pid)
-	})
-	t.Cleanup(stop)
+		})
+		return stopErr
+	}
+	t.Cleanup(func() { assert.NoError(t, stop(syscall.SIGTERM)) })
 	startup := make(chan string, 1)
 	go func() {
 		var result struct{ URL string }

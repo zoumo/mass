@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -499,7 +498,7 @@ func newSupervisorFixture(t *testing.T) *supervisorFixture {
 	t.Cleanup(func() {
 		address := external.Listener.Addr().String()
 		external.Close()
-		listener, err := net.Listen("tcp", address)
+		listener, err := new(net.ListenConfig).Listen(context.WithoutCancel(t.Context()), "tcp", address)
 		require.NoError(t, err, "external MASS listener was not released")
 		require.NoError(t, listener.Close())
 		t.Logf("external MASS TCP listener released: %s", address)
@@ -572,10 +571,15 @@ func (fixture *supervisorFixture) launchUsingCoreConfig(t *testing.T, listen str
 			case <-process.done:
 			case <-time.After(35 * time.Second):
 				_ = command.Process.Kill()
-				<-process.done
 				t.Error("Supervisor cleanup exceeded the deadline")
+				select {
+				case <-process.done:
+				case <-time.After(2 * time.Second):
+					t.Error("Supervisor was not reaped")
+				}
 			}
 		}
+		process.cleanupObservedDependents(t)
 		require.NotContains(t, readFixtureFile(t, process.logs), "DATA RACE")
 		require.NotContains(t, readFixtureFile(t, process.logs), supervisorTestToken)
 	})
@@ -706,9 +710,9 @@ func stopSupervisorFixture(t *testing.T, process *fixtureProcess, endpoint strin
 	t.Helper()
 	require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
 	require.NoError(t, process.wait(t), "%s", readFixtureFile(t, process.logs))
-	listener, err := net.Listen("tcp", strings.TrimPrefix(endpoint, "http://"))
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", strings.TrimPrefix(endpoint, "http://"))
 	require.NoError(t, err, "management listener was not released")
 	require.NoError(t, listener.Close())
-	require.True(t, errors.Is(syscall.Kill(process.cmd.Process.Pid, 0), syscall.ESRCH))
+	require.ErrorIs(t, syscall.Kill(process.cmd.Process.Pid, 0), syscall.ESRCH)
 	t.Logf("Supervisor Wait settled pid=%d; management listener released: %s", process.cmd.Process.Pid, endpoint)
 }

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -111,7 +110,7 @@ func StartDedicatedMASS(t *testing.T, declaration massd.RuntimeDeclaration) *Ded
 		require.NoError(t, server.Close())
 		select {
 		case err := <-done:
-			require.True(t, errors.Is(err, http.ErrServerClosed), "%v", err)
+			require.ErrorIs(t, err, http.ErrServerClosed)
 		case <-time.After(2 * time.Second):
 			t.Error("MASS fixture HTTP server did not stop")
 		}

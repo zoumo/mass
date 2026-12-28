@@ -90,7 +90,7 @@ func newWatchdogServe(managed bool) *cobra.Command {
 					}
 					options.AcquireLock = func(path string) error {
 						if path != lock {
-							return errors.New("Watchdog state and slot lock do not match")
+							return errors.New("watchdog state and slot lock do not match")
 						}
 						return parent.Check()
 					}
@@ -144,7 +144,7 @@ func newWatchdogRun() *cobra.Command {
 			path, total := watchdog.CheckPath, watchdog.DefaultTimeout
 			if cmd.Flags().Changed("timeout") {
 				if timeout <= 0 || timeout > watchdog.DefaultTimeout {
-					return errors.New("Watchdog timeout must be positive and at most 2m")
+					return errors.New("watchdog timeout must be positive and at most 2m")
 				}
 				path += "?" + (url.Values{"timeout": {timeout.String()}}).Encode()
 				total = timeout
@@ -178,7 +178,7 @@ func newWatchdogConfig() *cobra.Command {
 					return err
 				}
 				if !info.Mode().IsRegular() || info.Size() > corehttp.MaxConfigBytes {
-					return errors.New("Watchdog configuration must be a regular file of at most 1 MiB")
+					return errors.New("watchdog configuration must be a regular file of at most 1 MiB")
 				}
 				config, err := os.ReadFile(configPath)
 				if err != nil {

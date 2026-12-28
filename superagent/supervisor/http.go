@@ -58,8 +58,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(request.Context())
 	defer cancel()
-	stop := context.AfterFunc(route.ctx, cancel)
-	defer stop()
+	defer route.cancelOnRetirement(cancel)()
 	route.proxy.ServeHTTP(w, request.WithContext(ctx))
 }
 
@@ -174,7 +173,9 @@ func writeJSON(w http.ResponseWriter, code int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(value)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 type coreRoute struct {
@@ -186,6 +187,10 @@ type coreRoute struct {
 	probeURL  string
 	target    string
 	token     string
+}
+
+func (route *coreRoute) cancelOnRetirement(cancel context.CancelFunc) func() bool {
+	return context.AfterFunc(route.ctx, cancel)
 }
 
 func awaitComponent(ctx, cycle context.Context, handle *childproc.Handle, generation, role, token string) (*coreRoute, string) {
@@ -263,7 +268,7 @@ func (s *service) manageComponent(w http.ResponseWriter, request *http.Request, 
 		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown component operation"))
 		return
 	}
-	if request.Method != method && !(action == "config" && (request.Method == http.MethodGet || request.Method == http.MethodPut)) {
+	if request.Method != method && (action != "config" || request.Method != http.MethodGet && request.Method != http.MethodPut) {
 		w.Header().Set("Allow", method)
 		writeProblem(w, http.StatusMethodNotAllowed, model.Problem("invalid_argument", "method not allowed"))
 		return
@@ -345,7 +350,7 @@ func (s *service) manageComponent(w http.ResponseWriter, request *http.Request, 
 func (route *coreRoute) triggerObservation(ctx context.Context, generation string) json.RawMessage {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	defer context.AfterFunc(route.ctx, cancel)()
+	defer route.cancelOnRetirement(cancel)()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, route.target+"/status", http.NoBody)
 	if err != nil {
 		return nil

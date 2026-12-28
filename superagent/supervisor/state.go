@@ -110,7 +110,7 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 			return intent{}, nil, errors.New("an existing Supervisor deployment is required")
 		}
 		for _, entry := range entries {
-			if entry.Name() != lockFile && !(hasLock && validInitialStateTemp(entry.Name())) {
+			if entry.Name() != lockFile && (!hasLock || !validInitialStateTemp(entry.Name())) {
 				return intent{}, nil, unownedStateDirectory(dir)
 			}
 		}
@@ -207,7 +207,7 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 func CheckStateRoot(dir string) error {
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
-		return errors.New("Supervisor requires an absolute home directory")
+		return errors.New("supervisor requires an absolute home directory")
 	}
 	home, err = filepath.EvalSymlinks(home)
 	if err != nil {
@@ -251,11 +251,11 @@ func withTriggerInventory(dir string, state intent, inventory map[string]Trigger
 	}
 	if len(state.Triggers) != 0 {
 		if len(inventory) != len(state.Triggers) {
-			return intent{}, errors.New("Trigger declarations must match the saved inventory")
+			return intent{}, errors.New("trigger declarations must match the saved inventory")
 		}
 		for id, spec := range inventory {
 			if state.Triggers[id].TriggerSpec != spec {
-				return intent{}, errors.New("Trigger declarations must match the saved inventory")
+				return intent{}, errors.New("trigger declarations must match the saved inventory")
 			}
 		}
 		return state, nil
@@ -275,15 +275,15 @@ func withTriggerInventory(dir string, state intent, inventory map[string]Trigger
 		if !validTriggerSpec(id, spec) || err != nil || filepath.IsLocal(relative) ||
 			resolveErr != nil || resolved != spec.Seed || statErr != nil || !info.Mode().IsRegular() ||
 			info.Sys().(*syscall.Stat_t).Nlink != 1 {
-			return intent{}, fmt.Errorf("Trigger %q needs a distinct regular bootstrap file outside the deployment without aliases", id)
+			return intent{}, fmt.Errorf("trigger %q needs a distinct regular bootstrap file outside the deployment without aliases", id)
 		}
 		for _, other := range seeds {
 			if os.SameFile(info, other) {
-				return intent{}, fmt.Errorf("Trigger %q bootstrap file aliases another Trigger", id)
+				return intent{}, fmt.Errorf("trigger %q bootstrap file aliases another Trigger", id)
 			}
 		}
 		seeds = append(seeds, info)
-		state.Triggers[id] = triggerIntent{TriggerSpec: spec, componentIntent: componentIntent{Enabled: true}}
+		state.Triggers[id] = triggerIntent{TriggerSpec: spec, componentIntent: {Enabled: true}}
 	}
 	return state, nil
 }
@@ -333,7 +333,7 @@ func reserveInitialStateTemp(dir string, lock *os.File) (*os.File, error) {
 	if !reserved {
 		suffix, hasPrefix := strings.CutPrefix(name, initialStateTempPrefix)
 		if !strings.HasPrefix(initialStateTempPrefix, name) &&
-			!(hasPrefix && len(suffix) < 26 && strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == "") {
+			(!hasPrefix || len(suffix) >= 26 || strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "") {
 			return nil, unownedStateDirectory(dir)
 		}
 		name = initialStateTempPrefix + rand.Text()

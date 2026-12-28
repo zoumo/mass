@@ -198,19 +198,19 @@ func (env *Environment) start(ctx context.Context, name, program string, args ..
 	if err != nil {
 		return nil, err
 	}
-	env.test.Cleanup(func() { env.stop(name, handle) })
+	env.test.Cleanup(func() { env.stop(context.WithoutCancel(ctx), name, handle) })
 	return handle, nil
 }
 
 func (env *Environment) StopSupervisor() {
 	env.test.Helper()
 	require.NotNil(env.test, env.Supervisor)
-	env.stop("supervisor", env.Supervisor)
+	env.stop(context.WithoutCancel(env.test.Context()), "supervisor", env.Supervisor)
 }
 
-func (env *Environment) stop(name string, handle *childproc.Handle) {
+func (env *Environment) stop(ctx context.Context, name string, handle *childproc.Handle) {
 	env.test.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	result, err := handle.Stop(ctx)
 	if err != nil {
@@ -248,7 +248,7 @@ func (env *Environment) checkReleased() {
 			env.test.Errorf("testenv cleanup: parse endpoint: %v", err)
 			continue
 		}
-		listener, err := net.Listen("tcp", address.Host)
+		listener, err := new(net.ListenConfig).Listen(context.WithoutCancel(env.test.Context()), "tcp", address.Host)
 		if err != nil {
 			env.test.Errorf("testenv cleanup: cannot rebind %s: %v", address.Host, err)
 		} else if err := listener.Close(); err != nil {

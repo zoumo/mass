@@ -28,7 +28,11 @@ type CredentialFileID struct {
 
 func OpenedCredentialFileID(info os.FileInfo) CredentialFileID {
 	stat := info.Sys().(*syscall.Stat_t)
-	return CredentialFileID{Device: uint64(stat.Dev), Inode: stat.Ino}
+	return credentialFileID(stat.Dev, stat.Ino)
+}
+
+func credentialFileID[Device ~int32 | ~uint32 | ~uint64](device Device, inode uint64) CredentialFileID {
+	return CredentialFileID{Device: uint64(device), Inode: inode}
 }
 
 type GitHubEgressRequest struct {

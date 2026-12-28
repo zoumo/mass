@@ -33,6 +33,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
@@ -45,7 +46,7 @@ type sharedFixture struct {
 
 func newSharedFixture(t *testing.T) *sharedFixture {
 	t.Helper()
-	home, err := shortFixtureRoot("/tmp", "m4-")
+	home, err := testpeer.ShortFixtureRoot("/tmp", "m4-")
 	require.NoError(t, err)
 	run := filepath.Join(home, ".massd", "run")
 	fixture := &sharedFixture{
@@ -75,20 +76,6 @@ func newSharedFixture(t *testing.T) *sharedFixture {
 	fixture.replaceMassd(t, fixture.primary)
 	fixture.stopBinary = fixture.primary
 	return fixture
-}
-
-func shortFixtureRoot(tempDir, prefix string) (string, error) {
-	base, err := filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		return "", err
-	}
-	if len(base) > 58 {
-		base, err = filepath.EvalSymlinks("/tmp")
-		if err != nil {
-			return "", err
-		}
-	}
-	return os.MkdirTemp(base, prefix)
 }
 
 func installSharedBinary(t *testing.T, name, destination string) {
@@ -261,7 +248,7 @@ func (f *sharedFixture) waitForExit() error {
 func (f *sharedFixture) checkLog(t *testing.T, path string) {
 	t.Helper()
 	log, err := os.ReadFile(path)
-	if err != nil && !(path == filepath.Join(f.run, "massd.log") && errors.Is(err, os.ErrNotExist)) {
+	if err != nil && (path != filepath.Join(f.run, "massd.log") || !errors.Is(err, os.ErrNotExist)) {
 		t.Errorf("read fixture log %s: %v", path, err)
 	}
 	if strings.Contains(string(log), "DATA RACE") {
@@ -580,7 +567,16 @@ func TestSharedMassdRejectsUntrustedStateAndNoExternalFallback(t *testing.T) {
 	checkSharedCoreStatus(t, address.Endpoint, "degraded", "unavailable")
 	f.fail(t, f.serve(t, externalExtra, true), "cannot be used with")
 	require.NoDirExists(t, f.run)
-	f.fail(t, f.serve(t, "dataDir: "+data+"\n", true), fmt.Sprintf("deployment path %q overlaps reserved path %q", data, filepath.Dir(data)))
+	reserved := f.serve(t, "dataDir: "+data+"\n", true)
+	require.Error(t, reserved.wait(t))
+	require.Empty(t, readFixtureFile(t, reserved.stdout))
+	var rejection struct {
+		Error *model.Error `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, reserved.logs)), &rejection))
+	require.NotNil(t, rejection.Error)
+	require.Equal(t, "invalid_argument", rejection.Error.Code)
+	require.Equal(t, fmt.Sprintf("deployment path %q overlaps reserved path %q", data, filepath.Dir(data)), rejection.Error.Message)
 	require.NoDirExists(t, f.run)
 	require.NoDirExists(t, data)
 

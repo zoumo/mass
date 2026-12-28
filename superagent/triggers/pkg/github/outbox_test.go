@@ -276,7 +276,7 @@ func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
 				return
 			}
 			receipts <- receipt
-			response := githubOutboxItem{ID: id, githubOutboxState: githubOutboxState{
+			response := githubOutboxItem{ID: id, githubOutboxState: {
 				Status:  "failed",
 				Receipt: &githubOutboxReceipt{ErrorCode: receipt.ErrorCode, Uncertain: receipt.Outcome == "unknown"},
 			}}

@@ -127,7 +127,7 @@ func loadConfig(path string, section io.Reader, supervisorOrigin, managedDataDir
 	if err := input.Decode(&fields); err != nil {
 		return c, model.Problem("invalid_argument", "cannot read YAML configuration")
 	}
-	if fields == nil || input.Decode(new(any)) != io.EOF {
+	if fields == nil || !errors.Is(input.Decode(new(any)), io.EOF) {
 		return c, model.Problem("invalid_argument", "Core configuration must be one YAML mapping")
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
@@ -340,7 +340,7 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 		delete(fields, name)
 	}
 	if sessions.Ticket.Templates == nil {
-		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", ExecutionProfile: sessionpkg.ExecutionProfile{RuntimeRef: "codex"}}}
+		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", ExecutionProfile: {RuntimeRef: "codex"}}}
 	}
 	return sessions, nil
 }
@@ -354,13 +354,13 @@ func (c Config) CheckCoreInputs() error {
 	}
 	if c.Massd != nil {
 		external := *c.Massd
-		return external.loadToken()
+		return loadMassdToken(&external)
 	}
 	return nil
 }
 
 func (c Config) CheckObservationInputs() error {
-	if err := c.loadWatchdogEvidenceToken(); err != nil {
+	if _, err := c.readWatchdogEvidenceToken(); err != nil {
 		return err
 	}
 	metrics, err := openMetricsQuery(c.MetricsQuery)

@@ -148,7 +148,7 @@ func (config *ComponentConfig) parse(raw string) (string, Config, error) {
 	}
 	decoder := yaml.NewDecoder(strings.NewReader(raw))
 	var fields map[string]any
-	if decoder.Decode(&fields) != nil || fields == nil || decoder.Decode(new(any)) != io.EOF {
+	if decoder.Decode(&fields) != nil || fields == nil || !errors.Is(decoder.Decode(new(any)), io.EOF) {
 		return "", Config{}, invalid
 	}
 	canonical, err := yaml.Marshal(fields)
@@ -309,7 +309,7 @@ func (config *ComponentConfig) commit(next coreConfigRecord) error {
 			restore = writeCoreConfig(path, config.record)
 		}
 		if restore != nil {
-			return fmt.Errorf("Core configuration persistence outcome unknown: %w", errors.Join(err, restore))
+			return fmt.Errorf("core configuration persistence outcome unknown: %w", errors.Join(err, restore))
 		}
 		return errors.Join(err, dir.Sync())
 	}

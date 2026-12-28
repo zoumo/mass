@@ -245,7 +245,7 @@ func ownerReleased(session resource.Session) bool {
 }
 
 func incomplete(reason string) Result {
-	return Result{WatchdogResult: sessionpkg.WatchdogResult{ObservedAt: time.Now().UTC(), Status: "incomplete", Reason: reason}}
+	return Result{WatchdogResult: {ObservedAt: time.Now().UTC(), Status: "incomplete", Reason: reason}}
 }
 
 func failureReason(err error, fallback string) string {
@@ -267,9 +267,9 @@ func (service *service) finish(result Result, pending *pendingRound) Result {
 		}
 	}
 	if pending != nil {
-		copy := *pending
-		copy.Result = result
-		pending = &copy
+		updated := *pending
+		updated.Result = result
+		pending = &updated
 	}
 	if !service.persist(journal{Pending: pending, Latest: &result}) {
 		result.Status, result.Reason = "incomplete", "state_unavailable"
@@ -303,7 +303,7 @@ func (service *service) massClient() (*client.Client, error) {
 func (service *service) evidence(ctx context.Context) (*sessionpkg.WatchdogEvidence, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, service.options.CoreOrigin+sessionpkg.WatchdogEvidencePath, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, service.options.CoreOrigin+sessionpkg.WatchdogEvidencePath, http.NoBody)
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +317,7 @@ func (service *service) evidence(ctx context.Context) (*sessionpkg.WatchdogEvide
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, errors.New("Core Watchdog evidence is unavailable")
+		return nil, errors.New("core Watchdog evidence is unavailable")
 	}
 	const maxEvidenceBytes = 128 << 10
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxEvidenceBytes+1))

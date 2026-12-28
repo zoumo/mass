@@ -78,7 +78,7 @@ func (c Config) CheckUpstreamToken(token, triggerToken string) error {
 	external := MassdConfig{}
 	if c.Massd != nil {
 		external = *c.Massd
-		if err := external.loadToken(); err != nil {
+		if err := loadMassdToken(&external); err != nil {
 			return err
 		}
 	}

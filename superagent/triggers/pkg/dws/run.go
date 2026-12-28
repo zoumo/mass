@@ -111,7 +111,11 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	server, closeServer := control.Server(statusHandler, func() bool {
 		return st.get().ConsumerReady
 	})
-	defer closeServer()
+	defer func() {
+		if err := closeServer(context.WithoutCancel(ctx)); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 	go func() { _ = server.Serve(listener) }()
 	enc := json.NewEncoder(log)
 	var logMu sync.Mutex

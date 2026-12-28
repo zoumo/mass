@@ -147,7 +147,7 @@ func (s *service) coreConfiguration(ctx context.Context, update *corehttp.Config
 func (route *coreRoute) configuration(ctx context.Context, path, token, generation, method string, payload any) (corehttp.ConfigView, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	defer context.AfterFunc(route.ctx, cancel)()
+	defer route.cancelOnRetirement(cancel)()
 	var input io.Reader = http.NoBody
 	if payload != nil {
 		data, err := json.Marshal(payload)

@@ -14,25 +14,25 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
-func (c *Config) SetManagedWatchdogEvidenceToken(token string) {
+func (c Config) WithManagedWatchdogEvidenceToken(token string) Config {
 	c.WatchdogEvidenceTokenFile = ""
 	c.watchdogEvidenceToken = token
+	return c
 }
 
 func (c MassdConfig) watchdogBinding() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Endpoint+"\x00"+c.Socket+"\x00"+c.TokenFile)))
 }
 
-func (c *Config) loadWatchdogEvidenceToken() error {
+func (c Config) readWatchdogEvidenceToken() (string, error) {
 	if c.WatchdogEvidenceTokenFile == "" {
-		return nil
+		return c.watchdogEvidenceToken, nil
 	}
 	token, err := ReadOperatorToken(c.WatchdogEvidenceTokenFile)
 	if err != nil {
-		return model.Problem("invalid_argument", "watchdogEvidenceTokenFile must contain a private bearer token")
+		return "", model.Problem("invalid_argument", "watchdogEvidenceTokenFile must contain a private bearer token")
 	}
-	c.watchdogEvidenceToken = token
-	return nil
+	return token, nil
 }
 
 func (s *Server) watchdogEvidenceHTTP(w http.ResponseWriter, request *http.Request) {

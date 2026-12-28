@@ -2,6 +2,7 @@ package supervisor_test
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net"
@@ -81,18 +82,22 @@ func testenvHost(t *testing.T, mode, name string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 16*time.Second)
 	defer cancel()
 	require.NoError(t, env.StartMASS(ctx))
-	config := ""
+	wantCore := "ready"
 	if mode == "partial" {
-		config = "sessions: [invalid]\n"
+		require.NoError(t, os.WriteFile(filepath.Join(env.Root, "mass.token"), []byte("unaccepted-fixture-credential"), 0o600))
+		wantCore = "backoff"
 	}
-	require.NoError(t, env.StartSupervisor(ctx, config))
-	status, err := env.AwaitCore(ctx, "ready")
+	require.NoError(t, env.StartSupervisor(ctx, ""))
+	status, err := env.AwaitCore(ctx, wantCore)
+	require.NoError(t, err)
 	if mode == "partial" {
-		require.ErrorContains(t, err, "Core blocked")
-		require.Equal(t, "invalid_core_configuration", status.Core.Reason)
+		require.Equal(t, "massd_unavailable", status.Core.Reason)
 		require.Zero(t, status.Core.PID)
-	} else {
+		rpc, err := env.NewRPC()
 		require.NoError(t, err)
+		defer rpc.Close()
+		require.NoError(t, rpc.Initialize(ctx, nil, nil), "MASS must remain reachable with its own credential")
+	} else {
 		require.Greater(t, status.Core.PID, 1)
 	}
 	var waiting chan error
@@ -229,7 +234,7 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 	switch mode {
 	case "kill":
 		var failure *exec.ExitError
-		require.True(t, errors.As(exit, &failure))
+		require.ErrorAs(t, exit, &failure)
 		require.Equal(t, syscall.SIGKILL, failure.Sys().(syscall.WaitStatus).Signal())
 	case "fatal", "panic":
 		require.Error(t, exit)
@@ -251,7 +256,7 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 		for _, endpoint := range instance.Endpoints {
 			address, err := url.Parse(endpoint)
 			require.NoError(t, err)
-			listener, err := net.Listen("tcp", address.Host)
+			listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", address.Host)
 			require.NoError(t, err, "listener still held: %s", address.Host)
 			require.NoError(t, listener.Close())
 		}
@@ -306,7 +311,7 @@ func requireDistinctTestenvs(t *testing.T, left, right observedTestenv) {
 		return readFixtureFile(t, filepath.Join(instance.Root, "mass.token"))
 	}
 	leftToken, rightToken := token(left), token(right)
-	require.True(t, leftToken != rightToken, "MASS credentials must be distinct")
+	require.Zero(t, subtle.ConstantTimeCompare([]byte(leftToken), []byte(rightToken)), "MASS credentials must be distinct")
 	for _, probe := range []struct{ endpoint, correct, other string }{
 		{left.Endpoints[0], leftToken, rightToken},
 		{right.Endpoints[0], rightToken, leftToken},
@@ -335,7 +340,7 @@ func testenvDescendants(parent int) []observedTestenvProcess {
 		return nil
 	}
 	children := make(map[int][]observedTestenvProcess)
-	for _, line := range strings.Split(string(output), "\n") {
+	for line := range strings.SplitSeq(string(output), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 3 {
 			continue

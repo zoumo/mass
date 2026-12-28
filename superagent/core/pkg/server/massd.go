@@ -69,7 +69,7 @@ func takeMassdConfig(fields map[string]any) (*MassdConfig, error) {
 	return config, nil
 }
 
-func (c *MassdConfig) validateEndpoint() error {
+func (c MassdConfig) validateEndpoint() error {
 	if _, err := client.WebSocketEndpoint(c.Endpoint); err != nil {
 		return model.Problem("invalid_argument", "massd.endpoint must be a ws/wss MASS endpoint")
 	}
@@ -84,13 +84,13 @@ func (c *MassdConfig) validateEndpoint() error {
 	return nil
 }
 
-func (c *MassdConfig) loadToken() error {
-	if c.TokenFile != "" {
-		token, identity, err := c.readTokenFile(0)
+func loadMassdToken(config *MassdConfig) error {
+	if config.TokenFile != "" {
+		token, identity, err := config.readTokenFile(0)
 		if err != nil {
 			return err
 		}
-		c.token, c.tokenFile = token, identity
+		config.token, config.tokenFile = token, identity
 	}
 	return nil
 }
@@ -126,7 +126,7 @@ func (c MassdConfig) readTokenFile(limit int64) (string, corehttp.CredentialFile
 }
 
 func (c MassdConfig) Probe(ctx context.Context) error {
-	if err := c.loadToken(); err != nil {
+	if err := loadMassdToken(&c); err != nil {
 		return err
 	}
 	mass, err := client.New(c.Endpoint, c.token, client.Options{

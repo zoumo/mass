@@ -61,8 +61,10 @@ func (s *Server) githubEgress(api *httpAPI, w http.ResponseWriter, r *http.Reque
 	connection := http.NewResponseController(w)
 	_ = connection.SetReadDeadline(deadline)
 	_ = connection.SetWriteDeadline(deadline)
-	defer connection.SetReadDeadline(time.Time{})
-	defer connection.SetWriteDeadline(time.Time{})
+	defer func() {
+		_ = connection.SetWriteDeadline(time.Time{})
+		_ = connection.SetReadDeadline(time.Time{})
+	}()
 	input, err := corehttp.DecodeGitHubEgressRequest(w, r)
 	if err != nil ||
 		input.Token == "" || strings.ContainsFunc(input.Token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||

@@ -31,7 +31,7 @@ type githubTrigger struct {
 	discussions  map[githubDiscussionKey]*githubDiscussionScan
 }
 
-func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *coreclient.Client, output io.Writer, control *managed.Control) error {
+func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *coreclient.Client, output io.Writer, control *managed.Control) (runErr error) {
 	store, closeDB, err := openGitHubStore(ctx, c)
 	if err != nil {
 		return err
@@ -47,7 +47,11 @@ func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *corecl
 		return errors.New("cannot bind GitHub status listener")
 	}
 	server, closeServer := control.Server(http.HandlerFunc(t.serveStatus), func() bool { return true })
-	defer closeServer()
+	defer func() {
+		if err := closeServer(context.WithoutCancel(ctx)); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 	go func() { _ = server.Serve(listener) }()
 	statusEndpoint := url.URL{Scheme: "http", Host: listener.Addr().String()}
 	if control != nil {

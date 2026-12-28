@@ -1,6 +1,7 @@
 package subcommand
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -33,10 +34,10 @@ type supervisorLogRelay struct {
 	outcome   string
 }
 
-func startSupervisorLogRelay(program string, output io.Writer) (*supervisorLogRelay, error) {
+func startSupervisorLogRelay(ctx context.Context, program string, output io.Writer) (*supervisorLogRelay, error) {
 	stderr, ok := output.(*os.File)
 	if !ok {
-		return nil, errors.New("Supervisor log forwarding requires file-backed stderr")
+		return nil, errors.New("supervisor log forwarding requires file-backed stderr")
 	}
 	target, err := duplicateLogTarget(stderr)
 	if err != nil {
@@ -47,7 +48,7 @@ func startSupervisorLogRelay(program string, output io.Writer) (*supervisorLogRe
 	if err != nil {
 		return nil, fmt.Errorf("cannot create Supervisor log pipe: %w", err)
 	}
-	cmd := exec.Command(program, supervisorLogRelayArg, strconv.Itoa(os.Getpid()))
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), program, supervisorLogRelayArg, strconv.Itoa(os.Getpid()))
 	cmd.Stdin, cmd.Stdout = reader, target
 	cmd.Env = []string{"GORACE=" + os.Getenv("GORACE")}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

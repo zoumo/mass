@@ -160,7 +160,7 @@ func runSupervisedCore(ctx context.Context, cmd *cobra.Command, parent *childpro
 		return errors.Join(err, component.Finish(revision, reason))
 	}
 	loaded.ComponentConfigToken = input.Token
-	loaded.SetManagedWatchdogEvidenceToken(input.WatchdogEvidenceToken)
+	loaded = loaded.WithManagedWatchdogEvidenceToken(input.WatchdogEvidenceToken)
 	loaded.AcquireDataLock = func(path string) error {
 		if path != filepath.Join(coreDir, ".core.lock") {
 			return model.Problem("invalid_argument", "Core data and slot lock do not match")

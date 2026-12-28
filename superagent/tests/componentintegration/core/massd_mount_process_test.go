@@ -69,9 +69,11 @@ func TestStandaloneMASSOperatorAccess(t *testing.T) {
 	for _, credential := range []string{"", f.Token, admin, corefixture.RoleToken(t, f, router)} {
 		checkMassdUpgrade(t, dial, massEndpoint, credential, "", "", http.StatusUnauthorized)
 	}
-	checkMassdUpgrade(t, dial, massEndpoint, token, "", "foreign.example.test", http.StatusForbidden)
+	checkMassdUpgrade(t, dial, massEndpoint, token, "", "foreign.example.test", http.StatusSwitchingProtocols)
 	checkMassdUpgrade(t, dial, massEndpoint, token, "http://foreign.example.test", "", http.StatusForbidden)
+	checkMassdUpgrade(t, dial, massEndpoint, token, "http://foreign.example.test", "foreign.example.test", http.StatusForbidden)
 	checkMassdUpgrade(t, dial, "ws"+strings.TrimPrefix(p.Endpoint, "http")+"/massd", token, "", "", http.StatusNotFound)
+	checkMassdUpgrade(t, dial, "ws"+strings.TrimPrefix(p.Endpoint, "http")+"/apis/massd", token, "", "", http.StatusNotFound)
 	status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/massd/rpc", token, nil)
 	require.Equal(t, http.StatusNotFound, status)
 	checkMassctlSession(t, massEndpoint, token, router)

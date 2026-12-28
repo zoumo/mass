@@ -64,7 +64,8 @@ func Open(dir string, seed func() (string, error), validate, lock func(string) e
 	input, err := os.OpenFile(filepath.Join(dir, "config.json"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		if raw, err := seed(); err == nil && config.check(raw) == nil {
-			return config, config.commit(record{Saved: version{Revision: 1, YAML: raw}})
+			err := config.commit(record{Saved: version{Revision: 1, YAML: raw}})
+			return config, err
 		}
 		return config, nil
 	}

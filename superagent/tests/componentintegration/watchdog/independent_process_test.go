@@ -3,6 +3,7 @@ package watchdog_test
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -50,8 +51,8 @@ func TestWatchdogIndependentEvidence(t *testing.T) {
 	code, _ := watchdogHTTP(t, http.MethodGet, endpoint, core.EvidenceToken, core.Endpoint, nil)
 	require.Equal(t, http.StatusNotFound, code)
 	for _, token := range []string{core.EvidenceToken, operator} {
-		code, _ := watchdogHTTP(t, http.MethodPost, core.Endpoint+"/apis/core/v1/watchdog/check", token, "", nil)
-		require.Equal(t, http.StatusNotFound, code)
+		retiredCode, _ := watchdogHTTP(t, http.MethodPost, core.Endpoint+"/apis/core/v1/watchdog/check", token, "", nil)
+		require.Equal(t, http.StatusNotFound, retiredCode)
 	}
 	checkEndpoint := component.Endpoint + watchdog.CheckPath
 	for _, credential := range []struct {
@@ -62,8 +63,8 @@ func TestWatchdogIndependentEvidence(t *testing.T) {
 		{name: "Core evidence credential", token: core.EvidenceToken},
 		{name: "Core operator credential", token: operator},
 	} {
-		code, _ := watchdogHTTP(t, http.MethodPost, checkEndpoint, credential.token, "", nil)
-		require.Equal(t, http.StatusUnauthorized, code, "%s must not trigger Watchdog", credential.name)
+		deniedCode, _ := watchdogHTTP(t, http.MethodPost, checkEndpoint, credential.token, "", nil)
+		require.Equal(t, http.StatusUnauthorized, deniedCode, "%s must not trigger Watchdog", credential.name)
 	}
 	require.Nil(t, independentStatus(t, component).Latest)
 	result := component.RunOnce(t)
@@ -83,14 +84,14 @@ func TestWatchdogIndependentEvidence(t *testing.T) {
 	var storedReply string
 	err = core.DB.QueryRowContext(t.Context(), "SELECT json_extract(content, '$.data.text') FROM internal_events WHERE event_id='evt-9'").Scan(&storedReply)
 	require.NoError(t, err)
-	require.True(t, storedReply == reply, "candidate reply must contain the synthetic marker before redaction")
+	require.Equal(t, 1, subtle.ConstantTimeCompare([]byte(storedReply), []byte(reply)), "candidate reply must contain the synthetic marker before redaction")
 	code, data := watchdogHTTP(t, http.MethodGet, endpoint, core.EvidenceToken, "", nil)
 	require.Equal(t, http.StatusOK, code)
 	require.False(t, bytes.Contains(data, []byte(core.EvidenceToken)), "evidence response leaked the synthetic marker")
 	var evidence sessionpkg.WatchdogEvidence
 	require.NoError(t, json.Unmarshal(data, &evidence))
 	require.Equal(t, "evt-9", evidence.Delivery.EventID)
-	require.True(t, evidence.Reply == "Fixture reply [redacted]", "candidate reply must retain its text and redact the marker")
+	require.Equal(t, 1, subtle.ConstantTimeCompare([]byte(evidence.Reply), []byte("Fixture reply [redacted]")), "candidate reply must retain its text and redact the marker")
 	require.LessOrEqual(t, len(evidence.IssueActivity), 10)
 
 	core.Stop()

@@ -28,7 +28,7 @@ import (
 
 func TestSupervisorTriggerInventoryRejectsAliases(t *testing.T) {
 	binary := corefixture.PrebuiltCore(t)
-	const bravoAliasProblem = `Trigger "bravo" needs a distinct regular bootstrap file outside the deployment without aliases`
+	const bravoAliasProblem = `trigger "bravo" needs a distinct regular bootstrap file outside the deployment without aliases`
 	for _, test := range []struct{ name, secondID, problem string }{
 		{"duplicate-id", "alpha", "duplicate Trigger ID"},
 		{"same-file", "bravo", "aliases another Trigger"},
@@ -408,10 +408,10 @@ for arg do
   if [ "$arg" = --profile ]; then want_profile=yes; fi
 done
 if [ -f "$HOME/hold-dws-version" ]; then
-  export DWS_FIXTURE_VERSION_RECEIPT="$HOME/dws-version.json"
   if [ "$1" = event ] && [ "$2" = consume ] && [ "$3" != --help ]; then
     printf '%s\n' "$$" > "$HOME/dws-consume-entered"
   fi
+  export DWS_FIXTURE_VERSION_RECEIPT="$HOME/dws-version.json"
 fi
 exec "$HOME/testdws" "$@"
 `

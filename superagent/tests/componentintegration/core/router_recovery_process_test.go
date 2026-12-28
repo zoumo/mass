@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -473,7 +474,7 @@ func TestRouterDecidedDuringUnsettledDispatchSurvivesRestart(t *testing.T) {
 	})
 	corefixture.WaitRouteStatus(t, p, source.EventID, "dispatching")
 	p.Stop(t, true)
-	stopMASS()
+	require.NoError(t, stopMASS(syscall.SIGTERM))
 	configureNativeMASS(t, f, config, massData)
 	p = f.Start()
 	next := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("after-decision"))
@@ -533,7 +534,7 @@ func TestRouterPreparationResumesUnknownOwner(t *testing.T) {
 	process := fixture.Start()
 	original := corefixture.WaitBinding(t, process, "router", "", "ready")
 	process.Stop(t, true)
-	stopMASS()
+	require.NoError(t, stopMASS(syscall.SIGTERM))
 	configureNativeMASS(t, fixture, config, massData)
 	process = fixture.Start()
 	ready := corefixture.WaitBinding(t, process, "router", "", "ready")
@@ -562,7 +563,7 @@ func TestRouterMissingIdentityAcceptsNextTask(t *testing.T) {
 	issue, source := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, old), "router-before-loss")
 	decided := corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+source.MessageID)
 	p.Stop(t, true)
-	stopMASS()
+	require.NoError(t, stopMASS(syscall.SIGTERM))
 	token := strings.Repeat("R", 48)
 	endpoint, _, factory := startRecoveryMASS(t, massData, token, nil)
 	factory.missing.Store(&old)
@@ -593,8 +594,9 @@ func TestRouterPersistentFailureBacksOffAcrossRestart(t *testing.T) {
 	p := f.Start()
 	old := corefixture.WaitBinding(t, p, "router", "", "ready")
 	p.Stop(t, true)
-	stopMASS()
-	endpoint, _, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
+	crashNativeMASS(t, peer, stopMASS)
+	endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
+	requireUnconfirmedNativeSession(t, mass, old)
 	var calls atomic.Int32
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
 		if method == "session/resume" {

@@ -65,7 +65,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	if err := external.validateEndpoint(); err != nil {
 		return nil, err
 	}
-	if err := external.loadToken(); err != nil {
+	if err := loadMassdToken(&external); err != nil {
 		return nil, err
 	}
 	c.Massd = &external
@@ -87,7 +87,8 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			traces.Close()
 		}
 	}()
-	if err := c.loadWatchdogEvidenceToken(); err != nil {
+	c.watchdogEvidenceToken, err = c.readWatchdogEvidenceToken()
+	if err != nil {
 		return nil, err
 	}
 	var relay *cua.StaticRelay

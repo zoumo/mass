@@ -51,6 +51,7 @@ type fixtureProcess struct {
 	err          error
 	supervised   bool
 	mass         *supervisorFixture
+	dependents   []lifecycleProcess
 }
 
 func startFixtureProcess(t *testing.T, command *exec.Cmd, dir string) *fixtureProcess {
@@ -111,6 +112,9 @@ func startCoreEntrypoint(t *testing.T, binary, mode, dir, config string, environ
 	corefixture.WriteFile(t, source, raw+config)
 	command := exec.CommandContext(context.WithoutCancel(t.Context()), binary, args...)
 	command.Dir, command.Env = dir, append(testenv.ProcessEnv(dir, dir), environment...)
+	if mode == "supervised" {
+		command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	}
 	process := startFixtureProcess(t, command, dir)
 	process.supervised = mode == "supervised"
 	process.mass = mass

@@ -91,7 +91,7 @@ func Run(ctx context.Context, listener net.Listener, options Options, ready io.W
 	}()
 	bind, ok := listener.Addr().(*net.TCPAddr)
 	if !ok || !bind.IP.IsLoopback() {
-		return errors.New("Watchdog control listener must bind a loopback IP")
+		return errors.New("watchdog control listener must bind a loopback IP")
 	}
 	if err := options.validate(); err != nil {
 		return err
@@ -159,7 +159,7 @@ func Run(ctx context.Context, listener net.Listener, options Options, ready io.W
 	<-periodic
 	worker.gate <- struct{}{}
 	store.mu.Lock()
-	store.mu.Unlock()
+	defer store.mu.Unlock()
 	return result
 }
 
@@ -170,7 +170,7 @@ func (options *Options) validate() error {
 	}
 	coreIP, _ := netip.ParseAddr(core.Hostname())
 	if core.Scheme != "https" && !coreIP.IsLoopback() {
-		return errors.New("Watchdog evidence requires HTTPS or a loopback Core origin")
+		return errors.New("watchdog evidence requires HTTPS or a loopback Core origin")
 	}
 	options.CoreOrigin = core.String()
 	if _, err := client.WebSocketEndpoint(options.MassEndpoint); err != nil {
@@ -181,13 +181,13 @@ func (options *Options) validate() error {
 			return err
 		}
 		if options.MassToken == "" {
-			return errors.New("Watchdog MASS socket requires a private bearer token")
+			return errors.New("watchdog MASS socket requires a private bearer token")
 		}
 	}
 	if options.EvidenceToken == "" || options.ControlToken == "" || options.EvidenceToken == options.ControlToken ||
 		(options.MassToken != "" && (options.MassToken == options.EvidenceToken || options.MassToken == options.ControlToken)) ||
 		strings.ContainsAny(options.EvidenceToken+options.ControlToken+options.MassToken, " \r\n\t") {
-		return errors.New("Watchdog requires separate evidence, control and MASS credentials")
+		return errors.New("watchdog requires separate evidence, control and MASS credentials")
 	}
 	return options.Initial.validate()
 }
@@ -403,5 +403,7 @@ func writeProblem(w http.ResponseWriter, status int, code, message string) {
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
 )
@@ -42,7 +43,8 @@ func retirementSnapshot(t *testing.T, root string) map[string]retirementEntry {
 			return err
 		}
 		stat := info.Sys().(*syscall.Stat_t)
-		record := retirementEntry{mode: info.Mode(), modified: info.ModTime().UnixNano(), inode: stat.Ino, device: uint64(stat.Dev), uid: stat.Uid, gid: stat.Gid}
+		identity := corehttp.OpenedCredentialFileID(info)
+		record := retirementEntry{mode: info.Mode(), modified: info.ModTime().UnixNano(), inode: identity.Inode, device: identity.Device, uid: stat.Uid, gid: stat.Gid}
 		if info.Mode().IsRegular() {
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -144,7 +146,7 @@ func TestRetiredEntrypointsLeaveLegacyDataUntouched(t *testing.T) {
 		require.NoDirExists(t, state)
 		require.NoFileExists(t, filepath.Join(shared, "massd.sock"))
 		require.NoFileExists(t, filepath.Join(temp, "old.sock"))
-		listener, err := net.Listen("tcp", address)
+		listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", address)
 		require.NoError(t, err, "fixture port was not reusable")
 		require.NoError(t, listener.Close())
 		t.Logf("rejected %q, waited pid=%d pgid=%d, files unchanged and port reusable", label, command.Process.Pid, command.Process.Pid)
@@ -224,7 +226,7 @@ func TestSupervisorRefusesIncompleteCoreBootstrapWithoutSeed(t *testing.T) {
 	require.Empty(t, readFixtureFile(t, process.stdout))
 	require.Contains(t, readFixtureFile(t, process.logs), "Core bootstrap requires a valid --core-config or a saved configuration")
 	require.ErrorIs(t, syscall.Kill(-process.cmd.Process.Pid, 0), syscall.ESRCH)
-	require.Equal(t, pending, readFixtureFile(t, statePath))
+	require.Equal(t, []byte(pending), []byte(readFixtureFile(t, statePath)))
 	require.NoFileExists(t, filepath.Join(fixture.state, "core-config.json"))
 	require.NoFileExists(t, filepath.Join(fixture.state, "core-settled.json"))
 	require.NoDirExists(t, filepath.Join(fixture.home, ".massd"))

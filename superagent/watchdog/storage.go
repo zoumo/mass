@@ -62,10 +62,10 @@ type storage struct {
 
 func openStorage(dir string, acquire func(string) error, create bool) (_ *storage, result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
-		return nil, errors.New("Watchdog state directory must be a clean absolute path")
+		return nil, errors.New("watchdog state directory must be a clean absolute path")
 	}
 	if parent := filepath.Dir(dir); !canonicalParent(parent) {
-		return nil, errors.New("Watchdog state directory needs an existing parent without symlink aliases")
+		return nil, errors.New("watchdog state directory needs an existing parent without symlink aliases")
 	}
 	if create {
 		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -75,7 +75,7 @@ func openStorage(dir string, acquire func(string) error, create bool) (_ *storag
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 ||
 		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return nil, errors.New("Watchdog state directory must be private and owned by the current user")
+		return nil, errors.New("watchdog state directory must be private and owned by the current user")
 	}
 	store := &storage{dir: dir, release: func() error { return nil }}
 	if err := store.checkOwnership(create); err != nil {
@@ -96,7 +96,8 @@ func openStorage(dir string, acquire func(string) error, create bool) (_ *storag
 			result = errors.Join(result, store.release())
 		}
 	}()
-	return store, store.checkOwnership(create)
+	err = store.checkOwnership(create)
+	return store, err
 }
 
 func (store *storage) checkOwnership(create bool) error {
@@ -170,7 +171,7 @@ func (store *storage) configure(applied uint64, update *corehttp.ConfigUpdate) (
 		settings := DefaultSettings()
 		source := yaml.NewDecoder(strings.NewReader(update.ConfigYAML))
 		source.KnownFields(true)
-		if len(update.ConfigYAML) > corehttp.MaxConfigBytes || source.Decode(&settings) != nil || source.Decode(new(any)) != io.EOF {
+		if len(update.ConfigYAML) > corehttp.MaxConfigBytes || source.Decode(&settings) != nil || !errors.Is(source.Decode(new(any)), io.EOF) {
 			return corehttp.ConfigView{}, model.Problem("invalid_argument", "invalid Watchdog configuration document")
 		}
 		if err := settings.validate(); err != nil {
@@ -178,7 +179,7 @@ func (store *storage) configure(applied uint64, update *corehttp.ConfigUpdate) (
 		}
 		if record.Settings != settings {
 			if record.Revision == ^uint64(0) {
-				return corehttp.ConfigView{}, errors.New("Watchdog configuration revision exhausted")
+				return corehttp.ConfigView{}, errors.New("watchdog configuration revision exhausted")
 			}
 			record.Revision++
 			record.Settings = settings
@@ -239,7 +240,7 @@ func (store *storage) read(name string, target any) error {
 	defer file.Close()
 	current, err := file.Stat()
 	if err != nil || !os.SameFile(info, current) {
-		return fmt.Errorf("Watchdog state file %s changed during read", name)
+		return fmt.Errorf("watchdog state file %s changed during read", name)
 	}
 	decoder := json.NewDecoder(io.LimitReader(file, maxBytes+1))
 	decoder.DisallowUnknownFields()

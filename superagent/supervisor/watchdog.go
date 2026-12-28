@@ -15,7 +15,7 @@ import (
 	"github.com/zoumo/mass/superagent/watchdog"
 )
 
-var errCoreConnectionUnavailable = errors.New("Core connection unavailable")
+var errCoreConnectionUnavailable = errors.New("core connection unavailable")
 
 type WatchdogStatus struct {
 	CoreStatus
@@ -72,7 +72,7 @@ func (route *coreRoute) watchdogRequest(ctx context.Context, method, path, gener
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer context.AfterFunc(route.ctx, cancel)()
+	defer route.cancelOnRetirement(cancel)()
 	request, err := http.NewRequestWithContext(ctx, method, route.target+path, http.NoBody)
 	if err != nil {
 		return err

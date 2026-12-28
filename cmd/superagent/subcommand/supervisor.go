@@ -48,7 +48,7 @@ func newSupervisor() *cobra.Command {
 			return componentSignals(cmd, cmd.Flags().Changed(managedParentFlag), parentPID, max(triggerShutdownTimeout, watchdog.ShutdownTimeout+2*time.Second)+managedCoreShutdownTimeout+10*time.Second, func(ctx context.Context, parent *childproc.Parent) error {
 				host, _, err := httpaddress.SplitListen(listen)
 				if err != nil || !net.ParseIP(host).IsLoopback() {
-					return errors.New("Supervisor listen must use a numeric loopback address")
+					return errors.New("supervisor listen must use a numeric loopback address")
 				}
 				if timeout < 100*time.Millisecond || timeout > managedCoreStartupTimeout {
 					return errors.New("startup-timeout must be between 100ms and 3m")
@@ -88,7 +88,7 @@ func newSupervisor() *cobra.Command {
 					return err
 				}
 				defer listener.Close()
-				logs, err := startSupervisorLogRelay(program, cmd.ErrOrStderr())
+				logs, err := startSupervisorLogRelay(ctx, program, cmd.ErrOrStderr())
 				if err != nil {
 					return err
 				}
@@ -233,10 +233,10 @@ func preflightSupervisorBootstrap(dir, corePath string, triggers map[string]supe
 	for id, spec := range triggers {
 		raw, err := triggerSeed(spec.Seed)()
 		if err != nil {
-			return "", fmt.Errorf("Trigger %q needs a distinct regular bootstrap file outside the deployment without aliases: %w", id, err)
+			return "", fmt.Errorf("trigger %q needs a distinct regular bootstrap file outside the deployment without aliases: %w", id, err)
 		}
 		if _, err := loadSupervisedTrigger(spec, raw, filepath.Join(dir, "triggers", id), origin, nil); err != nil {
-			return "", fmt.Errorf("Trigger %q: %w", id, err)
+			return "", fmt.Errorf("trigger %q: %w", id, err)
 		}
 	}
 	return seed, nil

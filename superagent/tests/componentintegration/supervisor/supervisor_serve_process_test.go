@@ -27,6 +27,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/superagent/supervisor"
 )
 
@@ -38,7 +39,7 @@ type serveFixture struct {
 
 func newServeFixture(t *testing.T) *serveFixture {
 	t.Helper()
-	root, err := shortFixtureRoot(os.TempDir(), "s11-")
+	root, err := testpeer.ShortFixtureRoot(os.TempDir(), "s11-")
 	require.NoError(t, err)
 	home, temp := filepath.Join(root, "h"), filepath.Join(root, "t")
 	run := filepath.Join(home, ".massd", "run")
@@ -119,6 +120,9 @@ func (fixture *serveFixture) launchWithStderr(t *testing.T, sink *os.File, args 
 				}
 			}
 		}
+		if !process.cleanupObservedDependents(t) {
+			fixture.unreaped = true
+		}
 		fixture.checkLog(t, process.logs)
 	})
 	return process
@@ -182,8 +186,7 @@ func (fixture *serveFixture) cli(t *testing.T, endpoint string, args ...string) 
 	t.Helper()
 	command := fixture.command(t, append([]string{"deployment", "--endpoint", endpoint}, args...)...)
 	output, err := command.Output()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		var problem struct {
 			Error struct{ Message string } `json:"error"`
 		}

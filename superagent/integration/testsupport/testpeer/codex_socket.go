@@ -18,7 +18,7 @@ import (
 
 func CodexSocket(test *testing.T, id string) string {
 	test.Helper()
-	dir, err := os.MkdirTemp("/tmp", "mass-peer-")
+	dir, err := ShortFixtureRoot("/tmp", "mass-peer-")
 	require.NoError(test, err)
 	test.Cleanup(func() { require.NoError(test, os.RemoveAll(dir)) })
 	path := filepath.Join(dir, "peer.sock")

@@ -4,6 +4,7 @@ package supervisor_test
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 	"os"
 	"os/exec"
@@ -114,7 +115,7 @@ func TestSupervisorRejectsForeignManagementToken(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, os.SameFile(original, info))
 			require.EqualValues(t, 2, info.Sys().(*syscall.Stat_t).Nlink)
-			require.True(t, token == readFixtureFile(t, path), "the multiply linked credential was changed")
+			require.Equal(t, 1, subtle.ConstantTimeCompare([]byte(token), []byte(readFixtureFile(t, path))), "the multiply linked credential was changed")
 		}
 	})
 }

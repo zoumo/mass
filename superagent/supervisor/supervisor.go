@@ -96,37 +96,37 @@ type service struct {
 
 func Run(ctx context.Context, listener net.Listener, config Config, output io.Writer) (result error) {
 	defer listener.Close()
-	intent, lock, err := openState(config.StateDir, true, config.Triggers, config.Watchdog, config.ExplicitCoreBootstrap)
+	saved, lock, err := openState(config.StateDir, true, config.Triggers, config.Watchdog, config.ExplicitCoreBootstrap)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, lock.Close()) }()
 	origin := "http://" + listener.Addr().String()
-	if intent.CoreBootstrapPending || config.ExplicitCoreBootstrap {
+	if saved.CoreBootstrapPending || config.ExplicitCoreBootstrap {
 		if config.BootstrapCore == nil {
-			return errors.New("Supervisor requires Core bootstrap to complete")
+			return errors.New("supervisor requires Core bootstrap to complete")
 		}
 		recovered := false
 		allowFirstSave := func() error {
-			if intent.Unsettled == "" {
+			if saved.Unsettled == "" {
 				return nil
 			}
-			if intent.CleanupBlocked || !recoverLaunch(config.StateDir, intent.DeploymentID, slotKey{Role: "core"}, intent.Unsettled) {
+			if saved.CleanupBlocked || !recoverLaunch(config.StateDir, saved.DeploymentID, slotKey{Role: "core"}, saved.Unsettled) {
 				return fmt.Errorf("cannot save first Core configuration; omit --core-config to manage the deployment: %w", childproc.ErrCleanupUnknown)
 			}
 			recovered = true
 			return nil
 		}
-		if err := config.BootstrapCore(origin, intent.CoreBootstrapPending, allowFirstSave); err != nil {
+		if err := config.BootstrapCore(origin, saved.CoreBootstrapPending, allowFirstSave); err != nil {
 			return err
 		}
-		if recovered || intent.CoreBootstrapPending {
-			intent.Unsettled = ""
-			if intent.CoreBootstrapPending {
-				intent.CoreBootstrapPending = false
-				intent.Running = true
+		if recovered || saved.CoreBootstrapPending {
+			saved.Unsettled = ""
+			if saved.CoreBootstrapPending {
+				saved.CoreBootstrapPending = false
+				saved.Running = true
 			}
-			if err := saveState(config.StateDir, intent); err != nil {
+			if err := saveState(config.StateDir, saved); err != nil {
 				return err
 			}
 		}
@@ -138,23 +138,23 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		}
 	}
 	if config.Token == "" {
-		return errors.New("Supervisor requires a management credential")
+		return errors.New("supervisor requires a management credential")
 	}
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	service := &service{
-		config: config, origin: origin, intent: intent,
+		config: config, origin: origin, intent: saved,
 		core: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1),
-		triggers: make(map[string]*componentSlot, len(intent.Triggers)),
+		triggers: make(map[string]*componentSlot, len(saved.Triggers)),
 	}
-	for id, desired := range intent.Triggers {
+	for id, desired := range saved.Triggers {
 		service.triggers[id] = newComponentSlot("trigger", id, desired.componentIntent)
 	}
-	if intent.Watchdog != nil {
-		service.watchdog = newComponentSlot("watchdog", "", *intent.Watchdog)
+	if saved.Watchdog != nil {
+		service.watchdog = newComponentSlot("watchdog", "", *saved.Watchdog)
 	}
-	if intent.Unsettled != "" {
-		service.core = CoreStatus{State: "blocked", Generation: intent.Unsettled, Reason: "cleanup_unknown"}
+	if saved.Unsettled != "" {
+		service.core = CoreStatus{State: "blocked", Generation: saved.Unsettled, Reason: "cleanup_unknown"}
 	}
 	server := &http.Server{Handler: service, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	httpDone := make(chan error, 1)
@@ -216,11 +216,11 @@ running:
 	}
 	for id, desired := range service.intent.Triggers {
 		if desired.Unsettled != "" {
-			result = errors.Join(result, fmt.Errorf("Trigger %s: %w", id, childproc.ErrCleanupUnknown))
+			result = errors.Join(result, fmt.Errorf("trigger %s: %w", id, childproc.ErrCleanupUnknown))
 		}
 	}
 	if service.intent.Watchdog != nil && service.intent.Watchdog.Unsettled != "" {
-		result = errors.Join(result, fmt.Errorf("Watchdog: %w", childproc.ErrCleanupUnknown))
+		result = errors.Join(result, fmt.Errorf("watchdog: %w", childproc.ErrCleanupUnknown))
 	}
 	return errors.Join(result, service.fatal, service.shutdownErr)
 }
@@ -488,7 +488,7 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	if result.ExpectedStop && (result.Escalated || result.WaitErr != nil && result.ExitCode != 0) {
 		s.mu.Lock()
 		if s.closing || life.Err() != nil {
-			s.shutdownErr = errors.Join(s.shutdownErr, errors.New("Core did not shut down cleanly"))
+			s.shutdownErr = errors.Join(s.shutdownErr, errors.New("core did not shut down cleanly"))
 		}
 		s.mu.Unlock()
 	}

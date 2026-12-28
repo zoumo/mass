@@ -24,7 +24,7 @@ func TestSupervisorConfigLifecycle(t *testing.T) {
 	process, endpoint := fixture.start(t, "127.0.0.1:0", 10*time.Second)
 	first := fixture.await(t, endpoint, "ready", "")
 	path := supervisor.APIPrefix + "/components/core/config"
-	status, raw := supervisorConfigRequest(t, fixture, endpoint, http.MethodGet, path, "", "", nil)
+	status, _ := supervisorConfigRequest(t, fixture, endpoint, http.MethodGet, path, "", "", nil)
 	require.Equal(t, http.StatusUnauthorized, status)
 	status, _ = supervisorConfigRequest(t, fixture, endpoint, http.MethodGet, corehttp.ComponentConfigPath, supervisorTestToken, "", nil)
 	require.Equal(t, http.StatusNotFound, status)
@@ -38,7 +38,7 @@ func TestSupervisorConfigLifecycle(t *testing.T) {
 
 	candidate := initial.ConfigYAML + "sessions:\n  ticket:\n    templates:\n      - name: review\n        runtimeRef: codex\n"
 	save := corehttp.ConfigUpdate{ExpectedRevision: &initial.SavedRevision, ConfigYAML: candidate}
-	status, raw = supervisorConfigRequest(t, fixture, endpoint, http.MethodPut, path, supervisorTestToken, "", save)
+	status, raw := supervisorConfigRequest(t, fixture, endpoint, http.MethodPut, path, supervisorTestToken, "", save)
 	require.Equal(t, http.StatusOK, status, "%s", raw)
 	staged := readSupervisorConfig(t, fixture, endpoint)
 	require.EqualValues(t, 2, staged.SavedRevision)
