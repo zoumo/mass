@@ -506,11 +506,11 @@ func (lease *watchdogLease) release(t *testing.T, mode string) {
 			switch {
 			case mode == "early-exit":
 				if !errors.As(waitErr, &failure) || failure.ExitCode() != 23 {
-					waitFailure = fmt.Errorf("expected injected host exit, got %v", waitErr)
+					waitFailure = errors.Join(errors.New("expected injected host exit status 23"), waitErr)
 				}
 			case mode == "sigkill":
 				if !errors.As(waitErr, &failure) || failure.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
-					waitFailure = fmt.Errorf("expected injected host SIGKILL, got %v", waitErr)
+					waitFailure = errors.Join(errors.New("expected injected host SIGKILL"), waitErr)
 				}
 			case waitErr != nil:
 				waitFailure = fmt.Errorf("fixture host clean Wait: %w", waitErr)
