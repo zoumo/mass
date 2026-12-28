@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,19 +29,20 @@ func TestExecutionTemplateConfig(t *testing.T) {
 
 	require.Equal(t, f.Dir, config.Sessions.Router.Workspace)
 	require.Equal(t, "superagent", config.Sessions.Namespace)
+	coreDir := filepath.Join(f.Dir, "core")
 	loadManaged := func(raw string) (coreserver.Config, error) {
-		dir := filepath.Join(f.Dir, "core")
-		raw = strings.Replace(raw, "dataDir: "+f.Data, "dataDir: "+dir, 1)
-		raw = strings.Replace(raw, fmt.Sprintf("workspace: %q", f.Dir), fmt.Sprintf("workspace: %q", dir), 1)
-		return coreserver.LoadSupervisorConfig(f.Config, strings.NewReader(raw), "http://127.0.0.1:24370", dir, "")
+		raw = strings.Replace(raw, "dataDir: "+f.Data, "dataDir: "+coreDir, 1)
+		raw = strings.Replace(raw, fmt.Sprintf("workspace: %q", f.Dir), fmt.Sprintf("workspace: %q", coreDir), 1)
+		return coreserver.LoadSupervisorConfig(f.Config, strings.NewReader(raw), "http://127.0.0.1:24370", coreDir, "")
 	}
 	managed, err := loadManaged(string(valid))
 	require.NoError(t, err)
 	require.Equal(t, config.Sessions.Ticket, managed.Sessions.Ticket)
 	require.Equal(t, config.Sessions.Issue, managed.Sessions.Issue)
 	require.Equal(t, config.Sessions.Router.ExecutionProfile, managed.Sessions.Router.ExecutionProfile)
-	require.Equal(t, filepath.Join(f.Dir, "core"), managed.Sessions.Router.Workspace)
-	require.Equal(t, config.Sessions.Namespace, managed.Sessions.Namespace)
+	require.Equal(t, coreDir, managed.Sessions.Router.Workspace)
+	digest := sha256.Sum256([]byte(coreDir))
+	require.Equal(t, fmt.Sprintf("sa-%x", digest[:10]), managed.Sessions.Namespace)
 
 	// A stable HTTPS endpoint can point at Core from a different massd host.
 	remote := "https://core.example.com"

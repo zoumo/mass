@@ -349,9 +349,13 @@ func TestRPCChatSubscribeRejectsInvalidPendingParams(t *testing.T) {
 	ref := sessionWorkRefJSON(t, fixture.ref)
 	sendCall(t, conn, "name", "session/subscribe", `{"session":{"namespace":"demo","name":"work"},"pendingInteractions":true}`)
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
-	for _, value := range []string{"null", `"true"`, "1"} {
-		sendCall(t, conn, "invalid", "session/subscribe", fmt.Sprintf(`{"session":%s,"pendingInteractions":%s}`, ref, value))
-		requireRPCError(t, readRPC(t, conn), -32602, `"invalid"`, "")
+	for _, invalid := range []struct{ id, value string }{
+		{"invalid-null", "null"},
+		{"invalid-string", `"true"`},
+		{"invalid-number", "1"},
+	} {
+		sendCall(t, conn, invalid.id, "session/subscribe", fmt.Sprintf(`{"session":%s,"pendingInteractions":%s}`, ref, invalid.value))
+		requireRPCError(t, readRPC(t, conn), -32602, strconv.Quote(invalid.id), "")
 	}
 }
 
