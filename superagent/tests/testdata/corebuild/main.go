@@ -114,11 +114,13 @@ func instrument(name, source string) string {
 	case "github_egress":
 		replace("githubProviderOrigin+input.URI", "faults.GitHubOrigin()+input.URI")
 	case "supervisor":
+		before("if err := renameManagementTokenExclusive(file.Name(), path); err != nil {",
+			`faults.PauseAt("management_token_before_publish")`)
+		before("renamed = true", `faults.PauseAt("management_token_after_publish")`)
 		replace(`case "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR",`,
 			`case "SUPERAGENT_TEST_GATE_STAGE", "SUPERAGENT_TEST_GATE_DIR", "MASS_FIXTURE_GITHUB_ADDR", "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR",`)
 		replace(`case "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",`,
 			`case "MASS_FIXTURE_GITHUB_ADDR", "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",`)
-		return source
 	case "managed":
 		before("pipeSignals := make(chan os.Signal, 1)", `faults.PauseAt("core_before_parent_check")`)
 	case "store":
