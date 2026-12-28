@@ -21,6 +21,12 @@ import (
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
+	"github.com/zoumo/mass/superagent/supervisor"
+)
+
+const (
+	exampleDWSDirect = "user_im_message_receive_o2o_all"
+	exampleDWSSelf   = "user_im_message_receive_o2o"
 )
 
 func TestSupervisorDocumentedExamples(t *testing.T) {
@@ -37,6 +43,8 @@ func TestSupervisorDocumentedExamples(t *testing.T) {
 	dwsPath := filepath.Join(fixture.dir, "alpha.yaml")
 	githubPath := filepath.Join(fixture.dir, "example-github.yaml")
 	flags := prepareSupervisorTriggerFixtures(t, fixture)
+	feed := filepath.Join(fixture.dir, "feed-corp:alpha-"+exampleDWSSelf)
+	require.NoError(t, os.Mkdir(feed, 0o700))
 	corefixture.WriteFile(t, corePath, core+fmt.Sprintf("\nmassd:\n  endpoint: %q\n  tokenFile: ./mass.token\n", fixture.massEndpoint))
 	corefixture.WriteFile(t, dwsPath, strings.Replace(dws, "CORP_ID:USER_ID", "corp:alpha", 1))
 	corefixture.WriteFile(t, githubPath, github)
@@ -69,21 +77,10 @@ func TestSupervisorDocumentedExamples(t *testing.T) {
 		append(flags[:2], "--trigger", "github:github:"+githubPath)...)
 	coreStatus := fixture.await(t, endpoint, "ready", "").Core
 	dwsStatus := awaitSupervisorTrigger(t, fixture, endpoint, "alpha", "ready", "")
+	protectManagedFixture(t, process, dwsStatus.PID, dwsStatus.PID)
+	consumers := awaitDocumentedDWSConsumers(t, fixture, process, endpoint, dwsStatus)
 	githubStatus := awaitSupervisorTrigger(t, fixture, endpoint, "github", "ready", "")
-	protectTriggerFixture(t, fixture, process, "alpha", dwsStatus)
 	protectManagedFixture(t, process, githubStatus.PID, githubStatus.PID)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	processes, err := testenv.ObserveProcesses(ctx)
-	cancel()
-	require.NoError(t, err)
-	var consumers []int
-	for _, observed := range processes {
-		if observed.Parent == dwsStatus.PID && observed.Group == dwsStatus.PID && strings.Contains(observed.Entry, "testdws event consume ") {
-			consumers = append(consumers, observed.PID)
-			protectManagedFixture(t, process, observed.PID, observed.Group)
-		}
-	}
-	require.Len(t, consumers, 2, "the sample enables both direct and selfChat")
 	require.Equal(t, http.StatusOK, fixture.response(t, endpoint, http.MethodGet, "/readyz", "", "", ""))
 	output, err := fixture.cliOutput(t, endpoint, "core-config")
 	require.NoError(t, err)
@@ -114,7 +111,6 @@ func TestSupervisorDocumentedExamples(t *testing.T) {
 		require.Equal(t, example.receipt, result.Status)
 	}
 
-	feed := filepath.Join(fixture.dir, "feed-corp:alpha")
 	event := `{"type":"user_im_message_receive_o2o","message_id":"docs-dws-example","conversation_id":"CID:a/b%","sender_open_dingtalk_id":"self","content":"记录 offline documentation example","event_time":1794761143211}`
 	corefixture.WriteFile(t, filepath.Join(feed, "pending.json"), event)
 	require.NoError(t, os.Rename(filepath.Join(feed, "pending.json"), filepath.Join(feed, "event-001.json")))
@@ -132,4 +128,58 @@ func TestSupervisorDocumentedExamples(t *testing.T) {
 	requireDeploymentReleased(t, filepath.Join(fixture.dir, "deployment"), endpoint)
 	fixture.checkMassd(t)
 	t.Log("document examples: Core original session bootstrap plus explicit private MASS; DWS profile substituted with offline events; GitHub YAML byte-identical with synthetic token and loopback upstream")
+}
+
+func awaitDocumentedDWSConsumers(t *testing.T, fixture *supervisorFixture, process *fixtureProcess, endpoint string, generation supervisor.TriggerStatus) map[string]int {
+	t.Helper()
+	path := supervisor.APIPrefix + "/components/triggers/alpha/status"
+	prefix := filepath.Join(fixture.dir, "testdws") + " event consume "
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	type consumerStatus struct {
+		ConsumerReady             bool
+		ReadyConsumers, Consumers int
+	}
+	var lastObservation consumerStatus
+	for ctx.Err() == nil {
+		table, err := testenv.ObserveProcesses(ctx)
+		if ctx.Err() != nil {
+			break
+		}
+		require.NoError(t, err)
+		consumers := make(map[string]int, 2)
+		for _, row := range table {
+			args, owned := strings.CutPrefix(row.Entry, prefix)
+			if !owned || row.Parent != generation.PID || row.Group != generation.PID {
+				continue
+			}
+			process.rememberDependent(lifecycleProcess{pid: row.PID, parent: row.Parent, group: row.Group, birth: row.Birth, entry: row.Entry})
+			event, _, _ := strings.Cut(args, " ")
+			require.Contains(t, []string{exampleDWSDirect, exampleDWSSelf}, event)
+			require.NotContains(t, consumers, event, "duplicate native consumer")
+			consumers[event] = row.PID
+		}
+		code, data, err := supervisorTriggerRequest(ctx, fixture, endpoint, http.MethodGet, path, nil)
+		var status supervisor.TriggerStatus
+		if err == nil && code == http.StatusOK && json.Unmarshal(data, &status) == nil {
+			require.Equal(t, generation.Generation, status.Generation, "documented DWS generation changed while awaiting native consumers")
+			require.Equal(t, generation.PID, status.PID)
+			var observation consumerStatus
+			if json.Unmarshal(status.Observation, &observation) == nil {
+				lastObservation = observation
+				if status.State == "ready" && observation.ConsumerReady && observation.ReadyConsumers == 2 && observation.Consumers == 2 &&
+					consumers[exampleDWSDirect] > 1 && consumers[exampleDWSSelf] > 1 {
+					require.NotEqual(t, consumers[exampleDWSDirect], consumers[exampleDWSSelf])
+					t.Logf("documented DWS ready: direct=%d selfChat=%d pgid=%d", consumers[exampleDWSDirect], consumers[exampleDWSSelf], generation.PID)
+					return consumers
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(30 * time.Millisecond):
+		}
+	}
+	t.Fatalf("documented DWS did not report two live native consumers: observation=%+v; %v", lastObservation, ctx.Err())
+	return nil
 }

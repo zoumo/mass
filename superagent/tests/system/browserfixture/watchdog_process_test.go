@@ -32,12 +32,15 @@ const (
 	watchdogGate    = "core_before_parent_check"
 )
 
+var errWatchdogHostEarlyExit = errors.New("injected host exit before readiness")
+
 type watchdogLease struct {
 	root, address string
 	mass          *childproc.Handle
 	host          *exec.Cmd
 	input         io.WriteCloser
-	wait          chan error
+	done          chan struct{}
+	waitErr       error
 	supervisorPID int
 	processes     map[int]testenv.ObservedProcess
 }
@@ -163,8 +166,11 @@ func startWatchdogLease(t *testing.T, mode string) (*watchdogLease, string, time
 	if err := host.Start(); err != nil {
 		require.NoError(t, errors.Join(err, input.Close()))
 	}
-	lease.host, lease.input, lease.wait = host, input, make(chan error, 1)
-	go func() { lease.wait <- host.Wait() }()
+	lease.host, lease.input, lease.done = host, input, make(chan struct{})
+	go func() {
+		defer close(lease.done)
+		lease.waitErr = host.Wait()
+	}()
 	return lease, auth, time.Now()
 }
 
@@ -178,13 +184,8 @@ func runWatchdogHost(root, address, mode string) error {
 	if mode == "early-exit" || mode == "unready" {
 		env = append(env, "SUPERAGENT_TEST_GATE_STAGE="+watchdogGate, "SUPERAGENT_TEST_GATE_DIR="+filepath.Join(root, "gate"))
 	}
-	log, err := os.Create(filepath.Join(root, "supervisor.log"))
-	if err != nil {
-		return err
-	}
-	defer log.Close()
 	handle, err := childproc.Start(context.Background(), childproc.Spec{
-		Program: filepath.Join(root, "superagent"), Dir: root, Env: env, StartupFrame: true, TermGrace: 30 * time.Second, LogSink: log,
+		Program: filepath.Join(root, "superagent"), Dir: root, Env: env, TermGrace: 30 * time.Second,
 		Args: []string{
 			"serve", "--watchdog", "--listen", address, "--state-dir", filepath.Join(root, "run"),
 			"--core-config", filepath.Join(root, "core.yaml"), "--token-file", filepath.Join(root, "management.token"),
@@ -194,22 +195,32 @@ func runWatchdogHost(root, address, mode string) error {
 	if err != nil {
 		return err
 	}
-	_, _ = io.Copy(io.Discard, os.Stdin)
-	if mode == "early-exit" {
-		fmt.Fprintln(os.Stderr, "injected host exit before readiness")
-		os.Exit(23)
+	inputDone := make(chan struct{})
+	go func() {
+		defer close(inputDone)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+	}()
+	var unexpectedExit error
+	select {
+	case <-inputDone:
+		if mode == "early-exit" {
+			return errWatchdogHostEarlyExit
+		}
+	case <-handle.Done():
+		unexpectedExit = errors.New("Supervisor exited before fixture host input closed")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 37*time.Second)
 	defer cancel()
 	result, err := handle.Stop(ctx)
-	return errors.Join(err, confirmWatchdogWait("Supervisor", result))
+	return errors.Join(unexpectedExit, err, confirmWatchdogWait("Supervisor", result))
 }
 
 func confirmWatchdogWait(name string, result childproc.Result) error {
 	if !result.CanReplace() || result.WaitErr != nil || result.LogErr != nil || result.Escalated ||
 		strings.Contains(result.StdoutTail, "DATA RACE") || strings.Contains(result.StderrTail, "DATA RACE") {
-		return fmt.Errorf("%s Wait: pid=%d reaped=%t escalated=%t exit=%d signal=%s wait=%v cleanup=%v log=%v",
-			name, result.PID, result.Reaped, result.Escalated, result.ExitCode, result.Signal, result.WaitErr, result.CleanupErr, result.LogErr)
+		return errors.Join(fmt.Errorf("%s Wait: pid=%d reaped=%t escalated=%t exit=%d signal=%s",
+			name, result.PID, result.Reaped, result.Escalated, result.ExitCode, result.Signal),
+			result.WaitErr, result.CleanupErr, result.LogErr)
 	}
 	return nil
 }
@@ -248,7 +259,14 @@ func (lease *watchdogLease) await(t *testing.T, auth, state string, started time
 				break
 			}
 		}
-		time.Sleep(25 * time.Millisecond)
+		select {
+		case <-lease.done:
+			log, err := os.ReadFile(filepath.Join(lease.root, "host.log"))
+			require.NoError(t, err)
+			t.Fatalf("fixture host exited before Core %s: %v\n%s", state, lease.waitErr, log)
+		case <-ctx.Done():
+		case <-time.After(25 * time.Millisecond):
+		}
 	}
 	require.NoError(t, ctx.Err(), "did not observe Core %s with PID and generation", state)
 	if state == "starting" {
@@ -328,8 +346,10 @@ func (lease *watchdogLease) capture(ctx context.Context) error {
 		if !private && !descendant && row.Parent != lease.host.Process.Pid {
 			continue
 		}
+		managedOwner := dependent && strings.HasSuffix(rest, " --parent-pid "+parent)
+		relayOwner := relay && rest == parent
 		if lease.supervisorPID <= 1 || !private || (row.Parent != lease.supervisorPID && row.Parent != 1) ||
-			row.Group != row.PID || !(dependent && strings.HasSuffix(rest, " --parent-pid "+parent) || relay && rest == parent) {
+			row.Group != row.PID || (!managedOwner && !relayOwner) {
 			problems = errors.Join(problems, fmt.Errorf("unconfirmed dependent identity pid=%d group=%d", row.PID, row.Group))
 			continue
 		}
@@ -360,23 +380,23 @@ func (lease *watchdogLease) release(t *testing.T, mode string) {
 	if lease.host != nil {
 		uncertain = lease.capture(ctx)
 		_ = lease.input.Close()
-		var waitErr error
 		waited := false
 		select {
-		case waitErr = <-lease.wait:
+		case <-lease.done:
 			waited = true
 		case <-time.After(39 * time.Second):
 			t.Error("fixture host required a forced stop")
 			uncertain = errors.Join(uncertain, lease.capture(ctx))
 			_ = lease.host.Process.Kill()
 			select {
-			case waitErr = <-lease.wait:
+			case <-lease.done:
 				waited = true
 			case <-time.After(3 * time.Second):
 				uncertain = errors.Join(uncertain, errors.New("fixture host Wait not confirmed"))
 			}
 		}
 		if waited {
+			waitErr := lease.waitErr
 			t.Logf("Watchdog fixture host Wait: mode=%s exit=%v", mode, waitErr)
 			var failure *exec.ExitError
 			switch {
@@ -397,7 +417,7 @@ func (lease *watchdogLease) release(t *testing.T, mode string) {
 		if err != nil {
 			t.Errorf("read fixture host log: %v", err)
 		} else {
-			if mode == "early-exit" && !strings.Contains(string(log), "injected host exit before readiness") {
+			if mode == "early-exit" && !strings.Contains(string(log), errWatchdogHostEarlyExit.Error()) {
 				t.Error("missing injected early-exit receipt")
 			}
 			if strings.Contains(string(log), "DATA RACE") {
@@ -415,8 +435,10 @@ func (lease *watchdogLease) release(t *testing.T, mode string) {
 			uncertain = errors.Join(uncertain, report)
 		}
 		uncertain = errors.Join(uncertain, err)
-		if _, err := os.Lstat(filepath.Join(lease.root, "sock")); !errors.Is(err, os.ErrNotExist) {
-			uncertain = errors.Join(uncertain, fmt.Errorf("MASS socket removal not confirmed: %v", err))
+		if _, err := os.Lstat(filepath.Join(lease.root, "sock")); err == nil {
+			uncertain = errors.Join(uncertain, errors.New("MASS socket still exists after Wait"))
+		} else if !errors.Is(err, os.ErrNotExist) {
+			uncertain = errors.Join(uncertain, fmt.Errorf("MASS socket removal not confirmed: %w", err))
 		}
 	}
 	for _, path := range lease.locks(true) {
