@@ -517,10 +517,10 @@ func (process lifecycleProcess) signal(t *testing.T, sig syscall.Signal) {
 	require.NoError(t, syscall.Kill(process.pid, sig))
 }
 
-func observeOrphanCandidate(t *testing.T, supervisor *fixtureProcess, pid, parent, group int, entry string) lifecycleProcess {
+func observeOrphanCandidate(t *testing.T, process *fixtureProcess, pid, parent, group int, entry string) lifecycleProcess {
 	t.Helper()
 	observed := observeLifecycleProcess(t, pid, parent, group, entry)
-	supervisor.rememberDependent(observed)
+	process.rememberDependent(observed)
 	return observed
 }
 
