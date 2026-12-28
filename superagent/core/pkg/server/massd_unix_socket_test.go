@@ -16,6 +16,7 @@ import (
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func TestUnixSocketExternalMassd(t *testing.T) {
@@ -33,7 +34,10 @@ func TestUnixSocketExternalMassd(t *testing.T) {
 	require.ErrorContains(t, err, "requires massd.tokenFile")
 	config += "  tokenFile: token\n"
 	_, err = loadCoreYAMLForTest(path, strings.NewReader(config+"runtimes: []\n"))
-	require.ErrorContains(t, err, "mutually exclusive")
+	var rejection *model.Error
+	require.ErrorAs(t, err, &rejection)
+	require.Equal(t, "invalid_argument", rejection.Code)
+	require.Equal(t, "Core cannot declare runtimes; configure them in massd", rejection.Message)
 	cfg, err := loadCoreYAMLForTest(path, strings.NewReader(config))
 	require.NoError(t, err)
 	require.Equal(t, socket, cfg.Massd.Socket)

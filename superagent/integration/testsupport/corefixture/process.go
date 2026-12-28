@@ -46,17 +46,19 @@ type Process struct {
 }
 
 type Fixture struct {
-	t                        *testing.T
-	Dir, Config, Data, Token string
-	Executable               string
-	defaultMASS              string
+	t                              *testing.T
+	Dir, Home, Config, Data, Token string
+	Executable                     string
+	defaultMASS                    string
 }
 
 func New(t *testing.T) *Fixture {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	f := &Fixture{t: t, Dir: dir, Config: filepath.Join(dir, "config.yaml"), Data: filepath.Join(dir, "data"), Token: strings.Repeat("a", 48)}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	f := &Fixture{t: t, Dir: dir, Home: home, Config: filepath.Join(dir, "config.yaml"), Data: filepath.Join(dir, "data"), Token: strings.Repeat("a", 48)}
 	f.Configure(0)
 	return f
 }
@@ -111,11 +113,7 @@ func (f *Fixture) startCore(env ...string) *Process {
 	f.t.Helper()
 	p := &Process{Done: make(chan error, 1)}
 	p.Cmd = exec.CommandContext(context.Background(), f.coreExecutable(), "core", "serve", "--config", f.Config)
-	home := filepath.Join(f.Dir, "empty-home")
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		f.t.Fatal(err)
-	}
-	p.Cmd.Env = append([]string{"HOME=" + home, "PATH=" + home}, env...)
+	p.Cmd.Env = append([]string{"HOME=" + f.Home, "PATH=" + f.Home}, env...)
 	p.Cmd.Env = append(p.Cmd.Env, RaceEnv())
 	p.Cmd.Stderr = &p.Stderr
 	stdout, err := p.Cmd.StdoutPipe()
@@ -311,7 +309,7 @@ func (f *Fixture) Fails(code string) {
 	f.t.Helper()
 	f.ensureMASS()
 	cmd := exec.CommandContext(context.Background(), BuildCoreWithGates(f.t), "core", "serve", "--config", f.Config)
-	cmd.Env = []string{"HOME=" + f.Dir, "PATH=" + f.Dir, RaceEnv()}
+	cmd.Env = []string{"HOME=" + f.Home, "PATH=" + f.Dir, RaceEnv()}
 	out, err := cmd.CombinedOutput()
 	if err == nil || !bytes.Contains(out, []byte(code)) {
 		f.t.Fatalf("expected startup %s: %v %s", code, err, out)

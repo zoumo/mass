@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -39,11 +40,12 @@ import (
 type sharedFixture struct {
 	home, core, massd, primary, stopBinary, run, socket, receipt, lock string
 	unreaped                                                           bool
+	coreRuns                                                           int
 }
 
 func newSharedFixture(t *testing.T) *sharedFixture {
 	t.Helper()
-	home, err := shortSharedHome()
+	home, err := shortFixtureRoot("/tmp", "m4-")
 	require.NoError(t, err)
 	run := filepath.Join(home, ".massd", "run")
 	fixture := &sharedFixture{
@@ -75,12 +77,18 @@ func newSharedFixture(t *testing.T) *sharedFixture {
 	return fixture
 }
 
-func shortSharedHome() (string, error) {
-	base, err := filepath.EvalSymlinks("/tmp")
+func shortFixtureRoot(tempDir, prefix string) (string, error) {
+	base, err := filepath.EvalSymlinks(tempDir)
 	if err != nil {
 		return "", err
 	}
-	return os.MkdirTemp(base, "m4-")
+	if len(base) > 58 {
+		base, err = filepath.EvalSymlinks("/tmp")
+		if err != nil {
+			return "", err
+		}
+	}
+	return os.MkdirTemp(base, prefix)
 }
 
 func installSharedBinary(t *testing.T, name, destination string) {
@@ -109,8 +117,9 @@ func (f *sharedFixture) env() []string {
 
 func (f *sharedFixture) serve(t *testing.T, extra string, shared bool) *fixtureProcess {
 	t.Helper()
-	dir, err := os.MkdirTemp(f.home, "core-")
-	require.NoError(t, err)
+	f.coreRuns++
+	dir := filepath.Join(f.home, "core-"+strconv.Itoa(f.coreRuns))
+	require.NoError(t, os.Mkdir(dir, 0o700))
 	config := filepath.Join(dir, "core.yaml")
 	require.NoError(t, os.WriteFile(config, []byte("listen: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"+extra), 0o600))
 	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), f.core, "core", "serve", "--config", config)
@@ -571,8 +580,9 @@ func TestSharedMassdRejectsUntrustedStateAndNoExternalFallback(t *testing.T) {
 	checkSharedCoreStatus(t, address.Endpoint, "degraded", "unavailable")
 	f.fail(t, f.serve(t, externalExtra, true), "cannot be used with")
 	require.NoDirExists(t, f.run)
-	f.fail(t, f.serve(t, "dataDir: "+data+"\n", true), "overlaps the shared massd directory")
+	f.fail(t, f.serve(t, "dataDir: "+data+"\n", true), fmt.Sprintf("deployment path %q overlaps reserved path %q", data, filepath.Dir(data)))
 	require.NoDirExists(t, f.run)
+	require.NoDirExists(t, data)
 
 	owner := f.serve(t, "", true)
 	owner.startup(t)

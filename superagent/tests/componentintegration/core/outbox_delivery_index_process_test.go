@@ -125,7 +125,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 	const stage = "query_indexes_before_commit"
 	gate := t.TempDir()
 	interrupted := corefixture.Command(t.Context(), corefixture.BuildCoreWithGates(t), "core", "serve", "--config", f.Config)
-	interrupted.Env = append(interrupted.Env, "HOME="+f.Dir, "PATH="+f.Dir, clock,
+	interrupted.Env = append(interrupted.Env, "HOME="+f.Home, "PATH="+f.Dir, clock,
 		"SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
 	require.NoError(t, interrupted.Start())
 	t.Cleanup(func() {

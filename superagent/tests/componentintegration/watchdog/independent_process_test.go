@@ -49,6 +49,10 @@ func TestWatchdogIndependentEvidence(t *testing.T) {
 	}
 	code, _ := watchdogHTTP(t, http.MethodGet, endpoint, core.EvidenceToken, core.Endpoint, nil)
 	require.Equal(t, http.StatusNotFound, code)
+	for _, token := range []string{core.EvidenceToken, operator} {
+		code, _ := watchdogHTTP(t, http.MethodPost, core.Endpoint+"/apis/core/v1/watchdog/check", token, "", nil)
+		require.Equal(t, http.StatusNotFound, code)
+	}
 	checkEndpoint := component.Endpoint + watchdog.CheckPath
 	for _, credential := range []struct {
 		name  string

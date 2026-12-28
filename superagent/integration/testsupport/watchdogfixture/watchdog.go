@@ -21,7 +21,7 @@ import (
 func startCore(t *testing.T, logger *slog.Logger) (coreserver.Config, *coreserver.Server, <-chan error) {
 	t.Helper()
 	dir := t.TempDir()
-	yaml := "dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n" + "massd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"
+	yaml := "dataDir: core\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n" + "massd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"
 	source := filepath.Join(dir, "core.yaml")
 	corefixture.WriteFile(t, source, yaml)
 	config, err := coreserver.LoadConfig(source)

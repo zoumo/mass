@@ -23,6 +23,7 @@ func TestSupervisorWatchdogLifecycle(t *testing.T) {
 	process, endpoint := fixture.start(t, "127.0.0.1:0", 15*time.Second, "--watchdog")
 	path := supervisor.APIPrefix + "/components/watchdog/"
 	require.Equal(t, http.StatusUnauthorized, fixture.response(t, endpoint, http.MethodGet, path+"status", "", "", ""))
+	require.Equal(t, http.StatusUnauthorized, fixture.response(t, endpoint, http.MethodPost, path+"check", "", "", ""))
 	require.Equal(t, http.StatusForbidden, fixture.response(t, endpoint, http.MethodPost, path+"stop", supervisorTestToken, "https://foreign.invalid", ""))
 	require.Equal(t, http.StatusNotFound, fixture.response(t, endpoint, http.MethodGet, watchdog.StatusPath, supervisorTestToken, "", ""))
 	require.Equal(t, http.StatusNotFound, fixture.response(t, endpoint, http.MethodGet, corehttp.WatchdogMASSPath, supervisorTestToken, "", ""))

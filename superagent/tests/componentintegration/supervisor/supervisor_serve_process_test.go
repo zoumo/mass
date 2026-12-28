@@ -38,13 +38,7 @@ type serveFixture struct {
 
 func newServeFixture(t *testing.T) *serveFixture {
 	t.Helper()
-	base, err := filepath.EvalSymlinks(os.TempDir())
-	require.NoError(t, err)
-	if len(base) > 58 {
-		base, err = filepath.EvalSymlinks("/tmp")
-		require.NoError(t, err)
-	}
-	root, err := os.MkdirTemp(base, "s11-")
+	root, err := shortFixtureRoot(os.TempDir(), "s11-")
 	require.NoError(t, err)
 	home, temp := filepath.Join(root, "h"), filepath.Join(root, "t")
 	run := filepath.Join(home, ".massd", "run")

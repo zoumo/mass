@@ -27,6 +27,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -465,24 +466,25 @@ func startStandaloneMassd(t *testing.T, binary, data string) (string, *client.Cl
 }
 
 func TestStandaloneCoreMASSConfigAndStartupFailure(t *testing.T) {
-	f, _ := corefixture.EventFixture(t, "ws://127.0.0.1:1")
-	saved, err := os.ReadFile(f.Config)
+	f := corefixture.New(t)
+	withoutMASS, err := os.ReadFile(f.Config)
 	require.NoError(t, err)
-	const external = "massd:\n  endpoint: ws://127.0.0.1:1\n"
-	withoutMASS := strings.Replace(string(saved), external, "", 1)
 	for _, config := range []string{"null", "{}", "{tokenFile: ./external.token}", "{endpoint: http://127.0.0.1}", "{embedded: {dataDir: ./other}}"} {
-		corefixture.WriteFile(t, f.Config, withoutMASS+"massd: "+config+"\n")
+		corefixture.WriteFile(t, f.Config, string(withoutMASS)+"massd: "+config+"\n")
 		_, err := coreserver.LoadConfig(f.Config)
 		require.Error(t, err, "%q", config)
 	}
-	corefixture.WriteFile(t, f.Config, withoutMASS)
+	corefixture.WriteFile(t, f.Config, string(withoutMASS))
 	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
 	require.Nil(t, cfg.Massd)
+	_, err = os.Lstat(cfg.DataDir)
+	require.ErrorIs(t, err, os.ErrNotExist)
 
 	_, err = coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 	require.ErrorContains(t, err, "requires a massd connection")
-	require.NoDirExists(t, cfg.DataDir)
+	_, err = os.Lstat(cfg.DataDir)
+	require.ErrorIs(t, err, os.ErrNotExist)
 	// A bind failure must release Core state for a subsequent start.
 	cfg.Massd = &coreserver.MassdConfig{Endpoint: corefixture.UnavailableFixtureMassd}
 	occupied, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -519,7 +521,17 @@ func TestCoreRejectsDirectoryAliases(t *testing.T) {
 			cfg, err := coreserver.LoadConfig(configPath)
 			require.NoError(t, err)
 			_, err = coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
-			require.ErrorContains(t, err, name)
+			if name == "massd" {
+				var rejection *model.Error
+				require.ErrorAs(t, err, &rejection)
+				require.Equal(t, "invalid_argument", rejection.Code)
+				require.Equal(t, "Core cannot use an existing embedded MASS data directory", rejection.Message)
+			} else {
+				require.ErrorContains(t, err, name)
+			}
+			retainedTarget, err := os.Readlink(alias)
+			require.NoError(t, err)
+			require.Equal(t, target, retainedTarget)
 			entries, err := os.ReadDir(target)
 			require.NoError(t, err)
 			require.Empty(t, entries)
