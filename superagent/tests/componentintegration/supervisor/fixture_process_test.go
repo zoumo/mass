@@ -52,6 +52,7 @@ type fixtureProcess struct {
 	supervised   bool
 	mass         *supervisorFixture
 	dependents   []lifecycleProcess
+	ownedProgram string
 }
 
 func startFixtureProcess(t *testing.T, command *exec.Cmd, dir string) *fixtureProcess {
@@ -86,6 +87,7 @@ func startFixtureProcess(t *testing.T, command *exec.Cmd, dir string) *fixturePr
 				}
 			}
 		}
+		process.cleanupObservedDependents(t)
 		require.NotContains(t, readFixtureFile(t, process.logs), "DATA RACE")
 	})
 	return process

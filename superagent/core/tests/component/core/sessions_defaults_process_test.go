@@ -16,7 +16,8 @@ func TestRoleSessionConfigurationDefaults(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	configPath := filepath.Join(dir, "core.yaml")
-	defaultTemplate := coreserver.TicketTemplate{Name: "default", ExecutionProfile: {RuntimeRef: "codex"}}
+	profile := sessionpkg.ExecutionProfile{RuntimeRef: "codex"}
+	defaultTemplate := coreserver.TicketTemplate{Name: "default", ExecutionProfile: profile}
 	for _, tc := range []struct {
 		name, yaml, namespace, workspace string
 		router, issue                    sessionpkg.ExecutionProfile

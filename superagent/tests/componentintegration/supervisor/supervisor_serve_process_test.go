@@ -85,7 +85,12 @@ func (fixture *serveFixture) launch(t *testing.T, args ...string) *fixtureProces
 
 func (fixture *serveFixture) launchWithStderr(t *testing.T, sink *os.File, args ...string) *fixtureProcess {
 	t.Helper()
-	command := fixture.command(t, args...)
+	return fixture.launchCommand(t, fixture.command(t, args...), sink)
+}
+
+func (fixture *serveFixture) launchCommand(t *testing.T, command *exec.Cmd, sink *os.File) *fixtureProcess {
+	t.Helper()
+	require.Equal(t, fixture.root, filepath.Dir(command.Path), "Supervisor must run a fixture-owned executable")
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	stdout, err := os.CreateTemp(fixture.root, "stdout-")
 	require.NoError(t, err)
@@ -98,12 +103,15 @@ func (fixture *serveFixture) launchWithStderr(t *testing.T, sink *os.File, args 
 		command.Stderr = sink
 	}
 	require.NoError(t, command.Start())
-	process := &fixtureProcess{cmd: command, stdout: stdout.Name(), logs: stderr.Name(), done: make(chan struct{})}
+	process := &fixtureProcess{cmd: command, stdout: stdout.Name(), logs: stderr.Name(), done: make(chan struct{}), ownedProgram: command.Path}
 	go func() {
 		defer close(process.done)
 		process.err = command.Wait()
 	}()
 	t.Cleanup(func() {
+		if !process.captureFixtureDependents(t) {
+			fixture.unreaped = true
+		}
 		select {
 		case <-process.done:
 		default:

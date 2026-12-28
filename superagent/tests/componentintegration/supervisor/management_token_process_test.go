@@ -126,26 +126,18 @@ func pauseManagementTokenPublish(t *testing.T, fixture *serveFixture, stage stri
 	require.True(t, filepath.IsAbs(instrumented), "provide the instrumented Core binary")
 	binary := filepath.Join(fixture.root, "superagent-clock")
 	require.NoError(t, testpeer.InstallBinary(instrumented, binary))
-	gate := t.TempDir()
+	gate := filepath.Join(fixture.root, "token-gate")
+	require.NoError(t, os.Mkdir(gate, 0o700))
 	release := filepath.Join(gate, "release")
 	command := fixture.command(t, "serve", "--listen", "127.0.0.1:0")
 	command.Path, command.Args[0] = binary, binary
 	command.Env = append(command.Env, "SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
-	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	process := startFixtureProcess(t, command, fixture.root)
+	process := fixture.launchCommand(t, command, nil)
 	t.Cleanup(func() { require.NoError(t, os.WriteFile(release, nil, 0o600)) })
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)), "did not hit %s", stage)
 	relay := observeSupervisorRelay(t, process)
-	t.Cleanup(func() {
-		select {
-		case <-process.done:
-		default:
-			killManagedSupervisor(t, process)
-			awaitManagedExit(t, relay.pid)
-		}
-	})
 	require.Empty(t, readFixtureFile(t, process.stdout), "must not publish listening before the token is durable")
 	return process, relay, release
 }

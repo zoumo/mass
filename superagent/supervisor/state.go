@@ -283,7 +283,8 @@ func withTriggerInventory(dir string, state intent, inventory map[string]Trigger
 			}
 		}
 		seeds = append(seeds, info)
-		state.Triggers[id] = triggerIntent{TriggerSpec: spec, componentIntent: {Enabled: true}}
+		enabled := componentIntent{Enabled: true}
+		state.Triggers[id] = triggerIntent{TriggerSpec: spec, componentIntent: enabled}
 	}
 	return state, nil
 }

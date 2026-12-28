@@ -26,6 +26,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 func TestSupervisorDWSPreflightParentLoss(t *testing.T) {
@@ -140,6 +141,49 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 	require.Equal(t, "drain_cutoff", readLogDiagnostics(t, fixture.state, blockedMarker).Relay.Outcome)
 	require.NoError(t, fixture.rpc(t).Initialize(t.Context(), nil, nil))
 	t.Log("relayed a real Core access log, saturated stderr with Core traffic, recovered Core, then reached EOF after graceful Wait")
+}
+
+func TestServeFixtureFindsUnreadyCoreAfterSupervisorWait(t *testing.T) {
+	fixture := newServeFixture(t)
+	instrumented := os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.True(t, filepath.IsAbs(instrumented), "provide the instrumented Core binary")
+	binary := filepath.Join(fixture.root, "superagent-clock")
+	require.NoError(t, testpeer.InstallBinary(instrumented, binary))
+	gate := filepath.Join(fixture.root, "core-gate")
+	require.NoError(t, os.Mkdir(gate, 0o700))
+	release := filepath.Join(gate, "release")
+	const stage = "core_before_parent_check"
+	command := fixture.command(t, "serve", "--listen", "127.0.0.1:0")
+	command.Path, command.Args[0] = binary, binary
+	command.Env = append(command.Env, "SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
+	process := fixture.launchCommand(t, command, nil)
+	t.Cleanup(func() { require.NoError(t, os.WriteFile(release, nil, 0o600)) })
+	endpoint := awaitManagementEndpoint(t, process)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)), "Core did not pause before parent admission")
+	starting := fixture.awaitCore(t, endpoint, "starting", "").Core
+	require.Greater(t, starting.PID, 1)
+	require.Empty(t, process.dependents, "the cleanup observer must first see this generation after Supervisor Wait")
+
+	killManagedSupervisor(t, process)
+	require.True(t, process.captureFixtureDependents(t))
+	discovered := false
+	for _, owned := range process.dependents {
+		if owned.pid == starting.PID && owned.group == starting.PID {
+			discovered = true
+		}
+	}
+	require.True(t, discovered, "did not discover the unready Core after Supervisor Wait")
+	t.Logf("found unready generation %s pid=%d after Supervisor Wait", starting.Generation, starting.PID)
+	require.NoError(t, os.WriteFile(release, nil, 0o600))
+	require.True(t, process.cleanupObservedDependents(t))
+	requireCoreReaped(t, starting)
+	requireLifecycleGroupsGone(t, process.cmd.Process.Pid, starting.PID)
+	require.True(t, managedLockAvailable(filepath.Join(fixture.state, ".supervisor.lock")))
+	address, err := new(net.ListenConfig).Listen(t.Context(), "tcp", strings.TrimPrefix(endpoint, "http://"))
+	require.NoError(t, err, "management listener was not released")
+	require.NoError(t, address.Close())
 }
 
 func (fixture *serveFixture) fillStderrPipe(ctx context.Context, t *testing.T, endpoint string, writer *os.File, marker string) {
@@ -410,7 +454,11 @@ func readLifecycleProcess(pid int) lifecycleProcess {
 	if err != nil {
 		return lifecycleProcess{}
 	}
-	fields := strings.Fields(string(data))
+	return parseLifecycleProcess(pid, string(data))
+}
+
+func parseLifecycleProcess(pid int, line string) lifecycleProcess {
+	fields := strings.Fields(line)
 	if len(fields) < 8 {
 		return lifecycleProcess{}
 	}
@@ -442,22 +490,85 @@ func (process lifecycleProcess) signal(t *testing.T, sig syscall.Signal) {
 func observeOrphanCandidate(t *testing.T, supervisor *fixtureProcess, pid, parent, group int, entry string) lifecycleProcess {
 	t.Helper()
 	observed := observeLifecycleProcess(t, pid, parent, group, entry)
-	supervisor.dependents = append(supervisor.dependents, observed)
+	supervisor.rememberDependent(observed)
 	return observed
+}
+
+func (process *fixtureProcess) rememberDependent(observed lifecycleProcess) {
+	for _, known := range process.dependents {
+		if known.pid == observed.pid && known.group == observed.group && known.birth == observed.birth && known.entry == observed.entry {
+			return
+		}
+	}
+	process.dependents = append(process.dependents, observed)
+}
+
+func (process *fixtureProcess) captureFixtureDependents(t *testing.T) bool {
+	t.Helper()
+	if process.ownedProgram == "" {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "/bin/ps", "-ax", "-ww", "-o", "pid=,ppid=,pgid=,lstart=,command=").Output()
+	if err != nil {
+		t.Errorf("cannot confirm fixture process ownership: %v", err)
+		return false
+	}
+	program := strings.Join(strings.Fields(process.ownedProgram), " ") + " "
+	parent := strconv.Itoa(process.cmd.Process.Pid)
+	confirmed := true
+	for line := range strings.SplitSeq(string(output), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		pidText := strings.Fields(line)[0]
+		pid, err := strconv.Atoi(pidText)
+		if err != nil || pid <= 1 {
+			continue
+		}
+		observed := parseLifecycleProcess(pid, strings.TrimPrefix(line, pidText))
+		args, owned := strings.CutPrefix(observed.entry, program)
+		if !owned {
+			continue
+		}
+		entry, rest, _ := strings.Cut(args, " ")
+		switch entry {
+		case "__supervisor-log-relay":
+			if rest != parent {
+				continue
+			}
+		case "__managed-core", "__supervised-trigger", "__managed-watchdog":
+			if !strings.HasSuffix(args, " --parent-pid "+parent) {
+				continue
+			}
+		default:
+			continue
+		}
+		if observed.group != observed.pid {
+			t.Errorf("fixture descendant pid=%d lacks its own process group", observed.pid)
+			confirmed = false
+			continue
+		}
+		process.rememberDependent(observed)
+	}
+	return confirmed
 }
 
 func (process *fixtureProcess) cleanupObservedDependents(t *testing.T) bool {
 	t.Helper()
-	if len(process.dependents) == 0 {
-		return true
-	}
 	select {
 	case <-process.done:
 	default:
 		t.Error("refusing dependent fallback before Supervisor Wait")
 		return false
 	}
+	captured := process.captureFixtureDependents(t)
 	released := func() bool {
+		if process.ownedProgram != "" && !errors.Is(syscall.Kill(-process.cmd.Process.Pid, 0), syscall.ESRCH) {
+			return false
+		}
 		for _, observed := range process.dependents {
 			if !errors.Is(syscall.Kill(observed.pid, 0), syscall.ESRCH) ||
 				!errors.Is(syscall.Kill(-observed.group, 0), syscall.ESRCH) {
@@ -467,7 +578,7 @@ func (process *fixtureProcess) cleanupObservedDependents(t *testing.T) bool {
 		return true
 	}
 	if waitForFixtureCleanup(released, 3*time.Second) {
-		return true
+		return captured
 	}
 	for _, observed := range process.dependents {
 		if errors.Is(syscall.Kill(observed.pid, 0), syscall.ESRCH) {
@@ -491,7 +602,7 @@ func (process *fixtureProcess) cleanupObservedDependents(t *testing.T) bool {
 		t.Errorf("fixture pid=%d required fallback rather than natural parent-loss cleanup", observed.pid)
 	}
 	if waitForFixtureCleanup(released, 3*time.Second) {
-		return true
+		return captured
 	}
 	t.Error("observed fixture PIDs or process groups survived Supervisor Wait and fallback")
 	return false

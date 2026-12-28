@@ -245,7 +245,8 @@ func ownerReleased(session resource.Session) bool {
 }
 
 func incomplete(reason string) Result {
-	return Result{WatchdogResult: {ObservedAt: time.Now().UTC(), Status: "incomplete", Reason: reason}}
+	observed := sessionpkg.WatchdogResult{ObservedAt: time.Now().UTC(), Status: "incomplete", Reason: reason}
+	return Result{WatchdogResult: observed}
 }
 
 func failureReason(err error, fallback string) string {
