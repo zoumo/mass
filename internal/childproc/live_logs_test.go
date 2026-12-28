@@ -28,7 +28,7 @@ func TestChildProcLiveLogsConcurrentWritersNoDuplicates(t *testing.T) {
 	}()
 	const lines = 32
 	var handles []*Handle
-	for stream := 0; stream < 2; stream++ {
+	for stream := range 2 {
 		tag := fmt.Sprintf("stream-%d-", stream)
 		script := fmt.Sprintf("i=0; while [ $i -lt %d ]; do printf '%s%%03d-payload-012345678901234567890\n' $i >&%d; i=$((i+1)); done", lines, tag, stream+1)
 		handles = append(handles, startTestChild(t, Spec{Program: "/bin/sh", Args: []string{"-c", script}, LiveLogs: pipe}))
@@ -46,8 +46,8 @@ func TestChildProcLiveLogsConcurrentWritersNoDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	outputText := output.String()
-	for stream := 0; stream < 2; stream++ {
-		for line := 0; line < lines; line++ {
+	for stream := range 2 {
+		for line := range lines {
 			marker := fmt.Sprintf("stream-%d-%03d-payload", stream, line)
 			if count := strings.Count(outputText, marker); count != 1 {
 				t.Fatalf("%s appears %d times", marker, count)
