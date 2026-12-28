@@ -35,12 +35,18 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 	require.NoError(t, err)
 	version, err := binaryVersion(executable)
 	require.NoError(t, err)
-	for _, phase := range []string{"before-receipt", "before-publication", "after-publication", "replaced",
-		"after-capture", "after-anchor-capture", "replaced-during-retirement", "rollback-blocked"} {
+	for _, phase := range []string{
+		"before-receipt",
+		"before-publication",
+		"after-publication",
+		"replaced",
+		"after-capture",
+		"after-anchor-capture",
+		"replaced-during-retirement",
+		"rollback-blocked",
+	} {
 		t.Run(phase, func(t *testing.T) {
-			base, err := filepath.EvalSymlinks("/tmp")
-			require.NoError(t, err)
-			home, err := os.MkdirTemp(base, "m4-pub-")
+			home, err := shortFixtureHome("m4-pub-")
 			require.NoError(t, err)
 			reaped := true
 			t.Cleanup(func() {
@@ -67,10 +73,12 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 			require.NoError(t, err)
 			defer barrier.Close()
 			defer signalReady.Close()
-			command := exec.Command(executable, "-test.run", "^TestSharedMassdPublicationRecoversInterruptedOwner$", "-test.count=1",
+			command := exec.CommandContext(context.WithoutCancel(t.Context()), executable, "-test.run", "^TestSharedMassdPublicationRecoversInterruptedOwner$", "-test.count=1",
 				"-test.parallel=1", "-test.timeout=25s")
-			command.Env = []string{"HOME=" + home, "TMPDIR=" + home, publicationPhase + "=" + phase,
-				"MASS_TEST_SHARED_PUBLICATION_VERSION=" + version, "GOMAXPROCS=2", "GOFLAGS=-p=1", "GORACE=atexit_sleep_ms=0"}
+			command.Env = []string{
+				"HOME=" + home, "TMPDIR=" + home, publicationPhase + "=" + phase,
+				"MASS_TEST_SHARED_PUBLICATION_VERSION=" + version, "GOMAXPROCS=2", "GOFLAGS=-p=1", "GORACE=atexit_sleep_ms=0",
+			}
 			command.Dir = home
 			var output bytes.Buffer
 			command.Stdout, command.Stderr = &output, &output
@@ -172,7 +180,7 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 				require.True(t, os.SameFile(before, after))
 				token, err := paths.readToken()
 				require.NoError(t, err)
-				daemon := &Daemon{Settings: Settings{DataRoot: paths.data, Version: version}, paths: paths, token: token}
+				daemon := &Daemon{DataRoot: paths.data, Version: version, paths: paths, token: token}
 				listener, _, err := daemon.Listen(http.NotFoundHandler(), func() bool { return true }, func() {})
 				if listener != nil {
 					t.Cleanup(func() { assert.NoError(t, listener.Close()) })
@@ -203,7 +211,7 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 			}
 			token, err := paths.readToken()
 			require.NoError(t, err)
-			daemon := &Daemon{Settings: Settings{DataRoot: paths.data, Version: version}, paths: paths, token: token}
+			daemon := &Daemon{DataRoot: paths.data, Version: version, paths: paths, token: token}
 			if phase == "before-publication" {
 				assertPublicationPreservesLateArrival(t, daemon)
 			}
@@ -225,6 +233,14 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 			requirePathAbsent(t, filepath.Join(paths.run, retirementDir, filepath.Base(paths.anchor(restarted.Instance))))
 		})
 	}
+}
+
+func shortFixtureHome(prefix string) (string, error) {
+	base, err := filepath.EvalSymlinks("/tmp")
+	if err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(base, prefix)
 }
 
 func publicationReachedPublicSocket(phase string) bool {

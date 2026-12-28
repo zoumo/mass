@@ -112,7 +112,7 @@ func (paths layout) finishSocketRetirement(r *socketRetirement, name, slot strin
 		return fmt.Errorf("inspect retired shared massd socket: %w", err)
 	}
 	if info.Mode != unix.S_IFSOCK|0o600 || info.Uid != uint32(os.Geteuid()) ||
-		record.Socket != (fileID{Device: uint64(info.Dev), Inode: info.Ino}) {
+		record.Socket != newFileID(info.Dev, info.Ino) {
 		return r.restore(name, slot, errors.New("shared massd socket replaced during retirement"))
 	}
 	if slot == publicRetirementSlot && record.Anchored {
