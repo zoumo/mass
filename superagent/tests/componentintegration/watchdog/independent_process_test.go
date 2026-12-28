@@ -49,8 +49,19 @@ func TestWatchdogIndependentEvidence(t *testing.T) {
 	}
 	code, _ := watchdogHTTP(t, http.MethodGet, endpoint, core.EvidenceToken, core.Endpoint, nil)
 	require.Equal(t, http.StatusNotFound, code)
-	code, _ = watchdogHTTP(t, http.MethodPost, core.Endpoint+"/apis/core/v1/watchdog/check", core.EvidenceToken, "", nil)
-	require.Equal(t, http.StatusUnauthorized, code)
+	checkEndpoint := component.Endpoint + watchdog.CheckPath
+	for _, credential := range []struct {
+		name  string
+		token string
+	}{
+		{name: "no credential"},
+		{name: "Core evidence credential", token: core.EvidenceToken},
+		{name: "Core operator credential", token: operator},
+	} {
+		code, _ := watchdogHTTP(t, http.MethodPost, checkEndpoint, credential.token, "", nil)
+		require.Equal(t, http.StatusUnauthorized, code, "%s must not trigger Watchdog", credential.name)
+	}
+	require.Nil(t, independentStatus(t, component).Latest)
 	result := component.RunOnce(t)
 	require.Equal(t, "no_candidate", result.Reason)
 	require.Empty(t, result.RoundID)
