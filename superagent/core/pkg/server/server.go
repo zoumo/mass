@@ -87,10 +87,6 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			traces.Close()
 		}
 	}()
-	c.watchdogEvidenceToken, err = c.readWatchdogEvidenceToken()
-	if err != nil {
-		return nil, err
-	}
 	var relay *cua.StaticRelay
 	if c.RemoteComputer != nil {
 		var err error
@@ -120,11 +116,6 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	credentials, err := c.loadCredentials(true)
 	if err != nil {
 		return nil, err
-	}
-	if token := c.watchdogEvidenceToken; token != "" &&
-		(token == credentials.adminToken || token == credentials.triggerToken || token == credentials.mcpBridgeToken || token == c.ComponentConfigToken ||
-			token == c.Massd.token) {
-		return nil, model.Problem("invalid_argument", "Watchdog evidence requires a separate bearer token")
 	}
 	if err := c.prepareMCPFiles(); err != nil {
 		return nil, err
@@ -356,7 +347,6 @@ func (s *Server) responseJSON(ctx context.Context, v any) (string, error) {
 	if s.config.Massd != nil {
 		configured = append(configured, s.config.Massd.token)
 	}
-	configured = append(configured, s.config.watchdogEvidenceToken)
 	roleTokens, err := s.store.bindingTokens(ctx)
 	if err != nil {
 		return "", err

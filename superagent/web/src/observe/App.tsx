@@ -1,6 +1,6 @@
 import PaneResizer from './PaneResizer'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type MouseEvent } from 'react'
-import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, type LucideIcon } from 'lucide-react'
 import { RefreshContext, boardReturnHref, consoleRoute, navigate, navigationViews, observerHome, observerView, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
 import MessageView from './MessageView'
 import RouterView from './RouterView'
@@ -9,7 +9,6 @@ import TicketView from './TicketView'
 import Diagnostics from './diagnostics/Diagnostics'
 import TraceView from './TraceView'
 import MetricsView from './MetricsView'
-import WatchdogView from './WatchdogView'
 import BoardView from './BoardView'
 
 const SessionChat = lazy(() => import('./session-chat/SessionChat'))
@@ -24,7 +23,6 @@ const views = {
   ticket: { title: 'Ticket', icon: CircleDot, component: TicketView },
   trace: { title: 'Trace', icon: ListTree, component: TraceView },
   metrics: { title: 'Metrics', icon: BarChart3, component: MetricsView },
-  watchdog: { title: 'Watchdog', icon: ShieldCheck, component: WatchdogView },
 } satisfies Record<Perspective, { title: string; icon: LucideIcon; component: ComponentType<ViewProps> }>
 
 export default function App() {

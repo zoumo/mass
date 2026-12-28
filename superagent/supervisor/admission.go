@@ -26,8 +26,6 @@ func (slot slotKey) paths(dir string) (proof, lock string) {
 		switch slot.Role {
 		case "core":
 			return settlementFile, filepath.Join(dir, "core", ".core.lock")
-		case "watchdog":
-			return watchdogSettlementFile, filepath.Join(dir, "watchdog", ".watchdog.lock")
 		}
 	}
 	return "", ""
@@ -148,11 +146,6 @@ func admitLaunch(dir, name string, slot slotKey, generation string, parentPID in
 	case "trigger":
 		record := state.Triggers[slot.ID]
 		unsettled, blocked = record.Unsettled, record.CleanupBlocked
-	case "watchdog":
-		if state.Watchdog == nil {
-			return launchProof{}, errors.New("managed Watchdog is not enrolled")
-		}
-		unsettled, blocked = state.Watchdog.Unsettled, state.Watchdog.CleanupBlocked
 	}
 	proof, ok := readLaunchProof(dir, name)
 	if !ok || blocked || unsettled != generation || !proof.matches(state.DeploymentID, slot, generation) ||

@@ -56,14 +56,6 @@ migration, and rollback are external operations.
 | `GET /components/triggers/{id}/config` | `trigger-config ID` | `200`, read the saved YAML and revision state |
 | `PUT /components/triggers/{id}/config` | `save-trigger-config ID --expected-revision N --file PATH` | `200`, save without a restart |
 | `POST /components/triggers/{id}/config/apply` | `apply-trigger-config ID --expected-revision N --request-id KEY` | `202`, roll only that Trigger; `200` if already applied |
-| `GET /components/watchdog/status` | `watchdog-status` | `200`, intent and optional round observation |
-| `POST /components/watchdog/start` | `start-watchdog` | `202`, enable the enrolled Watchdog |
-| `POST /components/watchdog/stop` | `stop-watchdog` | `202`, disable and stop the Watchdog |
-| `POST /components/watchdog/restart` | `restart-watchdog --request-id KEY` | `202`, replace only the Watchdog generation |
-| `GET /components/watchdog/config` | `watchdog-config` | `200`, read saved settings and revision state |
-| `PUT /components/watchdog/config` | `save-watchdog-config --expected-revision N --file PATH` | `200`, save without a restart |
-| `POST /components/watchdog/config/apply` | `apply-watchdog-config --expected-revision N --request-id KEY` | `202`, roll only Watchdog; `200` if already applied |
-| `POST /components/watchdog/check?timeout=30s` | `check-watchdog [--timeout 30s]` | `200`, one round result including incomplete outcomes; `409` if busy |
 
 Lifecycle writes have no request body. Restart and apply require
 `Idempotency-Key` (1–96 ASCII letters, digits, periods, underscores or
@@ -171,48 +163,15 @@ After the first saved revision, changing bootstrap YAML does not change the
 deployment. A failed apply can restore the last effective revision for that
 instance while retaining the failed saved revision for diagnosis.
 
-## Watchdog
-
-Enroll the optional Watchdog with `superagent serve --watchdog`. Enrollment persists in a separate slot under
-`STATE_DIR/watchdog`; repeating the flag does not reenable a disabled slot.
-An unenrolled deployment omits `watchdog` from status and its Watchdog
-management paths return `404`. The settings YAML accepts `runtime`,
-`timeout`, and `interval` (Go durations). An interval of zero, the default,
-disables periodic checks without disabling manual rounds or pending cleanup.
-Start and stop persist slot enablement; disabled slots do not run checks.
-Save and apply use the Core revision bodies. When fully stopped or disabled,
-the configuration is read or written under the Watchdog instance lock.
-With Supervisor offline after a confirmed stop, use
-`superagent watchdog config --deployment-dir DIR`, adding
-`--expected-revision N --file PATH` to save.
-
-Supervisor starts Watchdog after Core is ready and drains Watchdog and Triggers
-before stopping Core. Core replacement leaves Watchdog running: it reports
-`evidence_unavailable` during the gap and resumes via the stable origin. If
-Core changes its effective MASS connection reference, restart Watchdog to
-pick up that reference; mismatched evidence cannot dispatch new rounds.
-Pending cleanup remains fenced to its original MASS endpoint and socket.
-Observe `pendingRound`, `outcomeUnknown` and `releaseUnconfirmed` to distinguish
-an incomplete result from an unreleased Session. Unconfirmed process cleanup
-also blocks replacement of that Watchdog generation.
-
 ## Standalone components
 
 | Component | Foreground entry |
 | --- | --- |
 | Core | `superagent core serve --config CORE.yaml` with explicit `massd`, or `--shared-massd` |
 | DWS or GitHub Trigger | `superagent triggers KIND serve --config TRIGGER.yaml` with the standalone adapter's Core endpoint and Trigger credential |
-| Watchdog | `superagent watchdog serve --state-dir DIR --core-endpoint ORIGIN --massd-endpoint URL --token-file CONTROL --evidence-token-file EVIDENCE` |
 
 Standalone components own their own state and do not follow Supervisor
 start, stop, or restart. Keep their mutable paths separate from managed slots.
-Standalone Watchdog requires an explicit
-Core origin, external MASS endpoint, private Watchdog control token file and
-private evidence token file. Set Core's `watchdogEvidenceTokenFile` to the
-corresponding file; this token does not grant operator or Trigger permissions.
-Use `superagent watchdog run` for a single check and `superagent watchdog config`
-against the stopped component's state directory.
-
 ## Upgrade from a retired deployment
 
 Switch all callers together as described in the

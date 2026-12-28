@@ -242,25 +242,6 @@ is connect-only: an unavailable endpoint or credential error does not fall
 back to the shared daemon. Use the daemon's address and credentials with
 `massctl`, not Core's listener.
 
-## Run one Watchdog check
-
-Enroll Watchdog with `bin/superagent serve --watchdog` on first use. Run:
-
-```sh
-bin/superagent deployment check-watchdog --timeout 30s
-bin/superagent deployment watchdog-status
-```
-
-The independent Watchdog reads limited evidence from Core and, when there is
-an eligible reply, runs one review Session through MASS. Configure its Runtime
-in MASS. The result distinguishes `finding`, `no_finding`, and `incomplete`.
-Check `releaseUnconfirmed` before treating the Session as released.
-
-To schedule periodic rounds, save and apply a Watchdog revision with an
-`interval` such as `10m`; zero disables scheduling. See the
-[Watchdog API and CLI](docs/api/supervisor.md#watchdog). The Web Watchdog view
-reads the same status with a management token provided for the current page.
-
 ## Start Superagent Web
 
 Run `mise run superagent:build` and start `bin/superagent serve`. Open

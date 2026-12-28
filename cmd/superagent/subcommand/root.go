@@ -125,8 +125,8 @@ func New() *cobra.Command {
 		observe.AddCommand(cmd)
 	}
 	root.AddCommand(observe)
-	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog(), newMCP())
-	root.AddCommand(newSupervisor(), newDeployment(), newOfflineCoreConfig(), newSupervisedTrigger(), newOfflineTriggerConfig(), newWatchdogServe(true))
+	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newMCP())
+	root.AddCommand(newSupervisor(), newDeployment(), newOfflineCoreConfig(), newSupervisedTrigger(), newOfflineTriggerConfig())
 	return root
 }
 

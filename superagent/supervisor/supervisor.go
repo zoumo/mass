@@ -40,10 +40,6 @@ type Config struct {
 	Triggers              map[string]TriggerSpec
 	PrepareTrigger        func(ctx context.Context, spec TriggerSpec, id, origin, generation, token string) (childproc.Spec, error)
 	OfflineTriggerConfig  func(spec TriggerSpec, id, origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
-	Watchdog              bool
-	WatchdogEvidenceToken string
-	PrepareWatchdog       func(ctx context.Context, mass corehttp.WatchdogMASS, origin, generation, token string) (childproc.Spec, error)
-	OfflineWatchdogConfig func(update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
 	LogRelay              interface {
 		Done() <-chan struct{}
 		Close() string
@@ -64,7 +60,6 @@ type Status struct {
 	Core              CoreStatus               `json:"core"`
 	ExecutionState    string                   `json:"executionState,omitempty"`
 	Triggers          map[string]TriggerStatus `json:"triggers,omitempty"`
-	Watchdog          *WatchdogStatus          `json:"watchdog,omitempty"`
 	Degraded          bool                     `json:"degraded,omitempty"`
 }
 
@@ -87,7 +82,6 @@ type service struct {
 	coreRevision uint64
 	wake         chan struct{}
 	triggers     map[string]*componentSlot
-	watchdog     *componentSlot
 	draining     bool
 	closing      bool
 	fatal        error
@@ -96,7 +90,7 @@ type service struct {
 
 func Run(ctx context.Context, listener net.Listener, config Config, output io.Writer) (result error) {
 	defer listener.Close()
-	saved, lock, err := openState(config.StateDir, true, config.Triggers, config.Watchdog, config.ExplicitCoreBootstrap)
+	saved, lock, err := openState(config.StateDir, true, config.Triggers, config.ExplicitCoreBootstrap)
 	if err != nil {
 		return err
 	}
@@ -148,10 +142,7 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		triggers: make(map[string]*componentSlot, len(saved.Triggers)),
 	}
 	for id, desired := range saved.Triggers {
-		service.triggers[id] = newComponentSlot("trigger", id, desired.componentIntent)
-	}
-	if saved.Watchdog != nil {
-		service.watchdog = newComponentSlot("watchdog", "", *saved.Watchdog)
+		service.triggers[id] = newComponentSlot(id, desired.componentIntent)
 	}
 	if saved.Unsettled != "" {
 		service.core = CoreStatus{State: "blocked", Generation: saved.Unsettled, Reason: "cleanup_unknown"}
@@ -166,9 +157,6 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	coreDone := make(chan struct{})
 	for _, slot := range service.triggers {
 		go service.reconcileComponent(life, slot)
-	}
-	if service.watchdog != nil {
-		go service.reconcileComponent(life, service.watchdog)
 	}
 	go func() {
 		defer close(coreDone)
@@ -201,9 +189,6 @@ running:
 	for _, slot := range service.triggers {
 		<-slot.done
 	}
-	if service.watchdog != nil {
-		<-service.watchdog.done
-	}
 	cancel()
 	<-coreDone
 	if relayDone != nil {
@@ -218,9 +203,6 @@ running:
 		if desired.Unsettled != "" {
 			result = errors.Join(result, fmt.Errorf("trigger %s: %w", id, childproc.ErrCleanupUnknown))
 		}
-	}
-	if service.intent.Watchdog != nil && service.intent.Watchdog.Unsettled != "" {
-		result = errors.Join(result, fmt.Errorf("watchdog: %w", childproc.ErrCleanupUnknown))
 	}
 	return errors.Join(result, service.fatal, service.shutdownErr)
 }
@@ -247,11 +229,6 @@ func (s *service) snapshot() Status {
 	for id, slot := range s.triggers {
 		status := s.triggerSnapshot(id, slot)
 		result.Triggers[id] = status
-		result.Degraded = result.Degraded || (s.intent.Running && status.Enabled && status.State != "ready") || status.Reason == "cleanup_unknown"
-	}
-	if s.watchdog != nil {
-		status := s.watchdogSnapshot()
-		result.Watchdog = &status
 		result.Degraded = result.Degraded || (s.intent.Running && status.Enabled && status.State != "ready") || status.Reason == "cleanup_unknown"
 	}
 	return result

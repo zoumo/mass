@@ -14,14 +14,14 @@ func TestLaunchAdmissionAndRecoveryUseSameSlotLock(t *testing.T) {
 	const deployment = "fixture-deployment"
 	const generation = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-	for _, slot := range []slotKey{{Role: "core"}, {Role: "trigger", ID: "alpha"}, {Role: "watchdog"}} {
+	for _, slot := range []slotKey{{Role: "core"}, {Role: "trigger", ID: "alpha"}} {
 		t.Run(slot.Role, func(t *testing.T) {
 			for _, first := range []string{"admission", "recovery"} {
 				t.Run(first, func(t *testing.T) {
 					dir := privateAdmissionDir(t)
 					record := componentIntent{Enabled: true, Unsettled: generation}
 					state := intent{
-						DeploymentID: deployment, Revision: 1, Restarts: map[string]uint64{}, Unsettled: generation, Watchdog: &record,
+						DeploymentID: deployment, Revision: 1, Restarts: map[string]uint64{}, Unsettled: generation,
 						Triggers: map[string]triggerIntent{"alpha": {componentIntent: record}},
 					}
 					require.NoError(t, prepareLaunch(dir, deployment, slot, generation))

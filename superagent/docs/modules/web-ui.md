@@ -137,8 +137,8 @@ the gap between cells. Stack cards in priority order when space runs out.
 
 ## Navigation and spacing
 
-Use a sticky left rail for Board, Sessions, Router, Message, Trace, Metrics
-and Watchdog. Keep pause or resume, manual refresh and Diagnostics at the
+Use a sticky left rail for Board, Sessions, Router, Message, Trace, and Metrics.
+Keep pause or resume, manual refresh and Diagnostics at the
 bottom. Show the paused state across views. While paused and online,
 readers can refresh once and stay paused.
 

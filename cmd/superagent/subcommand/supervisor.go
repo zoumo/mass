@@ -25,7 +25,6 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/supervisor"
-	"github.com/zoumo/mass/superagent/watchdog"
 )
 
 const (
@@ -39,13 +38,12 @@ const (
 func newSupervisor() *cobra.Command {
 	var configPath, dir, listen, tokenFile string
 	var triggerFlags []string
-	var enableWatchdog bool
 	var timeout time.Duration
 	var parentPID int
 	command := &cobra.Command{
 		Use: "serve", Short: "Run a local Superagent deployment", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return componentSignals(cmd, cmd.Flags().Changed(managedParentFlag), parentPID, max(triggerShutdownTimeout, watchdog.ShutdownTimeout+2*time.Second)+managedCoreShutdownTimeout+10*time.Second, func(ctx context.Context, parent *childproc.Parent) error {
+			return componentSignals(cmd, cmd.Flags().Changed(managedParentFlag), parentPID, triggerShutdownTimeout+managedCoreShutdownTimeout+10*time.Second, func(ctx context.Context, parent *childproc.Parent) error {
 				host, _, err := httpaddress.SplitListen(listen)
 				if err != nil || !net.ParseIP(host).IsLoopback() {
 					return errors.New("supervisor listen must use a numeric loopback address")
@@ -96,8 +94,6 @@ func newSupervisor() *cobra.Command {
 				environment := supervisorCoreEnvironment(os.Environ())
 				triggerEnvironment := supervisorTriggerEnvironment(os.Environ())
 				configToken := rand.Text()
-				evidenceToken := rand.Text()
-				watchdogDir := filepath.Join(dir, "watchdog")
 				coreSource := coreConfigSource(coreDir, configPath)
 				bootstrapCore := func(origin string, pending bool, allowFirstSave func() error) error {
 					if !pending {
@@ -125,7 +121,7 @@ func newSupervisor() *cobra.Command {
 						}
 					}
 					deadline, _ := startup.Deadline()
-					input := managedCoreConfig{Token: configToken, WatchdogEvidenceToken: evidenceToken, Deadline: deadline, Seed: childSeed}
+					input := managedCoreConfig{Token: configToken, Deadline: deadline, Seed: childSeed}
 					data, err := json.Marshal(input)
 					if err != nil {
 						return childproc.Spec{}, err
@@ -169,21 +165,6 @@ func newSupervisor() *cobra.Command {
 					OfflineTriggerConfig: func(spec supervisor.TriggerSpec, id, origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
 						return offlineTriggerConfiguration(dir, id, spec, origin, update)
 					},
-					Watchdog: enableWatchdog, WatchdogEvidenceToken: evidenceToken,
-					PrepareWatchdog: func(_ context.Context, mass corehttp.WatchdogMASS, origin, generation, controlToken string) (childproc.Spec, error) {
-						input, err := json.Marshal(managedWatchdogConfig{Origin: origin, Mass: mass, EvidenceToken: evidenceToken, ControlToken: controlToken})
-						if err != nil {
-							return childproc.Spec{}, err
-						}
-						args := []string{managedWatchdogEntry, "--state-dir", watchdogDir, "--generation", generation}
-						return childproc.Spec{
-							Program: program, Args: append(args, managedParentArgs()...), Input: input,
-							Env: triggerEnvironment, LiveLogs: logs.LogPipe, TermGrace: watchdog.ShutdownTimeout + 2*time.Second,
-						}, nil
-					},
-					OfflineWatchdogConfig: func(update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
-						return watchdog.ManagedOfflineConfig(watchdogDir, update)
-					},
 				}, output)
 			})
 		},
@@ -193,7 +174,6 @@ func newSupervisor() *cobra.Command {
 	command.Flags().StringVar(&listen, "listen", supervisorListen, "Stable loopback HTTP listener")
 	command.Flags().StringVar(&tokenFile, "token-file", "", "Private management Bearer credential (default STATE_DIR/management.token)")
 	command.Flags().StringArrayVar(&triggerFlags, "trigger", nil, "Declare one Trigger as ID:KIND:CONFIG (repeatable)")
-	command.Flags().BoolVar(&enableWatchdog, "watchdog", false, "Enroll one Watchdog (saved enablement is retained on subsequent starts)")
 	command.Flags().DurationVar(&timeout, "startup-timeout", managedCoreStartupTimeout, "Deadline to connect to MASS and observe Core readiness")
 	command.Flags().IntVar(&parentPID, managedParentFlag, 0, "Expected direct parent PID")
 	_ = command.Flags().MarkHidden(managedParentFlag)
@@ -341,7 +321,10 @@ func supervisorTriggerEnvironment(environment []string) []string {
 
 func newDeployment() *cobra.Command {
 	var endpoint, tokenFile, dir string
-	command := &cobra.Command{Use: "deployment", Short: "Read or change Supervisor deployment intent"}
+	command := &cobra.Command{
+		Use: "deployment", Short: "Read or change Supervisor deployment intent", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
 	command.PersistentFlags().StringVar(&endpoint, "endpoint", "http://"+supervisorListen, "Supervisor HTTP endpoint")
 	command.PersistentFlags().StringVar(&tokenFile, "token-file", "", "Private management Bearer credential (default STATE_DIR/management.token)")
 	command.PersistentFlags().StringVar(&dir, "state-dir", "", "Local deployment directory for the default credential (default ~/.superagent)")
@@ -361,24 +344,14 @@ func newDeployment() *cobra.Command {
 		{"trigger-config", http.MethodGet, "config"},
 		{"save-trigger-config", http.MethodPut, "config"},
 		{"apply-trigger-config", http.MethodPost, "config/apply"},
-		{"watchdog-status", http.MethodGet, "/components/watchdog/status"},
-		{"start-watchdog", http.MethodPost, "/components/watchdog/start"},
-		{"stop-watchdog", http.MethodPost, "/components/watchdog/stop"},
-		{"restart-watchdog", http.MethodPost, "/components/watchdog/restart"},
-		{"watchdog-config", http.MethodGet, "/components/watchdog/config"},
-		{"save-watchdog-config", http.MethodPut, "/components/watchdog/config"},
-		{"apply-watchdog-config", http.MethodPost, "/components/watchdog/config/apply"},
-		{"check-watchdog", http.MethodPost, "/components/watchdog/check"},
 	} {
 		var expectedRevision uint64
 		var inputPath string
-		var timeout time.Duration
 		var idempotencyKey string
 		trigger := !strings.HasPrefix(action.path, "/")
 		save := action.method == http.MethodPut
 		apply := strings.HasPrefix(action.name, "apply-")
 		requestKey := strings.HasPrefix(action.name, "restart-") || apply
-		check := action.name == "check-watchdog"
 		subcommand := &cobra.Command{Use: action.name, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 			path := action.path
 			if trigger {
@@ -425,16 +398,6 @@ func newDeployment() *cobra.Command {
 				}
 				body = bytes.NewReader(data)
 			}
-			budget := 15 * time.Second
-			if check {
-				if timeout <= 0 || timeout > watchdog.DefaultTimeout {
-					return model.Problem("invalid_argument", "Watchdog timeout must be positive and at most 2m")
-				}
-				if cmd.Flags().Changed("timeout") {
-					path += "?timeout=" + timeout.String()
-				}
-				budget = timeout + watchdog.ShutdownTimeout + time.Second
-			}
 			request, err := http.NewRequestWithContext(cmd.Context(), action.method, origin.String()+supervisor.APIPrefix+path, body)
 			if err != nil {
 				return err
@@ -446,7 +409,7 @@ func newDeployment() *cobra.Command {
 			if requestKey {
 				request.Header.Set("Idempotency-Key", idempotencyKey)
 			}
-			client := &http.Client{Transport: &http.Transport{}, Timeout: budget, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			client := &http.Client{Transport: &http.Transport{}, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 			defer client.CloseIdleConnections()
 			response, err := client.Do(request)
 			if err != nil {
@@ -472,9 +435,6 @@ func newDeployment() *cobra.Command {
 		if requestKey {
 			subcommand.Flags().StringVar(&idempotencyKey, "request-id", "", "Stable ID for deduplicating restart or apply retries")
 			_ = subcommand.MarkFlagRequired("request-id")
-		}
-		if check {
-			subcommand.Flags().DurationVar(&timeout, "timeout", watchdog.DefaultTimeout, "Time limit for this check")
 		}
 		if save || apply {
 			subcommand.Flags().Uint64Var(&expectedRevision, "expected-revision", 0, "Expected saved configuration revision")

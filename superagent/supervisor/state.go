@@ -21,7 +21,6 @@ const (
 	lockFile               = ".supervisor.lock"
 	initialStateTempPrefix = ".supervisor-init-"
 	settlementFile         = "core-settled.json"
-	watchdogSettlementFile = "watchdog-settled.json"
 	ManagementTokenFile    = "management.token"
 )
 
@@ -36,7 +35,6 @@ type intent struct {
 	Unsettled            string                   `json:"unsettledGeneration,omitempty"`
 	CleanupBlocked       bool                     `json:"cleanupBlocked,omitempty"`
 	Triggers             map[string]triggerIntent `json:"triggers,omitempty"`
-	Watchdog             *componentIntent         `json:"watchdog,omitempty"`
 	LogDiagnostics       *logDiagnostics          `json:"logDiagnostics,omitempty"`
 }
 
@@ -68,7 +66,7 @@ func validTriggerSpec(id string, spec TriggerSpec) bool {
 
 func triggerSettlementFile(id string) string { return "trigger-" + id + "-settled.json" }
 
-func openState(dir string, create bool, inventory map[string]TriggerSpec, watchdog, reserveCoreBootstrap bool) (_ intent, _ *os.File, result error) {
+func openState(dir string, create bool, inventory map[string]TriggerSpec, reserveCoreBootstrap bool) (_ intent, _ *os.File, result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
 		return intent{}, nil, errors.New("state-dir must be a clean absolute path")
 	}
@@ -136,9 +134,6 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		if err != nil {
 			return intent{}, nil, err
 		}
-		if watchdog {
-			state.Watchdog = &componentIntent{Enabled: true}
-		}
 		temp, err := reserveInitialStateTemp(dir, lock)
 		if err != nil {
 			return intent{}, nil, err
@@ -149,19 +144,12 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		return intent{}, nil, err
 	}
 	updated := false
-	if watchdog && state.Watchdog == nil {
-		if _, err := os.Lstat(filepath.Join(dir, "watchdog")); !errors.Is(err, os.ErrNotExist) {
-			return intent{}, nil, errors.New("refusing an existing unowned Watchdog directory")
-		}
-		state.Watchdog = &componentIntent{Enabled: true}
-		updated = true
-	}
 	if len(inventory) != 0 {
 		next, err := withTriggerInventory(dir, state, inventory)
 		if err != nil {
 			return intent{}, nil, err
 		}
-		updated = updated || len(state.Triggers) == 0
+		updated = len(state.Triggers) == 0
 		state = next
 	}
 	if updated {
@@ -216,8 +204,8 @@ func readDeploymentIntent(path string, create bool) (intent, error) {
 			return intent{}, errors.New("invalid Trigger intent")
 		}
 	}
-	if state.Watchdog != nil && (!state.Watchdog.valid() || state.CoreBootstrapPending && state.Watchdog.Unsettled != "") {
-		return intent{}, errors.New("invalid Watchdog intent")
+	if state.LogDiagnostics != nil {
+		delete(state.LogDiagnostics.Components, "watchdog")
 	}
 	return state, nil
 }

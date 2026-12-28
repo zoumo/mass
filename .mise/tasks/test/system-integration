@@ -9,7 +9,6 @@ usage() {
 Usage: mise run test:system-integration -- SCENARIO [ARGS...]
   massd-record               Run a selected real recording case. See massd/docs/recording.md.
   massd-codex-diagnosis      Run the MASS/SDK diagnostic with an authorized Codex CLI and model.
-  superagent-watchdog-claude Run Watchdog with SUPERAGENT_WATCHDOG_REAL_CLAUDE and authorized Claude credentials.
   superagent-trigger         Show the authorized Trigger interface and readback procedure.
 USAGE
 }
@@ -40,21 +39,6 @@ case ${1:-} in
   massd-codex-diagnosis)
     shift
     exec mise run massd:diagnose:codex -- "$@"
-    ;;
-  superagent-watchdog-claude)
-    shift
-    if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-      echo 'Set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the Claude Code executable and supply authorized Claude credentials.'
-      echo 'Set SUPERAGENT_CORE to reuse a Superagent binary. See superagent/docs/operations/acceptance.md#watchdog-with-real-claude-code.'
-      exit 0
-    fi
-    if [[ ! ${SUPERAGENT_WATCHDOG_REAL_CLAUDE:-} =~ [^[:space:]] ]]; then
-      echo 'Set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the authorized Claude Code executable.' >&2
-      exit 2
-    fi
-    export GOWORK=off GOPROXY=off GOSUMDB=off
-    exec go test -race -count=1 -v -timeout=600s ./superagent/tests/systemintegration/watchdog \
-      -run '^TestWatchdogRealClaude$' "$@"
     ;;
   superagent-trigger)
     if [[ $# -gt 1 && ${2:-} != --help && ${2:-} != -h ]]; then

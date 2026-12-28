@@ -28,7 +28,6 @@ type TriggerStatus struct {
 }
 
 type componentSlot struct {
-	role      string
 	id        string
 	operation sync.Mutex
 	status    CoreStatus
@@ -38,8 +37,8 @@ type componentSlot struct {
 	done      chan struct{}
 }
 
-func newComponentSlot(role, id string, desired componentIntent) *componentSlot {
-	slot := &componentSlot{role: role, id: id, status: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1), done: make(chan struct{})}
+func newComponentSlot(id string, desired componentIntent) *componentSlot {
+	slot := &componentSlot{id: id, status: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	if desired.Unsettled != "" {
 		slot.status = CoreStatus{State: "blocked", Generation: desired.Unsettled, Reason: "cleanup_unknown"}
 	}
@@ -68,9 +67,6 @@ func (s *service) signalDependents() {
 	for _, slot := range s.triggers {
 		slot.signal()
 	}
-	if s.watchdog != nil {
-		s.watchdog.signal()
-	}
 }
 
 func (s *service) stopDependents() {
@@ -78,17 +74,11 @@ func (s *service) stopDependents() {
 	for _, slot := range s.triggers {
 		slot.invalidate()
 	}
-	if s.watchdog != nil {
-		s.watchdog.invalidate()
-	}
 	s.finishDrain()
 }
 
 func (s *service) finishDrain() {
 	if !s.draining {
-		return
-	}
-	if s.watchdog != nil && s.watchdog.cancel != nil {
 		return
 	}
 	for _, slot := range s.triggers {
@@ -194,9 +184,6 @@ func (slot *componentSlot) snapshot() CoreStatus {
 }
 
 func (s *service) componentIntent(slot *componentSlot) componentIntent {
-	if slot.role == "watchdog" {
-		return *s.intent.Watchdog
-	}
 	return s.intent.Triggers[slot.id].componentIntent
 }
 
@@ -205,14 +192,10 @@ func (s *service) persistComponent(slot *componentSlot, record componentIntent, 
 }
 
 func (next intent) withComponent(slot *componentSlot, record componentIntent, revision uint64) intent {
-	if slot.role == "watchdog" {
-		next.Watchdog = &record
-	} else {
-		trigger := next.Triggers[slot.id]
-		trigger.componentIntent = record
-		next.Triggers = maps.Clone(next.Triggers)
-		next.Triggers[slot.id] = trigger
-	}
+	trigger := next.Triggers[slot.id]
+	trigger.componentIntent = record
+	next.Triggers = maps.Clone(next.Triggers)
+	next.Triggers[slot.id] = trigger
 	next.Revision = revision
 	return next
 }
@@ -269,7 +252,7 @@ func (s *service) reconcileComponent(life context.Context, slot *componentSlot) 
 		}
 		record := s.componentIntent(slot)
 		if s.fatal == nil && record.Unsettled != "" && !record.CleanupBlocked {
-			if recoverLaunch(s.config.StateDir, s.intent.DeploymentID, slotKey{Role: slot.role, ID: slot.id}, record.Unsettled) {
+			if recoverLaunch(s.config.StateDir, s.intent.DeploymentID, slotKey{Role: "trigger", ID: slot.id}, record.Unsettled) {
 				record.Unsettled = ""
 				s.persistComponent(slot, record, s.intent.Revision)
 				s.mu.Unlock()
@@ -285,8 +268,7 @@ func (s *service) reconcileComponent(life context.Context, slot *componentSlot) 
 			timer.Stop()
 			continue
 		}
-		coreRoute, coreGeneration := s.route, s.core.Generation
-		coreReady := coreRoute != nil && coreRoute.active()
+		coreReady := s.route != nil && s.route.active()
 		trigger := s.intent.Triggers[slot.id].TriggerSpec
 		wanted := s.intent.Running && record.Enabled && !s.draining
 		if s.fatal != nil || record.Unsettled != "" || !wanted || !coreReady {
@@ -310,9 +292,6 @@ func (s *service) reconcileComponent(life context.Context, slot *componentSlot) 
 		s.mu.Unlock()
 
 		s.runComponent(cycle, slot, &failures, func(ctx context.Context, generation, token string) (childproc.Spec, error) {
-			if slot.role == "watchdog" {
-				return s.prepareWatchdog(ctx, coreRoute, coreGeneration, generation, token)
-			}
 			if s.config.PrepareTrigger == nil {
 				return childproc.Spec{}, errConfigurationUnavailable
 			}
@@ -346,8 +325,6 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 		switch {
 		case startup.Err() != nil:
 			s.componentBackoff(cycle, slot, failures, "startup_timeout")
-		case errors.Is(err, errCoreConnectionUnavailable):
-			s.componentBackoff(cycle, slot, failures, "core_unavailable")
 		default:
 			s.blockComponent(cycle, slot, "configuration_unavailable")
 		}
@@ -355,7 +332,7 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 	}
 	s.mu.Lock()
 	saved := false
-	if startup.Err() == nil && s.prepareLaunch(slotKey{Role: slot.role, ID: slot.id}, generation) {
+	if startup.Err() == nil && s.prepareLaunch(slotKey{Role: "trigger", ID: slot.id}, generation) {
 		record := s.componentIntent(slot)
 		record.Unsettled = generation
 		saved = s.persistComponent(slot, record, s.intent.Revision)
@@ -369,13 +346,13 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 	handle, err := childproc.Start(startup, process)
 	if err != nil {
 		s.finishComponentGeneration(slot, generation, childproc.Result{}, true)
-		s.componentBackoff(cycle, slot, failures, slot.role+"_launch_failed")
+		s.componentBackoff(cycle, slot, failures, "trigger_launch_failed")
 		return
 	}
 	s.mu.Lock()
 	slot.status.PID = handle.Identity().PID
 	s.mu.Unlock()
-	route, reason := awaitComponent(startup, cycle, handle, generation, slot.role, token)
+	route, reason := awaitComponent(startup, cycle, handle, generation, "trigger", token)
 	cancelStartup()
 	if route != nil {
 		s.mu.Lock()
@@ -385,7 +362,7 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 		}
 		s.mu.Unlock()
 		readyAt := time.Now()
-		reason = route.observe(cycle, generation, slot.role)
+		reason = route.observe(cycle, generation, "trigger")
 		route.close()
 		if time.Since(readyAt) >= stableInterval {
 			*failures = 0
@@ -407,7 +384,7 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 	if result.ExpectedStop && (result.Escalated || result.WaitErr != nil && result.ExitCode != 0) {
 		s.mu.Lock()
 		if s.closing {
-			s.shutdownErr = errors.Join(s.shutdownErr, fmt.Errorf("%s slot %q did not shut down cleanly", slot.role, slot.id))
+			s.shutdownErr = errors.Join(s.shutdownErr, fmt.Errorf("trigger slot %q did not shut down cleanly", slot.id))
 		}
 		s.mu.Unlock()
 	}
@@ -431,7 +408,7 @@ func (s *service) finishComponentGeneration(slot *componentSlot, generation stri
 		record.CleanupBlocked = true
 	}
 	next := s.intent.withComponent(slot, record, s.intent.Revision).
-		withLogResult(slotKey{Role: slot.role, ID: slot.id}, generation, result)
+		withLogResult(slotKey{Role: "trigger", ID: slot.id}, generation, result)
 	s.persist(next)
 }
 

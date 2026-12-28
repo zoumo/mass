@@ -24,7 +24,7 @@ func TestInitialDeploymentRetriesInterruptedStatePublish(t *testing.T) {
 	require.NoError(t, lock.Close())
 	require.NoFileExists(t, filepath.Join(dir, stateFile))
 
-	state, reopened, err := openState(dir, true, nil, false, true)
+	state, reopened, err := openState(dir, true, nil, true)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = reopened.Close() })
 	require.NotEmpty(t, state.DeploymentID)
@@ -33,7 +33,7 @@ func TestInitialDeploymentRetriesInterruptedStatePublish(t *testing.T) {
 	require.NoFileExists(t, temp.Name())
 	require.NoError(t, reopened.Close())
 
-	saved, reopened, err := openState(dir, true, nil, false, false)
+	saved, reopened, err := openState(dir, true, nil, false)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = reopened.Close() })
 	require.Equal(t, state, saved, "restart must retain the published pending intent")
@@ -73,7 +73,7 @@ func TestInitialDeploymentRefusesUnownedStateTemp(t *testing.T) {
 			}
 			before, err := os.Lstat(foreign)
 			require.NoError(t, err)
-			_, opened, err := openState(dir, true, nil, false, true)
+			_, opened, err := openState(dir, true, nil, true)
 			if opened != nil {
 				require.NoError(t, opened.Close())
 			}
@@ -93,7 +93,7 @@ func TestInitialDeploymentRetriesInterruptedTempReservation(t *testing.T) {
 	dir := initialStateTestDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, lockFile), []byte(initialStateTempPrefix+"ABC"), 0o600))
 
-	state, lock, err := openState(dir, true, nil, false, true)
+	state, lock, err := openState(dir, true, nil, true)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lock.Close() })
 	require.NotEmpty(t, state.DeploymentID)
@@ -120,7 +120,7 @@ func TestInvalidDeploymentIntentDoesNotCreateLock(t *testing.T) {
 			before, err := os.Lstat(path)
 			require.NoError(t, err)
 			for _, create := range []bool{true, false} {
-				_, lock, err := openState(dir, create, nil, false, false)
+				_, lock, err := openState(dir, create, nil, false)
 				if lock != nil {
 					require.NoError(t, lock.Close())
 				}
@@ -153,7 +153,7 @@ func TestConcurrentInitialDeploymentRetainsOneIntent(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			state, lock, err := openState(dir, true, nil, false, false)
+			state, lock, err := openState(dir, true, nil, false)
 			results <- attempt{state, lock, err}
 		}()
 	}
@@ -171,7 +171,7 @@ func TestConcurrentInitialDeploymentRetainsOneIntent(t *testing.T) {
 	require.ErrorIs(t, second.err, childproc.ErrLockHeld)
 	require.NotEmpty(t, first.state.DeploymentID)
 	require.NoError(t, first.lock.Close())
-	saved, lock, err := openState(dir, true, nil, false, false)
+	saved, lock, err := openState(dir, true, nil, false)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lock.Close() })
 	require.Equal(t, first.state, saved)

@@ -561,7 +561,7 @@ func (process *fixtureProcess) captureFixtureDependents(t *testing.T) bool {
 			if rest != parent {
 				continue
 			}
-		case "__managed-core", "__supervised-trigger", "__managed-watchdog":
+		case "__managed-core", "__supervised-trigger":
 			if !strings.HasSuffix(args, " --parent-pid "+parent) {
 				continue
 			}

@@ -18,9 +18,7 @@ import (
 	"github.com/zoumo/mass/internal/childproc"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
-	"github.com/zoumo/mass/superagent/watchdog"
 )
 
 const (
@@ -34,19 +32,12 @@ func (s *service) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		s.githubEgress(w, request)
 		return
 	}
-	if strings.HasPrefix(request.URL.Path, "/internal/supervisor/") || request.URL.Path == managed.ConfigPath ||
-		request.URL.Path == watchdog.Prefix || strings.HasPrefix(request.URL.Path, watchdog.Prefix+"/") {
+	if strings.HasPrefix(request.URL.Path, "/internal/supervisor/") || request.URL.Path == managed.ConfigPath {
 		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown route"))
 		return
 	}
 	if request.URL.Path == APIPrefix || strings.HasPrefix(request.URL.Path, APIPrefix+"/") {
 		s.manage(w, request)
-		return
-	}
-	if request.URL.Path == session.WatchdogEvidencePath && (!s.bearer(request, s.config.WatchdogEvidenceToken) ||
-		!strings.EqualFold("http://"+request.Host, s.origin) ||
-		request.Header.Get("Origin") != "" || request.Header.Get("Sec-Fetch-Site") != "") {
-		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown route"))
 		return
 	}
 	s.mu.Lock()
@@ -80,10 +71,6 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 	if path, found := strings.CutPrefix(request.URL.Path, APIPrefix+"/components/triggers/"); found {
 		id, action, _ := strings.Cut(path, "/")
 		s.manageComponent(w, request, s.triggers[id], action)
-		return
-	}
-	if action, found := strings.CutPrefix(request.URL.Path, APIPrefix+"/components/watchdog/"); found {
-		s.manageComponent(w, request, s.watchdog, action)
 		return
 	}
 	var method, action string
@@ -128,7 +115,7 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 			defer cancel()
 			var observation corehttp.ExecutionConfig
 			status.ExecutionState = "unavailable"
-			if route.watchdogRequest(ctx, http.MethodGet, corehttp.ExecutionConfigPath, status.Core.Generation, s.config.CoreConfigToken, &observation) == nil {
+			if route.readExecutionConfig(ctx, status.Core.Generation, s.config.CoreConfigToken, &observation) == nil {
 				status.ExecutionState = observation.State
 			}
 		}
@@ -258,11 +245,6 @@ func (s *service) manageComponent(w http.ResponseWriter, request *http.Request, 
 		method = http.MethodPost
 	case "config":
 		method = "GET, PUT"
-	case "check":
-		if slot.role == "watchdog" {
-			method = http.MethodPost
-		}
-	default:
 	}
 	if method == "" {
 		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown component operation"))
@@ -276,30 +258,12 @@ func (s *service) manageComponent(w http.ResponseWriter, request *http.Request, 
 	if action == "status" {
 		s.mu.Lock()
 		route := slot.route
-		if slot.role == "watchdog" {
-			status := s.watchdogSnapshot()
-			s.mu.Unlock()
-			if route != nil && status.State == "ready" {
-				ctx, cancel := context.WithTimeout(request.Context(), time.Second)
-				defer cancel()
-				var observation watchdog.Status
-				if route.watchdogRequest(ctx, http.MethodGet, watchdog.StatusPath, status.Generation, route.token, &observation) == nil {
-					status.Observation = &observation
-				}
-			}
-			writeJSON(w, http.StatusOK, status)
-			return
-		}
 		status := s.triggerSnapshot(slot.id, slot)
 		s.mu.Unlock()
 		if route != nil && status.State == "ready" {
 			status.Observation = route.triggerObservation(request.Context(), status.Generation)
 		}
 		writeJSON(w, http.StatusOK, status)
-		return
-	}
-	if action == "check" {
-		s.checkWatchdog(w, request)
 		return
 	}
 	var requestID string
@@ -374,22 +338,7 @@ func (route *coreRoute) triggerObservation(ctx context.Context, generation strin
 
 func (s *service) dependentConfiguration(ctx context.Context, slot *componentSlot, update *corehttp.ConfigUpdate, apply *uint64, requestID string) (int, any, error) {
 	s.mu.Lock()
-	path := managed.ConfigPath
-	offline := s.config.OfflineWatchdogConfig
-	if slot.role == "watchdog" {
-		path = watchdog.ConfigPath
-		if apply != nil {
-			path += "/apply"
-		}
-	} else if s.config.OfflineTriggerConfig != nil {
-		spec := s.intent.Triggers[slot.id].TriggerSpec
-		offline = func(update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
-			return s.config.OfflineTriggerConfig(spec, slot.id, s.origin, update)
-		}
-	} else {
-		offline = nil
-	}
-	if s.closing || s.fatal != nil || offline == nil {
+	if s.closing || s.fatal != nil || s.config.OfflineTriggerConfig == nil {
 		s.mu.Unlock()
 		return 0, nil, model.Problem("unavailable", "component configuration is unavailable")
 	}
@@ -407,7 +356,8 @@ func (s *service) dependentConfiguration(ctx context.Context, slot *componentSlo
 		if apply != nil {
 			return 0, nil, model.Problem("conflict", "start the component to apply its saved configuration")
 		}
-		view, err := offline(update)
+		spec := s.intent.Triggers[slot.id].TriggerSpec
+		view, err := s.config.OfflineTriggerConfig(spec, slot.id, s.origin, update)
 		return http.StatusOK, view, err
 	}
 	route, generation := slot.route, slot.status.Generation
@@ -423,7 +373,7 @@ func (s *service) dependentConfiguration(ctx context.Context, slot *componentSlo
 	case apply != nil:
 		method, input = http.MethodPost, corehttp.ConfigApply{ExpectedRevision: apply}
 	}
-	view, err := route.configuration(ctx, path, route.token, generation, method, input)
+	view, err := route.configuration(ctx, managed.ConfigPath, route.token, generation, method, input)
 	if err != nil || apply == nil {
 		return http.StatusOK, view, err
 	}
@@ -514,4 +464,41 @@ func (route *coreRoute) observe(ctx context.Context, generation, role string) st
 func (route *coreRoute) close() {
 	route.cancel()
 	route.transport.CloseIdleConnections()
+}
+
+func (route *coreRoute) readExecutionConfig(ctx context.Context, generation, token string, output *corehttp.ExecutionConfig) error {
+	if !route.active() {
+		return model.Problem("unavailable", "component generation is not ready")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer route.cancelOnRetirement(cancel)()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, route.target+corehttp.ExecutionConfigPath, http.NoBody)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set(corehttp.GenerationHeader, generation)
+	response, err := route.transport.RoundTrip(request)
+	if err != nil {
+		return model.Problem("unavailable", "component request could not be confirmed")
+	}
+	defer response.Body.Close()
+	if response.Header.Get(corehttp.GenerationHeader) != generation || !route.active() {
+		return model.Problem("unavailable", "component generation changed")
+	}
+	decoder := json.NewDecoder(io.LimitReader(response.Body, corehttp.MaxConfigBytes+1))
+	if response.StatusCode != http.StatusOK {
+		var envelope struct {
+			Error *model.Error `json:"error"`
+		}
+		if decoder.Decode(&envelope) == nil && envelope.Error != nil {
+			return envelope.Error
+		}
+		return model.Problem("unavailable", "unexpected component response")
+	}
+	if decoder.Decode(output) != nil || decoder.Decode(new(any)) != io.EOF || !route.active() {
+		return model.Problem("unavailable", "component response could not be confirmed")
+	}
+	return nil
 }

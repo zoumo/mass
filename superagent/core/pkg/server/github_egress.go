@@ -149,7 +149,7 @@ func (s *Server) githubCredentialStatus(input corehttp.GitHubEgressRequest) int 
 	mass := s.config.Massd
 	if matches(mass.token) || matches(s.credentials.triggerToken) || matches(s.credentials.adminToken) ||
 		matches(s.credentials.mcpBridgeToken) || matches(s.config.ComponentConfigToken) ||
-		matches(s.config.watchdogEvidenceToken) || strings.HasPrefix(input.Token, roleTokenPrefix+"_") {
+		strings.HasPrefix(input.Token, roleTokenPrefix+"_") {
 		return http.StatusConflict
 	}
 	if mass.TokenFile == "" {
