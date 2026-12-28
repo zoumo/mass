@@ -4,7 +4,6 @@ package supervisor_test
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
@@ -84,10 +84,10 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 	endpoint := awaitManagementEndpoint(t, process)
 	first := fixture.awaitCore(t, endpoint, "ready", "").Core
 	relay := observeSupervisorRelay(t, process)
-	coreIdentity := observeLifecycleProcess(t, first.PID, parent, first.PID, " __managed-core ")
+	coreIdentity := observeOrphanCandidate(t, process, first.PID, parent, first.PID, " __managed-core ")
 
 	const clearMarker = "regression-stderr-relay-before-fill"
-	requestCoreLog(t, fixture, endpoint, clearMarker)
+	requestCoreLog(t, t.Context(), fixture, endpoint, clearMarker)
 	require.NoError(t, reader.SetReadDeadline(time.Now().Add(2*time.Second)))
 	buffered := bufio.NewReader(reader)
 	for {
@@ -98,26 +98,27 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 			break
 		}
 	}
-	require.NoError(t, writer.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
-	filler := bytes.Repeat([]byte{'~'}, 1<<20)
-	prefilled, err := writer.Write(filler)
-	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
-	require.Positive(t, prefilled)
-	require.NoError(t, writer.SetWriteDeadline(time.Time{}))
-	require.NoError(t, writer.Close())
-	const blockedMarker = "regression-stderr-relay-while-full"
+	flood, cancelFlood := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelFlood()
+	const fillMarker = "regression-stderr-relay-fill"
+	padding := fillMarker + strings.Repeat("x", 200)
 	for range 256 {
-		requestCoreLog(t, fixture, endpoint, blockedMarker+strings.Repeat("x", 200))
+		requestCoreLog(t, flood, fixture, endpoint, padding)
 	}
+	require.False(t, stderrPipeWritable(t, writer), "real Core logs did not fill the unread stderr pipe")
+	require.NoError(t, writer.Close())
+	cancelFlood()
 	require.Equal(t, relay, readLifecycleProcess(relay.pid), "the relay must remain live with a full pipe")
 	coreIdentity.signal(t, syscall.SIGTERM)
 	second := fixture.awaitCore(t, endpoint, "ready", first.Generation).Core
+	observeOrphanCandidate(t, process, second.PID, parent, second.PID, " __managed-core ")
 	requireCoreReaped(t, first)
-	diagnostic := readLogDiagnostics(t, fixture.state, blockedMarker).Components["core"]
+	diagnostic := readLogDiagnostics(t, fixture.state, fillMarker).Components["core"]
 	require.Equal(t, first.Generation, diagnostic.Generation)
 	require.Positive(t, diagnostic.PipeDroppedBytes)
 	require.False(t, diagnostic.PipeWriteFailed, "backpressure is not a broken pipe")
-	requestCoreLog(t, fixture, endpoint, blockedMarker)
+	const blockedMarker = "regression-stderr-relay-while-full"
+	requestCoreLog(t, t.Context(), fixture, endpoint, blockedMarker)
 	parentIdentity.signal(t, syscall.SIGTERM)
 	select {
 	case <-process.done:
@@ -127,17 +128,32 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 	}
 	requireCoreReaped(t, second)
 	awaitManagedExit(t, relay.pid)
-	requireLifecycleGroupsGone(t, parent, relay.pid)
+	requireLifecycleGroupsGone(t, parent, first.PID, second.PID, relay.pid)
 	requireDeploymentReleased(t, fixture.state, endpoint)
 	require.NoError(t, reader.SetReadDeadline(time.Now().Add(time.Second)))
 	output, err := io.ReadAll(buffered)
 	require.NoError(t, err, "a live writer retained the external stderr pipe")
-	require.GreaterOrEqual(t, bytes.Count(output, filler[:1]), prefilled)
+	require.Contains(t, string(output), fillMarker, "the unread pipe must contain real Core logs")
 	require.NotContains(t, string(output), blockedMarker, "the external pipe did not remain blocked")
 	require.NotContains(t, string(output), "DATA RACE")
 	require.Equal(t, "drain_cutoff", readLogDiagnostics(t, fixture.state, blockedMarker).Relay.Outcome)
 	require.NoError(t, fixture.rpc(t).Initialize(t.Context(), nil, nil))
-	t.Logf("relayed a real Core access log, saturated stderr with %d bytes, recovered Core, then reached EOF after graceful Wait", prefilled)
+	t.Log("relayed a real Core access log, saturated stderr with Core traffic, recovered Core, then reached EOF after graceful Wait")
+}
+
+func stderrPipeWritable(t *testing.T, writer *os.File) bool {
+	t.Helper()
+	raw, err := writer.SyscallConn()
+	require.NoError(t, err)
+	var pollErr error
+	poll := []unix.PollFd{{Events: unix.POLLOUT}}
+	require.NoError(t, raw.Control(func(fd uintptr) {
+		poll[0].Fd = int32(fd)
+		_, pollErr = unix.Poll(poll, 0)
+	}))
+	require.NoError(t, pollErr)
+	require.Zero(t, poll[0].Revents&^unix.POLLOUT, "stderr pipe is not open")
+	return poll[0].Revents&unix.POLLOUT != 0
 }
 
 func TestSupervisorReportsBrokenStderrIndependently(t *testing.T) {
@@ -157,13 +173,13 @@ func TestSupervisorReportsBrokenStderrIndependently(t *testing.T) {
 	require.NoError(t, writer.Close())
 	require.NoError(t, reader.Close())
 	const marker = "regression-stderr-relay-broken-sink"
-	requestCoreLog(t, fixture, endpoint, marker)
+	requestCoreLog(t, t.Context(), fixture, endpoint, marker)
 	require.Eventually(t, func() bool {
 		return readLogDiagnostics(t, fixture.state, marker).Relay.Outcome == "sink_write_failed"
 	}, 3*time.Second, 25*time.Millisecond)
 	awaitManagedExit(t, relay.pid)
 
-	requestCoreLog(t, fixture, endpoint, marker)
+	requestCoreLog(t, t.Context(), fixture, endpoint, marker)
 	parentIdentity.signal(t, syscall.SIGTERM)
 	select {
 	case <-process.done:
@@ -184,9 +200,9 @@ func TestSupervisorReportsBrokenStderrIndependently(t *testing.T) {
 	require.NoError(t, fixture.rpc(t).Initialize(t.Context(), nil, nil))
 }
 
-func requestCoreLog(t *testing.T, fixture *serveFixture, endpoint, marker string) {
+func requestCoreLog(t *testing.T, ctx context.Context, fixture *serveFixture, endpoint, marker string) {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"/apis/core/v1/issues", http.NoBody)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/apis/core/v1/issues", http.NoBody)
 	require.NoError(t, err)
 	request.Header.Set("User-Agent", marker)
 	response, err := fixture.http.Do(request)
