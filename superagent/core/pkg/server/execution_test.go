@@ -529,6 +529,57 @@ func TestEventCandidates(t *testing.T) {
 	}
 }
 
+func TestManagedRouterRequiresExplicitRuntime(t *testing.T) {
+	for _, test := range []struct {
+		name, yaml string
+		managed    bool
+		creates    int
+	}{
+		{"zero configuration", "{}", true, 0},
+		{"workspace only", "sessions: {router: {workspace: router-workspace}}", true, 0},
+		{"explicit runtime", "sessions: {router: {runtimeRef: claude}}", true, 1},
+		{"standalone default", "{}", false, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			require.NoError(t, err)
+			coreDir := filepath.Join(dir, "core")
+			configPath := filepath.Join(coreDir, "core.yaml")
+			var config Config
+			if test.managed {
+				config, err = LoadSupervisorConfig(configPath, strings.NewReader(test.yaml),
+					"http://127.0.0.1:24370", coreDir, "test-generation")
+			} else {
+				config, err = loadCoreYAMLForTest(configPath, strings.NewReader(test.yaml))
+			}
+			require.NoError(t, err)
+			peer := newBindingCreationPeer(t, &config)
+			server, binding := openCreationRecoveryStore(t, config)
+			t.Cleanup(func() { require.NoError(t, server.store.Close()) })
+			ctx := t.Context()
+			candidates := server.store.eventCandidates(ctx, 0, reconciliationPageSize, 0, allEventSequences)
+			require.Len(t, candidates, 1)
+			require.Equal(t, binding.ID, candidates[0].id)
+			server.coordinateBinding(ctx, bindingAttempt{id: binding.ID}, allEventSequences)
+
+			current, _, err := server.store.bindingCredentials(ctx, binding.ID)
+			require.NoError(t, err)
+			peer.mu.Lock()
+			defer peer.mu.Unlock()
+			require.Equal(t, test.creates, peer.creates)
+			require.Zero(t, peer.inputs)
+			if test.creates == 0 {
+				require.Equal(t, "pending", current.State)
+				require.False(t, current.PreparationStarted)
+				require.Empty(t, current.SessionUID)
+			} else {
+				require.Equal(t, "ready", current.State)
+				require.Equal(t, "uid-1", current.SessionUID)
+			}
+		})
+	}
+}
+
 func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 	base := resource.SessionSpec{
 		RuntimeRef:   "agent",

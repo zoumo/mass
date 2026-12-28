@@ -96,11 +96,13 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 	if err != nil {
 		return intent{}, nil, err
 	}
-	known, hasLock := false, false
+	_, stateErr := readDeploymentIntent(path, create)
+	known := stateErr == nil
+	if !known && !errors.Is(stateErr, os.ErrNotExist) {
+		return intent{}, nil, stateErr
+	}
+	hasLock := false
 	for _, entry := range entries {
-		if entry.Name() == stateFile {
-			known = true
-		}
 		if entry.Name() == lockFile {
 			hasLock = true
 		}
@@ -124,9 +126,9 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 			_ = lock.Close()
 		}
 	}()
-	info, err = os.Lstat(path)
+	state, err := readDeploymentIntent(path, create)
 	if errors.Is(err, os.ErrNotExist) && !known && create {
-		state := intent{
+		state = intent{
 			DeploymentID: rand.Text(), Running: !reserveCoreBootstrap, CoreBootstrapPending: reserveCoreBootstrap,
 			Revision: 1, Restarts: make(map[string]uint64),
 		}
@@ -143,41 +145,8 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		}
 		return state, lock, publishJSON(dir, stateFile, temp, state)
 	}
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
-		return intent{}, nil, errors.New("invalid deployment intent file")
-	}
-	stat := info.Sys().(*syscall.Stat_t)
-	if stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
-		return intent{}, nil, errors.New("deployment intent must be owned by the current user without links")
-	}
-	data, err := os.ReadFile(path)
 	if err != nil {
 		return intent{}, nil, err
-	}
-	var state intent
-	if err := json.Unmarshal(data, &state); err != nil || state.DeploymentID == "" || state.Revision == 0 || state.Restarts == nil ||
-		(state.Unsettled != "" && !generationPattern.MatchString(state.Unsettled)) || (state.CleanupBlocked && state.Unsettled == "") {
-		return intent{}, nil, errors.New("invalid deployment intent")
-	}
-	if state.CoreBootstrapPending {
-		if state.Running || state.Unsettled != "" || len(state.Restarts) != 0 {
-			return intent{}, nil, errors.New("invalid deployment intent during Core bootstrap")
-		}
-		if !create {
-			return intent{}, nil, errors.New("resume incomplete Core bootstrap before offline configuration")
-		}
-	}
-	if len(state.Triggers) > 16 {
-		return intent{}, nil, errors.New("invalid Trigger inventory size")
-	}
-	for id, trigger := range state.Triggers {
-		if !validTriggerSpec(id, trigger.TriggerSpec) || !trigger.componentIntent.valid() ||
-			state.CoreBootstrapPending && trigger.Unsettled != "" {
-			return intent{}, nil, errors.New("invalid Trigger intent")
-		}
-	}
-	if state.Watchdog != nil && (!state.Watchdog.valid() || state.CoreBootstrapPending && state.Watchdog.Unsettled != "") {
-		return intent{}, nil, errors.New("invalid Watchdog intent")
 	}
 	updated := false
 	if watchdog && state.Watchdog == nil {
@@ -202,6 +171,55 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		}
 	}
 	return state, lock, nil
+}
+
+func readDeploymentIntent(path string, create bool) (intent, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return intent{}, fmt.Errorf("open deployment intent: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return intent{}, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		return intent{}, errors.New("invalid deployment intent file")
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	if stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
+		return intent{}, errors.New("deployment intent must be owned by the current user without links")
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return intent{}, err
+	}
+	var state intent
+	if err := json.Unmarshal(data, &state); err != nil || state.DeploymentID == "" || state.Revision == 0 || state.Restarts == nil ||
+		(state.Unsettled != "" && !generationPattern.MatchString(state.Unsettled)) || (state.CleanupBlocked && state.Unsettled == "") {
+		return intent{}, errors.New("invalid deployment intent")
+	}
+	if state.CoreBootstrapPending {
+		if state.Running || state.Unsettled != "" || len(state.Restarts) != 0 {
+			return intent{}, errors.New("invalid deployment intent during Core bootstrap")
+		}
+		if !create {
+			return intent{}, errors.New("resume incomplete Core bootstrap before offline configuration")
+		}
+	}
+	if len(state.Triggers) > 16 {
+		return intent{}, errors.New("invalid Trigger inventory size")
+	}
+	for id, trigger := range state.Triggers {
+		if !validTriggerSpec(id, trigger.TriggerSpec) || !trigger.componentIntent.valid() ||
+			state.CoreBootstrapPending && trigger.Unsettled != "" {
+			return intent{}, errors.New("invalid Trigger intent")
+		}
+	}
+	if state.Watchdog != nil && (!state.Watchdog.valid() || state.CoreBootstrapPending && state.Watchdog.Unsettled != "") {
+		return intent{}, errors.New("invalid Watchdog intent")
+	}
+	return state, nil
 }
 
 func CheckStateRoot(dir string) error {

@@ -5,13 +5,12 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -34,11 +33,6 @@ type observedTestenv struct {
 	Mass, Supervisor      childproc.Identity
 	CorePID               int
 	Locks, Endpoints      []string
-}
-
-type observedTestenvProcess struct {
-	PID, Parent, Group int
-	Started            string
 }
 
 func TestTestenvCleanup(t *testing.T) {
@@ -147,7 +141,20 @@ func testenvHost(t *testing.T, mode, name string) {
 
 func observeTestenvHost(t *testing.T, mode, binary string) {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	dir, err := os.MkdirTemp("", "testenv-observer-")
+	require.NoError(t, err)
+	root := dir
+	settled := false
+	t.Cleanup(func() {
+		if !settled || t.Failed() {
+			t.Logf("preserving testenv observer root: %s", root)
+			return
+		}
+		if err := os.RemoveAll(root); err != nil {
+			t.Errorf("remove released testenv observer root %s: %v", root, err)
+		}
+	})
+	dir, err = filepath.EvalSymlinks(dir)
 	require.NoError(t, err)
 	temp := filepath.Join(dir, "temp")
 	require.NoError(t, os.Mkdir(temp, 0o700))
@@ -166,40 +173,65 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	require.NoError(t, cmd.Start())
 	host := &fixtureProcess{cmd: cmd, logs: log.Name(), done: make(chan struct{})}
-	var processes []observedTestenvProcess
+	hostIdentity := readLifecycleProcess(cmd.Process.Pid)
+	var processes []testenv.ObservedProcess
+	var instances []observedTestenv
 	t.Cleanup(func() {
+		if settled {
+			return
+		}
 		select {
 		case <-host.done:
 		default:
-			processes = append(processes, testenvDescendants(cmd.Process.Pid)...)
-			_ = cmd.Process.Kill()
+			descendants, err := testenvDescendants(hostIdentity)
+			if err != nil {
+				t.Errorf("snapshot testenv descendants before fallback: %v", err)
+			}
+			processes = append(processes, descendants...)
+			if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Errorf("kill testenv host: %v", err)
+			}
 			select {
 			case <-host.done:
 			case <-time.After(3 * time.Second):
 				t.Error("testenv observer could not reap its test host")
 			}
 		}
+		seen := make(map[testenv.ObservedProcess]bool)
 		for _, process := range processes {
-			if process.Started == "" || managedFixtureIdentity(process.PID) != process.Started {
+			if seen[process] {
 				continue
 			}
-			if group, err := syscall.Getpgid(process.PID); err != nil || group != process.Group {
-				continue
+			seen[process] = true
+			intervened, err := signalTestenvFallback(process)
+			if err != nil {
+				t.Error(err)
 			}
-			t.Errorf("testenv observer had to intervene after leak: %+v", process)
-			_ = syscall.Kill(process.PID, syscall.SIGKILL)
+			if intervened {
+				t.Errorf("testenv observer had to intervene after leak: pid=%d pgid=%d", process.PID, process.Group)
+			}
+		}
+		var releaseErr error
+		if !waitForFixtureCleanup(func() bool {
+			releaseErr = testenvReleaseError(host, processes, instances)
+			return releaseErr == nil
+		}, 3*time.Second) {
+			t.Errorf("testenv observer cleanup unconfirmed: %v", releaseErr)
 		}
 	})
 	go func() {
 		defer close(host.done)
 		host.err = cmd.Wait()
 	}()
+	require.Equal(t, os.Getpid(), hostIdentity.parent)
+	require.Equal(t, cmd.Process.Pid, hostIdentity.group)
+	require.NotEmpty(t, hostIdentity.birth)
+	require.NotEmpty(t, hostIdentity.entry)
 
 	names := []string{"host"}
 	if mode == "concurrent" {
 		names = []string{"left", "right"}
 	}
-	var instances []observedTestenv
 	for _, name := range names {
 		var record observedTestenv
 		path := filepath.Join(dir, name+".json")
@@ -207,11 +239,19 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 			data, err := os.ReadFile(path)
 			return err == nil && json.Unmarshal(data, &record) == nil
 		}, 18*time.Second, 30*time.Millisecond, "no resource record: %s", path)
-		require.True(t, strings.HasPrefix(record.Root, temp+string(os.PathSeparator)))
+		relative, err := filepath.Rel(temp, record.Root)
+		require.NoError(t, err)
+		require.True(t, filepath.IsLocal(relative) && relative != "." && filepath.Clean(record.Root) == record.Root)
+		for _, lock := range record.Locks {
+			relative, err := filepath.Rel(record.Root, lock)
+			require.NoError(t, err)
+			require.True(t, filepath.IsLocal(relative) && relative != "." && filepath.Clean(lock) == lock)
+		}
 		instances = append(instances, record)
 	}
 
-	processes = testenvDescendants(cmd.Process.Pid)
+	processes, err = testenvDescendants(hostIdentity)
+	require.NoError(t, err)
 	require.NotEmpty(t, processes)
 	for _, instance := range instances {
 		requireTestenvOwnership(t, cmd.Process.Pid, instance, processes)
@@ -243,30 +283,25 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 	default:
 		require.NoError(t, exit, "%s", output)
 	}
-	awaitTestenvRelease(t, processes)
-	require.ErrorIs(t, syscall.Kill(-cmd.Process.Pid, 0), syscall.ESRCH)
+	var releaseErr error
+	released := waitForFixtureCleanup(func() bool {
+		releaseErr = testenvReleaseError(host, processes, instances)
+		return releaseErr == nil
+	}, 40*time.Second)
+	require.True(t, released, "testenv teardown did not settle: %v", releaseErr)
 	for _, instance := range instances {
 		if mode == "kill" {
-			for _, path := range instance.Locks {
-				require.True(t, managedLockAvailable(path), "lock still held: %s", path)
-			}
 			require.NoError(t, os.RemoveAll(instance.Root))
 		}
 		require.NoDirExists(t, instance.Root)
-		for _, endpoint := range instance.Endpoints {
-			address, err := url.Parse(endpoint)
-			require.NoError(t, err)
-			listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", address.Host)
-			require.NoError(t, err, "listener still held: %s", address.Host)
-			require.NoError(t, listener.Close())
-		}
 	}
+	settled = true
 	t.Logf("observer mode=%s: process groups, locks, listeners and roots released after %s", mode, time.Since(releasedAt))
 }
 
-func requireTestenvOwnership(t *testing.T, host int, instance observedTestenv, processes []observedTestenvProcess) {
+func requireTestenvOwnership(t *testing.T, host int, instance observedTestenv, processes []testenv.ObservedProcess) {
 	t.Helper()
-	byPID := make(map[int]observedTestenvProcess, len(processes))
+	byPID := make(map[int]testenv.ObservedProcess, len(processes))
 	for _, process := range processes {
 		byPID[process.PID] = process
 	}
@@ -276,17 +311,19 @@ func requireTestenvOwnership(t *testing.T, host int, instance observedTestenv, p
 		require.Equal(t, host, process.Parent)
 		require.Equal(t, child.PGID, process.Group)
 		require.NotEmpty(t, child.ProcessStart)
-		require.NotEmpty(t, process.Started)
+		require.NotEmpty(t, process.Birth)
+		require.NotEmpty(t, process.Entry)
 	}
 	if instance.CorePID != 0 {
 		core := byPID[instance.CorePID]
 		require.Equal(t, instance.Supervisor.PID, core.Parent)
 		require.Equal(t, core.PID, core.Group)
-		require.NotEmpty(t, core.Started)
+		require.NotEmpty(t, core.Birth)
+		require.NotEmpty(t, core.Entry)
 	}
 	require.Condition(t, func() bool {
 		for _, process := range processes {
-			if process.Parent == instance.Supervisor.PID && process.PID != instance.CorePID && process.Started != "" {
+			if process.Parent == instance.Supervisor.PID && process.PID != instance.CorePID && process.Birth != "" && process.Entry != "" {
 				return true
 			}
 		}
@@ -332,51 +369,192 @@ func requireDistinctTestenvs(t *testing.T, left, right observedTestenv) {
 	}
 }
 
-func testenvDescendants(parent int) []observedTestenvProcess {
+func testenvDescendants(host lifecycleProcess) ([]testenv.ObservedProcess, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=").Output()
+	table, err := testenv.ObserveProcesses(ctx)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	children := make(map[int][]observedTestenvProcess)
-	for line := range strings.SplitSeq(string(output), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 3 {
-			continue
+	children := make(map[int][]testenv.ObservedProcess)
+	confirmed := false
+	for _, process := range table {
+		if process.PID == host.pid && process.Parent == host.parent && process.Group == host.group &&
+			host.birth != "" && host.entry != "" && process.Birth == host.birth && process.Entry == host.entry {
+			confirmed = true
 		}
-		pid, errPID := strconv.Atoi(fields[0])
-		ppid, errParent := strconv.Atoi(fields[1])
-		pgid, errGroup := strconv.Atoi(fields[2])
-		if errPID == nil && errParent == nil && errGroup == nil && pid > 1 && pgid > 1 {
-			children[ppid] = append(children[ppid], observedTestenvProcess{PID: pid, Parent: ppid, Group: pgid})
-		}
+		children[process.Parent] = append(children[process.Parent], process)
 	}
-	var out []observedTestenvProcess
-	queue := []int{parent}
+	if !confirmed {
+		return nil, fmt.Errorf("cannot confirm testenv host identity for descendant snapshot: pid=%d", host.pid)
+	}
+	var out []testenv.ObservedProcess
+	queue := []int{host.pid}
 	for len(queue) != 0 {
 		current := queue[0]
 		queue = queue[1:]
 		for _, process := range children[current] {
-			process.Started = managedFixtureIdentity(process.PID)
-			if process.Started != "" {
-				out = append(out, process)
-				queue = append(queue, process.PID)
+			out = append(out, process)
+			queue = append(queue, process.PID)
+		}
+	}
+	return out, nil
+}
+
+func signalTestenvFallback(process testenv.ObservedProcess) (bool, error) {
+	if process.PID <= 1 || process.Group <= 1 {
+		return false, errors.New("refusing fallback without a valid testenv PID and PGID")
+	}
+	if errors.Is(syscall.Kill(process.PID, 0), syscall.ESRCH) {
+		return false, nil
+	}
+	current := readLifecycleProcess(process.PID)
+	if process.Birth == "" || process.Entry == "" || current.birth != process.Birth ||
+		current.entry != process.Entry || current.group != process.Group {
+		return false, fmt.Errorf("refusing fallback for unconfirmed testenv identity pid=%d pgid=%d", process.PID, process.Group)
+	}
+	err := syscall.Kill(process.PID, syscall.SIGKILL)
+	if errors.Is(err, syscall.ESRCH) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("testenv fallback pid=%d: %w", process.PID, err)
+	}
+	return true, nil
+}
+
+func testenvReleaseError(host *fixtureProcess, processes []testenv.ObservedProcess, instances []observedTestenv) error {
+	select {
+	case <-host.done:
+	default:
+		return errors.New("testenv host Wait not confirmed")
+	}
+	if err := syscall.Kill(-host.cmd.Process.Pid, 0); !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("testenv host process group %d has not exited", host.cmd.Process.Pid)
+	}
+	for _, process := range processes {
+		if !errors.Is(syscall.Kill(process.PID, 0), syscall.ESRCH) ||
+			!errors.Is(syscall.Kill(-process.Group, 0), syscall.ESRCH) {
+			return fmt.Errorf("testenv PID %d or group %d has not exited", process.PID, process.Group)
+		}
+	}
+	for _, instance := range instances {
+		for _, process := range [][2]int{{instance.Mass.PID, instance.Mass.PGID},
+			{instance.Supervisor.PID, instance.Supervisor.PGID}, {instance.CorePID, instance.CorePID}} {
+			if process[0] > 1 && !errors.Is(syscall.Kill(process[0], 0), syscall.ESRCH) ||
+				process[1] > 1 && !errors.Is(syscall.Kill(-process[1], 0), syscall.ESRCH) {
+				return fmt.Errorf("reported testenv PID %d or group %d has not exited", process[0], process[1])
+			}
+		}
+		for _, path := range instance.Locks {
+			if err := probeTestenvLock(path); err != nil {
+				return fmt.Errorf("testenv lock not released: %s: %w", path, err)
+			}
+		}
+		for _, endpoint := range instance.Endpoints {
+			address, err := url.Parse(endpoint)
+			if err != nil {
+				return fmt.Errorf("invalid testenv endpoint: %w", err)
+			}
+			ip := net.ParseIP(address.Hostname())
+			if !ip.IsLoopback() || address.Port() == "" || address.Port() == "0" {
+				return fmt.Errorf("refusing non-loopback or unbound testenv release probe: %s", address.Host)
+			}
+			listener, err := net.Listen("tcp", address.Host)
+			if err != nil {
+				return fmt.Errorf("testenv listener %s not released: %w", address.Host, err)
+			}
+			if err := listener.Close(); err != nil {
+				return fmt.Errorf("close testenv release probe %s: %w", address.Host, err)
 			}
 		}
 	}
-	return out
+	return nil
 }
 
-func awaitTestenvRelease(t *testing.T, processes []observedTestenvProcess) {
-	t.Helper()
-	require.Eventually(t, func() bool {
-		for _, process := range processes {
-			if !errors.Is(syscall.Kill(process.PID, 0), syscall.ESRCH) ||
-				!errors.Is(syscall.Kill(-process.Group, 0), syscall.ESRCH) {
-				return false
-			}
+func probeTestenvLock(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("expected a regular lock file")
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return err
+	}
+	current, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, current) {
+		return errors.New("lock file changed during release probe")
+	}
+	return nil
+}
+
+func TestTestenvObserverFallbackVerifiesExitAndResources(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), "/bin/sleep", "60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	require.NoError(t, cmd.Start())
+	host := &fixtureProcess{cmd: cmd, done: make(chan struct{})}
+	go func() {
+		defer close(host.done)
+		host.err = cmd.Wait()
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		select {
+		case <-host.done:
+		case <-time.After(3 * time.Second):
+			t.Error("fallback regression could not reap its child")
 		}
-		return true
-	}, 40*time.Second, 50*time.Millisecond, "testenv children or groups remained after test host exit")
+	})
+	process := observeLifecycleProcess(t, cmd.Process.Pid, os.Getpid(), cmd.Process.Pid, "/bin/sleep")
+	confirmed := testenv.ObservedProcess{PID: process.pid, Parent: process.parent, Group: process.group, Birth: process.birth, Entry: process.entry}
+	unknown := confirmed
+	unknown.Birth = ""
+	intervened, err := signalTestenvFallback(unknown)
+	require.ErrorContains(t, err, "unconfirmed testenv identity")
+	require.False(t, intervened)
+	require.NoError(t, syscall.Kill(process.pid, 0))
+	require.ErrorContains(t, testenvReleaseError(host, nil, nil), "Wait not confirmed")
+
+	lockPath := filepath.Join(dir, "owner.lock")
+	lock, err := childproc.LockFile(lockPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Close() })
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	instances := []observedTestenv{{Root: dir, Locks: []string{lockPath}, Endpoints: []string{"http://" + listener.Addr().String()}}}
+	intervened, err = signalTestenvFallback(confirmed)
+	require.NoError(t, err)
+	require.True(t, intervened)
+	select {
+	case <-host.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("testenv child Wait exceeded fallback deadline")
+	}
+	var exit *exec.ExitError
+	require.ErrorAs(t, host.err, &exit)
+	require.Equal(t, syscall.SIGKILL, exit.Sys().(syscall.WaitStatus).Signal())
+	require.ErrorIs(t, syscall.Kill(process.pid, 0), syscall.ESRCH)
+	require.ErrorIs(t, syscall.Kill(-process.group, 0), syscall.ESRCH)
+	require.ErrorContains(t, testenvReleaseError(host, []testenv.ObservedProcess{confirmed}, instances), "lock not released")
+	require.DirExists(t, dir)
+	require.NoError(t, lock.Close())
+	require.ErrorContains(t, testenvReleaseError(host, []testenv.ObservedProcess{confirmed}, instances), "listener")
+	require.DirExists(t, dir)
+	require.NoError(t, listener.Close())
+	require.NoError(t, testenvReleaseError(host, []testenv.ObservedProcess{confirmed}, instances))
 }

@@ -102,6 +102,81 @@ func TestInitialDeploymentRetriesInterruptedTempReservation(t *testing.T) {
 	require.FileExists(t, filepath.Join(dir, stateFile))
 }
 
+func TestInvalidDeploymentIntentDoesNotCreateLock(t *testing.T) {
+	for _, test := range []struct {
+		name, content string
+		mode          os.FileMode
+	}{
+		{"malformed", `{"deploymentId":`, 0o600},
+		{"missing-fields", `{"deploymentId":"fixture"}`, 0o600},
+		{"invalid-bootstrap", `{"deploymentId":"fixture","revision":1,"restarts":{},"coreBootstrapPending":true,"running":true}`, 0o600},
+		{"invalid-mode", `{"deploymentId":"fixture","revision":1,"restarts":{}}`, 0o644},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := initialStateTestDir(t)
+			path := filepath.Join(dir, stateFile)
+			require.NoError(t, os.WriteFile(path, []byte(test.content), 0o600))
+			require.NoError(t, os.Chmod(path, test.mode))
+			before, err := os.Lstat(path)
+			require.NoError(t, err)
+			for _, create := range []bool{true, false} {
+				_, lock, err := openState(dir, create, nil, false, false)
+				if lock != nil {
+					require.NoError(t, lock.Close())
+				}
+				require.ErrorContains(t, err, "invalid deployment intent")
+				require.NoFileExists(t, filepath.Join(dir, lockFile))
+				entries, err := os.ReadDir(dir)
+				require.NoError(t, err)
+				require.Len(t, entries, 1)
+				after, err := os.Lstat(path)
+				require.NoError(t, err)
+				require.True(t, os.SameFile(before, after))
+				require.Equal(t, before.Mode(), after.Mode())
+				require.Equal(t, before.ModTime(), after.ModTime())
+				data, err := os.ReadFile(path)
+				require.NoError(t, err)
+				require.Equal(t, test.content, string(data))
+			}
+		})
+	}
+}
+
+func TestConcurrentInitialDeploymentRetainsOneIntent(t *testing.T) {
+	dir := initialStateTestDir(t)
+	type attempt struct {
+		state intent
+		lock  *os.File
+		err   error
+	}
+	start, results := make(chan struct{}), make(chan attempt, 2)
+	for range 2 {
+		go func() {
+			<-start
+			state, lock, err := openState(dir, true, nil, false, false)
+			results <- attempt{state, lock, err}
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	for _, result := range []attempt{first, second} {
+		if result.lock != nil {
+			t.Cleanup(func() { _ = result.lock.Close() })
+		}
+	}
+	if first.err != nil {
+		first, second = second, first
+	}
+	require.NoError(t, first.err)
+	require.ErrorIs(t, second.err, childproc.ErrLockHeld)
+	require.NotEmpty(t, first.state.DeploymentID)
+	require.NoError(t, first.lock.Close())
+	saved, lock, err := openState(dir, true, nil, false, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Close() })
+	require.Equal(t, first.state, saved)
+}
+
 func initialStateTestDir(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())

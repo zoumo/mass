@@ -215,7 +215,7 @@ func loadConfig(path string, section io.Reader, supervisorOrigin, managedDataDir
 		}
 	}
 	c.Sessions = sessions
-	if c.Sessions.Namespace == "" && supervisorOrigin != "" && external == nil {
+	if c.Sessions.Namespace == "" && supervisorOrigin != "" {
 		digest := sha256.Sum256([]byte(managedDataDir))
 		c.Sessions.Namespace = fmt.Sprintf("sa-%x", digest[:10])
 	}
@@ -311,7 +311,8 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 			return SessionsConfig{}, model.Problem("invalid_argument", "configuration contains duplicate sessions fields")
 		}
 		found = true
-		if _, ok := raw.(map[string]any); !ok {
+		mapping, ok := raw.(map[string]any)
+		if !ok {
 			return SessionsConfig{}, model.Problem("invalid_argument", "sessions must be a mapping")
 		}
 		decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
@@ -336,6 +337,14 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 				return SessionsConfig{}, model.Problem("invalid_argument", field.Name()+" contains an unknown field or invalid value")
 			}
 			return SessionsConfig{}, model.Problem("invalid_argument", "sessions contains unknown or invalid fields")
+		}
+		for key, value := range mapping {
+			if strings.EqualFold(key, "router") {
+				router, _ := value.(map[string]any)
+				for field := range router {
+					sessions.routerRuntimeExplicit = sessions.routerRuntimeExplicit || strings.EqualFold(field, "runtimeRef")
+				}
+			}
 		}
 		delete(fields, name)
 	}

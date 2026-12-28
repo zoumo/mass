@@ -38,6 +38,8 @@ type SessionsConfig struct {
 	Issue     sessionpkg.ExecutionProfile `mapstructure:"issue"`
 	Ticket    TicketSessionConfig         `mapstructure:"ticket"`
 	Namespace string                      `mapstructure:"namespace"`
+
+	routerRuntimeExplicit bool
 }
 
 type RouterSessionConfig struct {
@@ -1357,6 +1359,9 @@ func (s *Server) reconcileBinding(ctx context.Context, b sessionpkg.SessionBindi
 	case "dormant", "blocked":
 		s.requeueBinding(ctx, b)
 	case "pending":
+		if b.Role == "router" && s.config.SupervisorGeneration != "" && !s.config.Sessions.routerRuntimeExplicit {
+			return false, ""
+		}
 		unlock, locked := s.store.trySessionLifecycle(b.SessionUID)
 		if !locked {
 			return false, ""
