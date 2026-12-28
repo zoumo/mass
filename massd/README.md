@@ -1,6 +1,6 @@
 # Run the MASS daemon
 
-`massd` serves Runtime and Session operations over WebSocket JSON-RPC. Run it as a standalone daemon or embed it with [`massd.Start`](pkg/massd/instance.go). See the [Quick start](../docs/quick-start.md) for a local demonstration and the [Superagent guide](../superagent/README.md) for embedded setup.
+`massd` serves Runtime and Session operations over WebSocket JSON-RPC. Run it as a standalone daemon or embed it with [`massd.Start`](pkg/massd/instance.go). See the [Quick start](../docs/quick-start.md) for a local demonstration and [Connect Core to MASS](../superagent/README.md#connect-core-to-mass) for Superagent deployment with a shared or external daemon.
 
 ## Configure a standalone instance
 
@@ -30,8 +30,9 @@ The startup JSON lists both the logical WebSocket `url` and the physical `socket
 
 ### Use the per-user shared instance
 
-[Superagent local discovery](../superagent/README.md#connect-to-the-per-user-shared-massd)
-starts the companion `massd` on macOS and Linux. It uses
+On macOS and Linux, [Supervisor discovers or starts the companion `massd`](../superagent/README.md#connect-core-to-mass)
+when no explicit MASS connection is configured. Standalone Core opts in with
+`--shared-massd`. The shared daemon uses
 `~/.massd/run/massd.sock`, `~/.massd/run/token`, and `~/.massd/data`. It
 does not read the standalone `~/.mass/config.yaml` or adopt embedded
 data. The daemon stays up after Superagent and its launching terminal exit.
