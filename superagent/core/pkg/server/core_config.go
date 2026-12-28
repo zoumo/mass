@@ -238,6 +238,11 @@ func loadConfig(path string, section io.Reader, supervisorOrigin, managedDataDir
 		return c, model.Problem("invalid_argument", "dataDir is required and storageMaxPages must be nonnegative")
 	}
 	if supervisorOrigin != "" {
+		if c.ExternalURL != "" {
+			if _, err := c.mcpOrigin(); err != nil {
+				return c, err
+			}
+		}
 		c.Listen, c.ExternalURL = "127.0.0.1:0", supervisorOrigin
 	}
 	_, portNumber, err := httpaddress.SplitListen(c.Listen)
