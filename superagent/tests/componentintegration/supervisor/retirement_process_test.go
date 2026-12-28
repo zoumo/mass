@@ -226,7 +226,9 @@ func TestSupervisorRefusesIncompleteCoreBootstrapWithoutSeed(t *testing.T) {
 	require.Empty(t, readFixtureFile(t, process.stdout))
 	require.Contains(t, readFixtureFile(t, process.logs), "Core bootstrap requires a valid --core-config or a saved configuration")
 	require.ErrorIs(t, syscall.Kill(-process.cmd.Process.Pid, 0), syscall.ESRCH)
-	require.Equal(t, []byte(pending), []byte(readFixtureFile(t, statePath)))
+	if readFixtureFile(t, statePath) != pending {
+		t.Fatal("refused bootstrap rewrote the existing deployment record")
+	}
 	require.NoFileExists(t, filepath.Join(fixture.state, "core-config.json"))
 	require.NoFileExists(t, filepath.Join(fixture.state, "core-settled.json"))
 	require.NoDirExists(t, filepath.Join(fixture.home, ".massd"))

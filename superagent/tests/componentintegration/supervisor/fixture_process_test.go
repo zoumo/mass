@@ -123,23 +123,23 @@ func startCoreEntrypoint(t *testing.T, binary, mode, dir, config string, environ
 	return process
 }
 
-func (p *fixtureProcess) wait(t *testing.T) error {
+func (process *fixtureProcess) wait(t *testing.T) error {
 	t.Helper()
 	select {
-	case <-p.done:
-		return p.err
+	case <-process.done:
+		return process.err
 	case <-time.After(30 * time.Second):
-		t.Fatalf("Superagent did not exit: %s", readFixtureFile(t, p.logs))
+		t.Fatalf("Superagent did not exit: %s", readFixtureFile(t, process.logs))
 		return nil
 	}
 }
 
-func (p *fixtureProcess) startup(t *testing.T) processStartup {
+func (process *fixtureProcess) startup(t *testing.T) processStartup {
 	t.Helper()
-	return p.awaitStartup(t, 12*time.Second)
+	return process.awaitStartup(t, 12*time.Second)
 }
 
-func (p *fixtureProcess) awaitStartup(t *testing.T, timeout time.Duration) processStartup {
+func (process *fixtureProcess) awaitStartup(t *testing.T, timeout time.Duration) processStartup {
 	t.Helper()
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
@@ -147,23 +147,23 @@ func (p *fixtureProcess) awaitStartup(t *testing.T, timeout time.Duration) proce
 	defer ticker.Stop()
 	for {
 		var startup processStartup
-		data, _ := os.ReadFile(p.stdout)
-		if json.Unmarshal(data, &startup) == nil && (startup.Status == "ready" || (p.supervised && startup.Status == "listening")) {
-			if p.supervised {
-				p.mass.await(t, startup.Endpoint, "ready", "")
+		data, _ := os.ReadFile(process.stdout)
+		if json.Unmarshal(data, &startup) == nil && (startup.Status == "ready" || (process.supervised && startup.Status == "listening")) {
+			if process.supervised {
+				process.mass.await(t, startup.Endpoint, "ready", "")
 			}
 			return startup
 		}
 		var reason string
 		select {
-		case <-p.done:
-			reason = fmt.Sprintf("Superagent exited before publishing its startup record: %v", p.err)
+		case <-process.done:
+			reason = fmt.Sprintf("Superagent exited before publishing its startup record: %v", process.err)
 		case <-deadline.C:
 			reason = fmt.Sprintf("Superagent did not publish its startup record within %s", timeout)
 		case <-ticker.C:
 			continue
 		}
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", reason, readFixtureFile(t, p.stdout), readFixtureFile(t, p.logs))
+		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", reason, readFixtureFile(t, process.stdout), readFixtureFile(t, process.logs))
 	}
 }
 

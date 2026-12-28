@@ -160,7 +160,12 @@ func awaitManagementEndpoint(t *testing.T, process *fixtureProcess) string {
 
 func (fixture *serveFixture) request(t *testing.T, origin, path, credential string) (int, []byte) {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, origin+path, http.NoBody)
+	return fixture.requestWithContext(t.Context(), t, origin, path, credential)
+}
+
+func (fixture *serveFixture) requestWithContext(ctx context.Context, t *testing.T, origin, path, credential string) (int, []byte) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+path, http.NoBody)
 	require.NoError(t, err)
 	if credential != "" {
 		request.Header.Set("Authorization", "Bearer "+credential)

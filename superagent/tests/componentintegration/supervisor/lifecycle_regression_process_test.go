@@ -27,6 +27,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
+	"github.com/zoumo/mass/superagent/supervisor"
 )
 
 func TestSupervisorDWSPreflightParentLoss(t *testing.T) {
@@ -162,15 +163,15 @@ func TestServeFixtureFindsUnreadyCoreAfterSupervisorWait(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)), "Core did not pause before parent admission")
-	starting := fixture.awaitCore(t, endpoint, "starting", "").Core
-	require.Greater(t, starting.PID, 1)
+	starting := fixture.awaitStartingCorePID(ctx, t, endpoint)
 	require.Empty(t, process.dependents, "the cleanup observer must first see this generation after Supervisor Wait")
 
 	killManagedSupervisor(t, process)
 	require.True(t, process.captureFixtureDependents(t))
 	discovered := false
 	for _, owned := range process.dependents {
-		if owned.pid == starting.PID && owned.group == starting.PID {
+		if owned.pid == starting.PID && owned.group == starting.PID &&
+			strings.Contains(owned.entry, " --supervisor-generation "+starting.Generation+" ") {
 			discovered = true
 		}
 	}
@@ -184,6 +185,35 @@ func TestServeFixtureFindsUnreadyCoreAfterSupervisorWait(t *testing.T) {
 	address, err := new(net.ListenConfig).Listen(t.Context(), "tcp", strings.TrimPrefix(endpoint, "http://"))
 	require.NoError(t, err, "management listener was not released")
 	require.NoError(t, address.Close())
+}
+
+func (fixture *serveFixture) awaitStartingCorePID(ctx context.Context, t *testing.T, endpoint string) supervisor.CoreStatus {
+	t.Helper()
+	token := strings.TrimSpace(readFixtureFile(t, fixture.management))
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	var generation string
+	for ctx.Err() == nil {
+		code, body := fixture.requestWithContext(ctx, t, endpoint, supervisor.APIPrefix+"/status", token)
+		require.Equal(t, http.StatusOK, code)
+		var status supervisor.Status
+		require.NoError(t, json.Unmarshal(body, &status))
+		if status.Core.State == "starting" && status.Core.Generation != "" {
+			if generation == "" {
+				generation = status.Core.Generation
+			}
+			require.Equal(t, generation, status.Core.Generation, "the paused Core generation changed")
+			if status.Core.PID > 1 {
+				return status.Core
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	t.Fatalf("paused Core generation %q did not publish its PID: %v", generation, ctx.Err())
+	return supervisor.CoreStatus{}
 }
 
 func (fixture *serveFixture) fillStderrPipe(ctx context.Context, t *testing.T, endpoint string, writer *os.File, marker string) {
