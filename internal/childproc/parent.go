@@ -43,23 +43,7 @@ func RunWithParent(ctx context.Context, expected int, grace time.Duration, run f
 	}
 	finished := make(chan struct{})
 	settled := make(chan struct{})
-	go func() {
-		defer close(settled)
-		ticker := time.NewTicker(parentPollInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-finished:
-				parent.settleGroup(finished, grace)
-				return
-			case <-parent.lost:
-				parent.settleGroup(finished, grace)
-				return
-			case <-ticker.C:
-				_ = parent.Check()
-			}
-		}
-	}()
+	go parent.watch(finished, settled, grace)
 	result := run(ctx, parent)
 	close(finished)
 	<-settled
@@ -164,7 +148,29 @@ func (parent *Parent) ownsGroup() bool {
 	return err == nil && session == parent.group && unix.Getpgrp() == parent.group
 }
 
-func (parent *Parent) settleGroup(finished <-chan struct{}, grace time.Duration) {
+func (parent *Parent) watch(finished <-chan struct{}, settled chan<- struct{}, grace time.Duration) {
+	ticker := time.NewTicker(parentPollInterval)
+	for {
+		select {
+		case <-finished:
+		case <-parent.lost:
+		case <-ticker.C:
+			_ = parent.Check()
+			continue
+		}
+		break
+	}
+	ticker.Stop()
+	if !parent.settleGroup(finished, grace) {
+		if parent.ownsGroup() {
+			_ = unix.Kill(-parent.group, unix.SIGKILL)
+		}
+		os.Exit(1)
+	}
+	close(settled)
+}
+
+func (parent *Parent) settleGroup(finished <-chan struct{}, grace time.Duration) bool {
 	ticker := time.NewTicker(observationInterval)
 	defer ticker.Stop()
 	deadline := time.NewTimer(grace)
@@ -180,7 +186,7 @@ func (parent *Parent) settleGroup(finished <-chan struct{}, grace time.Duration)
 		if finished == nil {
 			idle, err := groupIdle(parent.group, parent.group)
 			if err == nil && idle {
-				return
+				return true
 			}
 			if !termSent && parent.ownsGroup() {
 				_ = unix.Kill(-parent.group, unix.SIGTERM)
@@ -192,10 +198,7 @@ func (parent *Parent) settleGroup(finished <-chan struct{}, grace time.Duration)
 			finished = nil
 		case <-ticker.C:
 		case <-deadline.C:
-			if parent.ownsGroup() {
-				_ = unix.Kill(-parent.group, unix.SIGKILL)
-			}
-			os.Exit(1)
+			return false
 		}
 	}
 }
