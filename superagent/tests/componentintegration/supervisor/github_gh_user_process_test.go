@@ -174,8 +174,10 @@ func TestSupervisorGitHubGHUserFailsClosed(t *testing.T) {
 			stopSupervisorFixture(t, process, endpoint)
 			requireCoreReaped(t, core)
 			logs := readFixtureFile(t, process.logs)
+			if strings.Contains(logs, wrongToken) {
+				t.Fatal("credential value found in logs")
+			}
 			require.Contains(t, logs, scenario.wantError)
-			require.False(t, strings.Contains(logs, wrongToken), "credential value found in logs")
 			require.Equal(t, scenario.accountLookups, lookups.Load() > 0)
 		})
 	}
