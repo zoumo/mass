@@ -36,7 +36,7 @@ license: Apache-2.0
 
 - [ADR-0001：暂不预设业务消息容量限制](adr/0001-defer-http-capacity-limits.md)。
 - [ADR-0002：允许 MCP HTTP 请求头使用字面值](adr/0002-mcp-http-header-values.md)。
-- [ADR-0003：启动时登记默认 Claude 和 Codex Runtime](adr/0003-register-default-runtimes.md)。
+- [ADR-0003：发现并登记默认 Claude 和 Codex Runtime](adr/0003-register-default-runtimes.md)。
 - [ADR-0004：massd 的测试分层与验收边界](adr/0004-massd-test-layers.md)。
 - [ADR-0005：Superagent 的测试分层与验收边界](adr/0005-superagent-test-layers.md)。
 - [ADR-0006：按 SDK 对象管理运行与会话，按持久身份恢复](adr/0006-runtime-core.md)。

@@ -31,7 +31,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	instance, err := massd.Start(ctx, massd.Options{
-		DataDir: t.TempDir(), Transport: transport.Options{WriteTimeout: time.Second},
+		DataDir: t.TempDir(), ExplicitRuntimesOnly: true, Transport: transport.Options{WriteTimeout: time.Second},
 	})
 	require.NoError(t, err)
 	server := httptest.NewServer(instance.Handler())

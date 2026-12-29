@@ -9,11 +9,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 // entrypointDaemon records one process incarnation, including restarts on
@@ -50,9 +54,7 @@ func (s *entrypointSuite) startDaemon(expectedShutdown string, envOverrides ...s
 	s.url = ""
 	d := &entrypointDaemon{cmd: exec.CommandContext(s.daemonCtx, app, "--config", s.config, "--data", s.data)}
 	d.cmd.Dir = filepath.Dir(s.config)
-	if len(envOverrides) > 0 {
-		d.cmd.Env = append(d.cmd.Environ(), envOverrides...)
-	}
+	setIsolatedDaemonEnv(t, d.cmd, envOverrides...)
 	d.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	d.cmd.Stderr = &d.stderr
 	out, err := d.cmd.StdoutPipe()
@@ -77,6 +79,36 @@ func (s *entrypointSuite) startDaemon(expectedShutdown string, envOverrides ...s
 	s.Require().NotEmpty(d.url, "daemon readiness must include a listener")
 	s.url = d.url
 	t.Logf("owned daemon ready: pid=%d url=%s", d.cmd.Process.Pid, d.url)
+}
+
+func setIsolatedDaemonEnv(t *testing.T, cmd *exec.Cmd, overrides ...string) {
+	t.Helper()
+	cmd.Env = append(cmd.Environ(), "HOME="+t.TempDir(), "PATH="+t.TempDir())
+	cmd.Env = append(cmd.Env, overrides...)
+}
+
+func TestEntrypointDaemonIsolatesAmbientEnvironment(t *testing.T) {
+	for _, backend := range []string{"sqlite", "file"} {
+		t.Run(backend, func(t *testing.T) {
+			home, executableDir := t.TempDir(), t.TempDir()
+			codexLog := installVersionCLI(t, executableDir, "codex", "codex-cli 99.0.0", "")
+			claudeLog := installVersionCLI(t, executableDir, "claude", "99.0.0 (Claude Code)", "")
+			t.Setenv("HOME", home)
+			t.Setenv("PATH", executableDir)
+			t.Cleanup(func() {
+				assert.NoFileExists(t, codexLog)
+				assert.NoFileExists(t, claudeLog)
+			})
+			s := &entrypointSuite{backend: backend}
+			s.SetT(t)
+			s.SetupTest()
+			assert.False(t, slices.Contains(s.daemon.cmd.Environ(), "HOME="+home), "daemon HOME must not come from its parent")
+			client := fixture.NewRPCClient(t, s.url, "")
+			var runtimes []resource.Runtime
+			s.Require().NoError(client.ListRuntimes(fixture.Context(t), resource.RuntimeQuery{}, &runtimes))
+			assert.Empty(t, runtimes)
+		})
+	}
 }
 
 func (d *entrypointDaemon) stop(t *testing.T, expectedShutdown string) bool {

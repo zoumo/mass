@@ -30,6 +30,7 @@ func TestMetadataBackendStartupFailures(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, app, "--config", config, "--data", dir)
+			setIsolatedDaemonEnv(t, cmd)
 			var out bytes.Buffer
 			cmd.Stdout = &out
 			err := cmd.Run()

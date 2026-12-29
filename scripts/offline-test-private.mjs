@@ -10,6 +10,20 @@ const privateGoTests = [
     privateAccess: 'Run the daemon command with isolated state and a real Unix listener, then use the CLI entry point.',
     moveWhen: 'A daemon and CLI process fixture supports a dedicated authenticated Unix socket.',
   },
+  ...[
+    'TestRuntimeDiscoveryPreservesConcurrentRuntimeCreation',
+    'TestRuntimeDiscoveryLateInstallAndIsolation',
+    'TestRuntimeDiscoveryProcessFailures',
+    'TestRuntimeDiscoveryCanceledStartupReleasesStore',
+  ].map(test => ({
+    package: 'massd/pkg/massd',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'massd instance Runtime discovery',
+    privateAccess: 'Control a discovery round or read back Service state while exercising SDK probes and metadata storage.',
+    moveWhen: 'A public instance fixture controls discovery timing and can assert the same RPC and process outcomes.',
+  })),
   {
     package: 'superagent/core/pkg/server',
     test: 'TestUnixSocketExternalMassd',

@@ -67,7 +67,7 @@ func TestDataDirectoryHasOneWriterAcrossPathAliases(t *testing.T) {
 	c := fixture.NewRPCClient(t, ready.URL, "")
 	var rows []resource.Runtime
 	require.NoError(t, c.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &rows))
-	require.Len(t, rows, 2)
+	require.Empty(t, rows)
 	before := snapshotTree(t, data)
 
 	secondCtx, secondCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -107,11 +107,11 @@ func TestDataDirectoryHasOneWriterAcrossPathAliases(t *testing.T) {
 func environmentWithHome(home string) []string {
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "HOME=") {
+		if !strings.HasPrefix(entry, "HOME=") && !strings.HasPrefix(entry, "PATH=") {
 			env = append(env, entry)
 		}
 	}
-	return append(env, "HOME="+home)
+	return append(env, "HOME="+home, "PATH="+home)
 }
 
 type lockedBuffer struct {

@@ -15,7 +15,7 @@ import (
 )
 
 func TestRuntimeDeclarationsRestart(t *testing.T) {
-	options := Options{DataDir: t.TempDir(), Transport: transport.Options{WriteTimeout: time.Second}}
+	options := Options{DataDir: t.TempDir(), ExplicitRuntimesOnly: true, Transport: transport.Options{WriteTimeout: time.Second}}
 	open := func(entries ...RuntimeDeclaration) *Instance {
 		t.Helper()
 		options.Runtimes = entries
@@ -42,7 +42,7 @@ func TestRuntimeDeclarationsRestart(t *testing.T) {
 	require.NoError(t, err)
 	before, err := first.service.ListRuntimes(resource.RuntimeQuery{})
 	require.NoError(t, err)
-	require.Len(t, before, 3)
+	require.Len(t, before, 2)
 	require.NoError(t, first.Shutdown(t.Context()))
 
 	second := open(worker, codex)
@@ -75,7 +75,7 @@ func TestRuntimeDeclarationsRestart(t *testing.T) {
 	last := open()
 	remaining, err := last.service.ListRuntimes(resource.RuntimeQuery{})
 	require.NoError(t, err)
-	require.Len(t, remaining, 3)
+	require.Len(t, remaining, 2)
 	require.Contains(t, remaining, manual)
 	require.Contains(t, remaining, custom)
 }

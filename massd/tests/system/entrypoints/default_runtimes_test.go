@@ -3,10 +3,12 @@ package entrypoints_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
@@ -57,71 +60,176 @@ func TestDefaultRuntimeRegistration(t *testing.T) {
 	for _, backend := range []string{"sqlite", "file"} {
 		t.Run(backend, func(t *testing.T) {
 			data := t.TempDir()
-			env := []string{"HOME=" + t.TempDir(), "PATH=" + t.TempDir(), "PEER_KIND=codex", "PEER_DIR=" + t.TempDir()}
+			home, path, fallback, native := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+			env := []string{"HOME=" + home, "PATH=" + path + ":" + fallback, "PEER_KIND=codex", "PEER_DIR=" + native}
 			c, url, stop := defaultRuntimeDaemon(t, backend, data, env)
-			out, err := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "runtime", "list").CombinedOutput()
-			require.NoError(t, err, string(out))
-			var runtimes []resource.Runtime
-			require.NoError(t, json.Unmarshal(out, &runtimes))
-			require.Len(t, runtimes, 2)
-			byName := map[string]resource.Runtime{}
-			for _, r := range runtimes {
-				byName[r.Metadata.Name] = r
-				require.Equal(t, r.Metadata.Name, r.Spec.Type)
-				require.Equal(t, runtime.Config{}, r.Spec.Config)
-				require.Equal(t, agent.PermissionPresetFullAccess, r.Spec.PermissionPreset)
-				require.Equal(t, "stopped", r.Status.State)
-				require.NotEmpty(t, r.Metadata.UID)
+			list := func() []resource.Runtime {
+				t.Helper()
+				out, err := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "runtime", "list").CombinedOutput()
+				require.NoError(t, err, string(out))
+				var runtimes []resource.Runtime
+				require.NoError(t, json.Unmarshal(out, &runtimes))
+				return runtimes
 			}
-			require.Contains(t, byName, "claude")
-			require.Contains(t, byName, "codex")
-			for _, name := range []string{"claude", "codex"} {
-				output, startErr := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "runtime", "start", name).CombinedOutput()
-				require.Error(t, startErr, string(output))
-				require.Contains(t, string(output), "agent_executable_unavailable")
-				require.Contains(t, string(output), `"`+name+`"`)
-			}
+			require.Empty(t, list())
+			remote := runtime.Config{"connect": map[string]any{"url": "unix://" + filepath.Join(home, "never-dial.sock")}}
+			var alias resource.Runtime
+			require.NoError(t, c.CreateRuntime(fixture.Context(t), resource.Runtime{
+				Metadata: resource.Metadata{Name: "external"},
+				Spec:     resource.RuntimeSpec{Type: "codex", Config: remote},
+			}, &alias))
+			var local resource.Runtime
+			require.NoError(t, c.CreateRuntime(fixture.Context(t), resource.Runtime{
+				Metadata: resource.Metadata{Name: "local"},
+				Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+					"launch": map[string]any{"executable": filepath.Join(path, "codex")},
+				}},
+			}, &local))
+			stop()
 
-			out, err = exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "runtime", "update", "codex", "--executable", peer, "--permission-preset", "manualReview").CombinedOutput()
+			codexLog := installVersionCLI(t, path, "codex", "codex-cli 99.0.0", peer)
+			fallbackLog := installVersionCLI(t, fallback, "codex", "codex-cli 98.0.0", peer)
+			var excludedLogs []string
+			for _, command := range []string{"agy", "pi", "opencode"} {
+				excludedLogs = append(excludedLogs, installVersionCLI(t, path, command, "unused", ""))
+			}
+			c, url, stop = defaultRuntimeDaemon(t, backend, data, env)
+			var original resource.Runtime
+			runtimes := list()
+			require.Len(t, runtimes, 3)
+			require.Contains(t, runtimes, alias)
+			require.Contains(t, runtimes, local)
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &original))
+			assertDiscoveredRuntime(t, original, "codex")
+			require.NoFileExists(t, filepath.Join(native, "wire.jsonl"))
+			assertProbeCount(t, codexLog, 1)
+			require.NoFileExists(t, fallbackLog)
+
+			out, err := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "runtime", "update", "codex", "--executable", peer, "--permission-preset", "manualReview").CombinedOutput()
 			require.NoError(t, err, string(out))
 			var edited resource.Runtime
 			require.NoError(t, json.Unmarshal(out, &edited))
-			require.Equal(t, byName["codex"].Metadata.UID, edited.Metadata.UID)
+			require.Equal(t, original.Metadata.UID, edited.Metadata.UID)
 			require.Equal(t, agent.PermissionPresetManualReview, edited.Spec.PermissionPreset)
 			require.Equal(t, peer, edited.Spec.Config["launch"].(map[string]any)["executable"])
 			require.NoError(t, c.StartRuntime(fixture.Context(t), "codex", &resource.Runtime{}))
 			require.NoError(t, c.StopRuntime(fixture.Context(t), "codex", &resource.Runtime{}))
 			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &edited))
 
+			stop()
+
+			claudeLog := installVersionCLI(t, path, "claude", clipeer.VersionOutput, "")
+			c, url, stop = defaultRuntimeDaemon(t, backend, data, env)
+			require.Len(t, list(), 4)
+			var got resource.Runtime
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "claude", &got))
+			assertDiscoveredRuntime(t, got, "claude")
+			got = resource.Runtime{}
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &got))
+			require.Equal(t, edited, got)
+			assertProbeCount(t, codexLog, 1)
+			assertProbeCount(t, claudeLog, 1)
 			require.NoError(t, c.DeleteRuntime(fixture.Context(t), "claude"))
 			var replacement resource.Runtime
 			require.NoError(t, c.CreateRuntime(fixture.Context(t), resource.Runtime{
 				Metadata: resource.Metadata{Name: "claude"},
-				Spec:     resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": peer}}},
+				Spec:     resource.RuntimeSpec{Type: "codex", Config: remote},
 			}, &replacement))
-			stop()
-
-			c, _, stop = defaultRuntimeDaemon(t, backend, data, env)
-			var got resource.Runtime
-			require.NoError(t, c.GetRuntime(fixture.Context(t), "claude", &got))
-			require.Equal(t, replacement, got)
-			got = resource.Runtime{}
-			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &got))
-			require.Equal(t, edited, got)
 			require.NoError(t, c.DeleteRuntime(fixture.Context(t), "codex"))
 			stop()
 
-			c, _, _ = defaultRuntimeDaemon(t, backend, data, env)
+			c, _, stop = defaultRuntimeDaemon(t, backend, data, env)
 			got = resource.Runtime{}
 			require.NoError(t, c.GetRuntime(fixture.Context(t), "claude", &got))
 			require.Equal(t, replacement, got)
 			got = resource.Runtime{}
 			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &got))
 			require.NotEqual(t, edited.Metadata.UID, got.Metadata.UID)
-			require.Equal(t, byName["codex"].Spec, got.Spec)
-			require.Equal(t, "stopped", got.Status.State)
+			require.Equal(t, original.Spec, got.Spec)
+			assertDiscoveredRuntime(t, got, "codex")
+			assertProbeCount(t, codexLog, 2)
+			assertProbeCount(t, claudeLog, 1)
+			require.NoFileExists(t, fallbackLog)
+			for _, log := range excludedLogs {
+				require.NoFileExists(t, log)
+			}
+
+			require.NoError(t, os.Remove(filepath.Join(path, "codex")))
+			require.NoError(t, os.Remove(filepath.Join(fallback, "codex")))
+			require.ErrorContains(t, c.StartRuntime(fixture.Context(t), "codex", nil), "agent_executable_unavailable")
+			stop()
+			c, url, stop = defaultRuntimeDaemon(t, backend, data, env)
+			require.Contains(t, list(), got)
+			require.NoError(t, c.DeleteRuntime(fixture.Context(t), "codex"))
+			stop()
+
+			_, url, _ = defaultRuntimeDaemon(t, backend, data, env)
+			require.ElementsMatch(t, []resource.Runtime{alias, local, replacement}, list())
 		})
 	}
+}
+
+func installVersionCLI(t *testing.T, path, command, version, peer string) string {
+	t.Helper()
+	log := filepath.Join(path, command+".probes")
+	business := "exit 79"
+	if peer != "" {
+		business = fmt.Sprintf("printf x >> '%s'\nexec '%s' \"$@\"", filepath.Join(path, command+".business"), peer)
+	}
+	source := fmt.Sprintf("#!/bin/sh\nif [ \"$#\" = 1 ] && [ \"$1\" = --version ]; then\n  printf x >> '%s'\n  printf '%%s\\n' '%s'\n  exit\nfi\n%s\n", log, version, business)
+	require.NoError(t, os.WriteFile(filepath.Join(path, command), []byte(source), 0o700))
+	return log
+}
+
+func TestDefaultRuntimeImplicitLaunchRechecksPATH(t *testing.T) {
+	peer := fixtureBinary(t, "ticket14-recovery-peer")
+	first, next, path := t.TempDir(), t.TempDir(), t.TempDir()
+	firstLog := installVersionCLI(t, first, "codex", "codex-cli 99.0.0", peer)
+	nextLog := installVersionCLI(t, next, "codex", "codex-cli 99.0.1", peer)
+	link := filepath.Join(path, "codex")
+	require.NoError(t, os.Symlink(filepath.Join(first, "codex"), link))
+	env := []string{"HOME=" + t.TempDir(), "PATH=" + path, "PEER_KIND=codex", "PEER_DIR=" + t.TempDir()}
+	c, _, _ := defaultRuntimeDaemon(t, "sqlite", t.TempDir(), env)
+	assertProbeCount(t, firstLog, 1)
+	require.NoFileExists(t, nextLog)
+	replacement := link + ".next"
+	require.NoError(t, os.Symlink(filepath.Join(next, "codex"), replacement))
+	require.NoError(t, os.Rename(replacement, link))
+	ctx := fixture.Context(t)
+	require.NoError(t, c.StartRuntime(ctx, "codex", nil))
+	require.ErrorContains(t, c.DeleteRuntime(ctx, "codex"), "conflict")
+	require.NoError(t, c.StopRuntime(ctx, "codex", nil))
+	assertProbeCount(t, filepath.Join(next, "codex.business"), 1)
+	require.NoFileExists(t, filepath.Join(first, "codex.business"))
+	require.NoFileExists(t, nextLog)
+
+	explicit := filepath.Join(first, "codex")
+	require.NoError(t, os.Chmod(explicit, 0o777))
+	require.NoError(t, c.UpdateRuntime(ctx, "codex", resource.RuntimeSpec{
+		Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": explicit}},
+	}, nil))
+	require.NoError(t, c.StartRuntime(ctx, "codex", nil))
+	require.NoError(t, c.StopRuntime(ctx, "codex", nil))
+	assertProbeCount(t, filepath.Join(first, "codex.business"), 1)
+	assertProbeCount(t, firstLog, 1)
+	require.NoFileExists(t, nextLog)
+}
+
+func assertProbeCount(t *testing.T, path string, count int) {
+	t.Helper()
+	probes, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, strings.Repeat("x", count), string(probes))
+}
+
+func assertDiscoveredRuntime(t *testing.T, item resource.Runtime, name string) {
+	t.Helper()
+	require.Equal(t, name, item.Metadata.Name)
+	require.NotEmpty(t, item.Metadata.UID)
+	require.Equal(t, resource.RuntimeSpec{
+		Type: name, Config: runtime.Config{}, PermissionPreset: agent.PermissionPresetFullAccess,
+	}, item.Spec)
+	require.Equal(t, "stopped", item.Status.State)
 }
 
 func TestDefaultRuntimeSessionPermissions(t *testing.T) {
@@ -144,7 +252,11 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				work, err := filepath.EvalSymlinks(t.TempDir())
 				require.NoError(t, err)
 				native, home, path := t.TempDir(), t.TempDir(), t.TempDir()
-				require.NoError(t, os.Symlink(peer, filepath.Join(path, kind)))
+				version := clipeer.VersionOutput
+				if kind == "codex" {
+					version = "codex-cli 99.0.0"
+				}
+				installVersionCLI(t, path, kind, version, peer)
 				config, err := filepath.EvalSymlinks(t.TempDir())
 				require.NoError(t, err)
 				project := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(work, "-"))

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -263,6 +264,48 @@ func TestSupervisorServeZeroConfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	require.NoError(t, fixture.rpc(t).Initialize(ctx, nil, nil))
+	var runtimes []resource.Runtime
+	require.NoError(t, fixture.rpc(t).ListRuntimes(ctx, resource.RuntimeQuery{}, &runtimes))
+	require.Empty(t, runtimes)
+}
+
+func TestSupervisorServeDiscoversSharedRuntimes(t *testing.T) {
+	fixture := newServeFixture(t)
+	for _, cli := range []struct{ name, version string }{
+		{"codex", "codex-cli 99.0.0"}, {"claude", "99.0.0 (Claude Code)"},
+	} {
+		source := fmt.Sprintf("#!/bin/sh\nif [ \"$#\" = 1 ] && [ \"$1\" = --version ]; then\n  printf x >> '%s'\n  printf '%%s\\n' '%s'\nelse\n  printf x >> '%s'\n  exit 79\nfi\n",
+			filepath.Join(fixture.root, cli.name+".probes"), cli.version, filepath.Join(fixture.root, cli.name+".business"))
+		require.NoError(t, os.WriteFile(filepath.Join(fixture.home, cli.name), []byte(source), 0o700))
+	}
+	process, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
+	first := fixture.awaitCore(t, endpoint, "ready", "")
+	require.Equal(t, "configured", first.ExecutionState)
+	identity := fixture.identity(t)
+	rpc := fixture.rpc(t)
+	var before []resource.Runtime
+	require.NoError(t, rpc.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &before))
+	require.Len(t, before, 2)
+	for _, item := range before {
+		require.Contains(t, []string{"claude", "codex"}, item.Metadata.Name)
+		require.Equal(t, resource.RuntimeSpec{
+			Type: item.Metadata.Name, Config: runtime.Config{}, PermissionPreset: agent.PermissionPresetFullAccess,
+		}, item.Spec)
+		require.Equal(t, "stopped", item.Status.State)
+	}
+	fixture.cli(t, endpoint, "restart-core", "--request-id", "discovery-reuse")
+	second := fixture.awaitCore(t, endpoint, "ready", first.Core.Generation)
+	require.Equal(t, "configured", second.ExecutionState)
+	require.Equal(t, identity, fixture.identity(t))
+	var after []resource.Runtime
+	require.NoError(t, rpc.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &after))
+	require.Equal(t, before, after)
+	for _, name := range []string{"claude", "codex"} {
+		require.Equal(t, "x", readFixtureFile(t, filepath.Join(fixture.root, name+".probes")))
+		require.NoFileExists(t, filepath.Join(fixture.root, name+".business"))
+	}
+	stopSupervisorFixture(t, process, endpoint)
+	requireCoreReaped(t, second.Core)
 }
 
 func TestSupervisorServeExplicitMASSDoesNotFallBack(t *testing.T) {

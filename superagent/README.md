@@ -232,7 +232,9 @@ On macOS and Linux, install `superagent` alongside the companion `massd`.
 Without a `massd` reference, Supervisor discovers or starts that instance.
 Standalone Core requires `--shared-massd` to do the same. Stopping either
 does not stop [the shared daemon](../massd/README.md#use-the-per-user-shared-instance).
-Create Runtimes in MASS; a fresh shared daemon does not create Runtime records.
+Configure Runtimes in MASS. The shared daemon
+[adds missing default Runtimes for discoverable CLIs](../massd/README.md#configure-runtime-and-session-defaults)
+without modifying existing records.
 Namespace each deployment separately; credentials grant access beyond a namespace.
 
 For an external daemon, set `massd.endpoint` to its WebSocket RPC address
