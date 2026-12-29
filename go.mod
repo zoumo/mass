@@ -22,7 +22,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/wal v1.2.1
 	github.com/yuin/goldmark v1.8.8
-	github.com/zoumo/agent-sdk-go v0.3.3-0.20261227080837-5a9db753b71d
+	github.com/zoumo/agent-sdk-go v0.3.3-0.20261229163820-c7601cf1e26c
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.47.0
