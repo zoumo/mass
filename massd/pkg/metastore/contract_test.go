@@ -551,9 +551,10 @@ func TestStartupCorrectsUnfamiliarStoredSessionState(t *testing.T) {
 
 			config := metastore.Config{Backend: name}
 			instance, err := massd.Start(t.Context(), massd.Options{
-				DataDir:   dir,
-				MetaStore: config,
-				Transport: transport.Options{WriteTimeout: massd.DefaultWriteTimeout},
+				ExplicitRuntimesOnly: true,
+				DataDir:              dir,
+				MetaStore:            config,
+				Transport:            transport.Options{WriteTimeout: massd.DefaultWriteTimeout},
 			})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, instance.Shutdown(context.Background())) })

@@ -55,11 +55,11 @@ func (webSocketAuthSuite *WebSocketAuthSuite) TestAuthenticatedDaemon() {
 	cmd := exec.CommandContext(ctx, app, "--data", filepath.Join(owned, "data"), "--listen", "127.0.0.1:0", "--token-file", tokenPath, "--tls-cert", certPath, "--tls-key", keyPath, "--session-idle-timeout", "5s")
 	// Isolate daemon default configuration without relying on a particular CLI flag.
 	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "HOME=") {
+		if !strings.HasPrefix(entry, "HOME=") && !strings.HasPrefix(entry, "PATH=") {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "HOME="+owned)
+	cmd.Env = append(cmd.Env, "HOME="+owned, "PATH="+owned)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -109,7 +109,7 @@ func (webSocketAuthSuite *WebSocketAuthSuite) TestAuthenticatedDaemon() {
 	require.Nil(t, rpc.Error)
 	var rows []resource.Runtime
 	require.NoError(t, json.Unmarshal(rpc.Result, &rows))
-	require.Len(t, rows, 2)
+	require.Empty(t, rows)
 	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
 	require.NoError(t, cmd.Wait())
 	waited = true

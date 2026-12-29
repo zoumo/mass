@@ -85,7 +85,11 @@ Service 以读取快照的 resourceVersion 提交完整资源；冲突后重新�
 
 Service 保存 spec.type 和 spec.config。资源创建与配置更新调用 RuntimeRegistry.validateConfig(type, config) 校验配置；校验失败直接返回错误，校验成功只保存资源，不创建 Core、不启动 Agent，也不修改当前运行实例。RuntimeType 为开放字符串，RuntimeConfig 为 `{ launch?: RuntimeLaunch } | { connect: { url } }` 封闭联合体（空对象等价于 `{"launch":{}}`）；各具体类型在共享联合体内决定支持项与校验规则，具体约定与校验责任见[运行时配置](../runtime/design.md#配置与恢复)。未知类型和不合法配置明确失败，不能任意透传原生参数。
 
-应用入口在状态校正完成后、开放业务接口前，通过 RuntimeService 登记缺失的 `claude` 和 `codex`。两个实例的名称与类型相同，初始 `config` 为空对象，`permissionPreset` 为 `fullAccess`，状态为 `stopped`。按名称独立判断是否登记，同名存在则跳过。登记失败时中止启动，再次启动补齐缺项。登记后的实例使用相同的 Runtime CRUD、引用和释放检查。删除后的名称在下一次服务启动时补齐。决策见 [ADR-0003](../../adr/0003-register-default-runtimes.md)。
+独立与普通共享实例在状态校正和显式 Go 声明登记后、开放业务接口前，扫描标准名称 `claude` 和 `codex`，不扫描其他名称或类型。空库与非空库均适用。显式声明保留名称，重复声明或与存量 type/config 冲突时启动失败。任意同名存量资源都不触发探测且不改写，异名资源不阻止登记。显式仅声明实例不扫描或计时；连接外部实例的调用方只连接，不启动本地实例。
+
+仅对确认为不存在的名称并行执行 SDK 安装发现，共用 2 秒探测期限，每个缺项最多启动一个版本进程，不构造 Core、不打开 Session。未安装、不可信、版本无效、不支持或超时仅跳过该项；只诊断名称、原因和耗时，不记录路径或原生输出。探测清理完毕后串行提交期限内的有效结果：名称与类型相同，初始 `config` 为空对象，权限为 `fullAccess`，状态为 `stopped`。不持久化观察到的路径或版本。与人工创建冲突时重新读取，同名已存在则保留原项。存储异常不是“不存在”：首轮中止启动，周期扫描结束该轮并在下一轮重试，不撤销已经提交的资源。
+
+一个实例仅有一条扫描循环，前一轮完成 5 分钟后才开始下一轮，复用实例不会开始新的循环。实例关闭时取消并等待在途探测及写入收尾，再关闭存储；取消后不提交迟到的结果。登记后沿用普通 Runtime CRUD、引用和释放检查。CLI 卸载不移除条目；合法删除后如果仍可发现该 CLI，后续扫描以新 UID 和默认值重新创建。决策见 [ADR-0003](../../adr/0003-register-default-runtimes.md)。
 
 Service 在持久写入前校验 Runtime spec 的 Session 默认值。完整归属、字段与解析规则见 [Runtime Session 默认配置](../runtime/session-defaults.md)。
 
@@ -127,7 +131,7 @@ Session 的状态、归档、关闭栅栏、空闲计时和显式恢复准入见
 
 ## 服务重启与状态校正
 
-服务启动打开持久目录、校验数据、校正旧运行状态并登记缺失的默认 Runtime。Runtime 和 Session 的运行仍由调用者按需启动或恢复。重启前保存的 idle 不能直接作为重启后的可用状态。
+服务启动打开持久目录、校验数据、校正旧运行状态并按实例模式完成[实例登记](#runtimeconfig-与实例登记)。Runtime 和 Session 的运行仍由调用者按需启动或恢复。重启前保存的 idle 不能直接作为重启后的可用状态。
 
 Service 在开放业务接口前，通过 MetaStore 完成状态校正；不由 get/list 的读取副作用触发，也不由 MetaStore 自行推断运行状态。校正涵盖已归档和未归档记录，只更新 status 及其 resourceVersion，保留归档标记、metadata 身份、createdAt、spec、generation、sessionId、历史 eventId 和同步位置。更新失败时不开放带有旧在线状态的业务接口；中断后再次启动可重复校正，不自动进行原生操作。
 
@@ -196,7 +200,7 @@ OperationError 共享 code、reason、message 三个字段。code=outcome_unknow
 - 启动失败不调用原生 open/resume 或模型发现；同一进程停止中、已有运行绑定或未结算资源时不绕过栅栏、不自动重试。
 - 服务重启不启动 Runtime 或 Session。持久运行状态 `status.state` 为 `archived` 时启动失败。其他未识别的状态和缺少结算证明的旧在线状态校正为 `unknown`。冷进程无当前运行映射的 `unknown` Runtime 可按冷启动规则建立新 Core；模型发现不恢复 `unknown` Session，resume 失败时 Session 保持 `unknown`。已有运行绑定或未结算责任时仍拒绝。
 - SessionQuery.state=archived 被拒绝，不返回空页或兼容别名。
-- 启动校正和默认 Runtime 登记完成后开放业务接口。启动登记补齐缺项，保留同名资源的身份、spec 和 generation。
+- 通过隔离 PATH 和假 CLI 验证：首次扫描完成才就绪，空 PATH 仍可就绪；周期扫描只补新发现的缺项，保留同名资源的身份、spec、权限和 generation。扫描不重叠，关闭取消并等待收尾，显式仅声明模式没有探测或计时。
 - 运行中更新不替换 Core；停止使用原 Core 并保留未确定责任。
 - 通过受控的原生协议对端验证：冷态模型发现只启动一个 Runtime，不创建 Session；普通重复与并发查询共用 SDK 快照或在途探测，刷新失败保留上次成功值；三态与操作错误互不替代。运行中更新仍查原 Core，停止等已接纳查询退出，重启隔离旧目录并释放原运行资源。
 - Runtime 更新 tools/mcpServers 不需要重启；下一次 create/resume/load 使用新默认值，已打开 Session 不变。

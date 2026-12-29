@@ -1,10 +1,12 @@
 package runtime_test
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 	"github.com/zoumo/agent-sdk-go/processenv"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -14,7 +16,7 @@ import (
 )
 
 var _ interface {
-	ResolveExecutable(string) (string, error)
+	ResolveExecutable(string, func(context.Context, agent.DiscoverOptions) (agent.Installation, error)) (string, error)
 	ResolveEnvironment() (processenv.Snapshot, error)
 } = runtime.ProcessConfig{}
 

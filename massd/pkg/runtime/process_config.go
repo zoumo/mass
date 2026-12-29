@@ -1,12 +1,13 @@
 package runtime
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"github.com/zoumo/agent-sdk-go/agent"
 	"github.com/zoumo/agent-sdk-go/processenv"
 
 	"github.com/zoumo/mass/massd/internal/configerr"
@@ -114,21 +115,19 @@ func ParseProcessConfig(input Config) (ProcessConfig, error) {
 	return o, nil
 }
 
-// ResolveExecutable uses the daemon's PATH when no executable was configured.
-// It never binds an implicit executable from a relative PATH entry.
-func (o ProcessConfig) ResolveExecutable(command string) (string, error) {
+func (o ProcessConfig) ResolveExecutable(command string, discover func(context.Context, agent.DiscoverOptions) (agent.Installation, error)) (string, error) {
 	if o.Executable != "" {
 		return o.Executable, nil
 	}
-	path, err := exec.LookPath(command)
-	if err != nil || !filepath.IsAbs(path) {
+	installation, err := discover(context.Background(), agent.DiscoverOptions{PathOnly: true})
+	if err != nil {
 		return "", errors.Join(ErrResourcesReleased, &OperationError{
 			Code:    "unavailable",
 			Reason:  "agent_executable_unavailable",
-			Message: fmt.Sprintf("Agent executable %q was not found on the daemon's absolute PATH entries", command),
+			Message: fmt.Sprintf("No trusted %q executable was found on the daemon's PATH; install it or configure an absolute launch executable", command),
 		})
 	}
-	return path, nil
+	return installation.Executable, nil
 }
 
 // LaunchEnvironment adds the synthetic peer selector to the SDK snapshot.

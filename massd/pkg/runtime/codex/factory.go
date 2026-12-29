@@ -42,7 +42,7 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 	config.Initialize.ClientInfo.Version = "2"
 	var environment processenv.Snapshot
 	if o.connect == nil {
-		o.Executable, err = o.ResolveExecutable("codex")
+		o.Executable, err = o.ResolveExecutable("codex", agentcodex.Discover)
 		if err != nil {
 			return nil, err
 		}

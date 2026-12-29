@@ -133,8 +133,9 @@ func TestAssemblyLastWorkStateShutdownRestartAndResume(t *testing.T) {
 			address := peer.listen(t)
 			dataDir := t.TempDir()
 			opts := massd.Options{
-				DataDir:   dataDir,
-				MetaStore: metastore.Config{Backend: backendName},
+				ExplicitRuntimesOnly: true,
+				DataDir:              dataDir,
+				MetaStore:            metastore.Config{Backend: backendName},
 				Runtimes: []massd.RuntimeDeclaration{{
 					Name:   "agent",
 					Type:   "codex",

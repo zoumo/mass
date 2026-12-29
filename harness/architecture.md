@@ -55,7 +55,7 @@ Session 以全局 sessionId 标识，或按 namespace/name 寻址。它通过 Ru
 
 ## 创建与恢复
 
-1. Service 在开放业务接口前[校正持久状态并登记默认 Runtime](modules/service/design.md#服务重启与状态校正)。查询资源、历史或订阅只读已有身份。
+1. Service 在开放业务接口前[校正持久状态](modules/service/design.md#服务重启与状态校正)，应用实例按部署模式[发现并登记缺失的默认 Runtime](modules/service/design.md#runtimeconfig-与实例登记)。查询资源、历史或订阅只读已有身份。
 2. 创建或恢复 Session 时，Service 预留目标并按需协调 Runtime 启动；启动成功后通过 RuntimeCore.newSession 构造本次附着的 RuntimeSession，先启动其唯一事件流消费，再调用 RuntimeSession.open 提交本次打开或恢复配置。打开时由该对象返回原生 ID，Service 原子登记 ID、名称与归属后才公开成功。持久化失败由原操作清理自己的资源，结果未知时继续承担责任。
 3. [恢复](modules/service/session.md#恢复)先验证持久身份、原归属、公共历史与 SDK 返回的会话身份，再连接同一原生会话。[显式 load](modules/service/load.md) 将已知原生会话的历史导入新空目标，调用时 Runtime 须已启动。
 

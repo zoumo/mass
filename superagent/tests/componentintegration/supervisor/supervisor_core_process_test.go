@@ -478,7 +478,7 @@ func newSupervisorFixture(t *testing.T) *supervisorFixture {
 	t.Cleanup(fixture.client.CloseIdleConnections)
 	massToken := strings.Repeat("m", 40)
 	instance, err := massd.Start(t.Context(), massd.Options{
-		DataDir: filepath.Join(dir, "mass"), Transport: transport.Options{Token: massToken, WriteTimeout: time.Second},
+		DataDir: filepath.Join(dir, "mass"), ExplicitRuntimesOnly: true, Transport: transport.Options{Token: massToken, WriteTimeout: time.Second},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {

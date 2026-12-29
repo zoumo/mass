@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-29
+
+- [默认 Runtime 登记](modules/service/design.md#runtimeconfig-与实例登记)改为独立与普通共享实例的启动及周期发现，仅补可信 CLI 对应的缺项；仅声明实例不扫描。[隐式本地启动](modules/runtime/design.md#配置与恢复)重新查找可信入口，不改变显式路径或连接。不变更 RPC 与持久格式。
+
 ## 2026-12-26
 
 - **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 [v4 可选扩展](bindings/jsonrpc.md#v4-可选扩展) `runtime/listModels`，不改变 v4 握手；未实现扩展的 v4 对端返回 `-32601`。

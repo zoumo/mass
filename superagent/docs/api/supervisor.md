@@ -29,8 +29,10 @@ user owner lock. That daemon outlives both Core and Supervisor. An explicit
 MASS WebSocket endpoint, with an optional Unix socket and required private
 token file for that socket, is connect-only; connection or credential failure
 does not start the shared daemon. Configure Runtimes in MASS, not in Core YAML.
-A fresh shared daemon does not synthesize default Runtime records; existing
-Runtime definitions are retained.
+The shared daemon [discovers missing `claude` and `codex` Runtimes](../../../massd/README.md#configure-runtime-and-session-defaults)
+on startup and periodically. Existing names are retained. The discovery runs
+only in the daemon; Core restarts and other clients reusing it do not start
+another scan loop.
 With shared MASS, the default Session namespace is derived from the deployment
 Core path; operators setting it explicitly must use a distinct namespace.
 
@@ -74,8 +76,8 @@ wait for cleanup, save a corrected revision, and start it again.
 `GET /status` also reports `executionState` while Core is ready:
 `not_configured` means a referenced Runtime does not exist; `unavailable`
 means the observation could not be confirmed; `configured` confirms Runtime
-references only, not provider credentials or Agent execution. Zero config
-does not provision or start Agents. Supervisor preserves intent on shutdown and waits
+references only, not provider credentials or Agent execution. Discovery does not
+start the Router, an Agent service, or a Session. Supervisor preserves intent on shutdown and waits
 for Core cleanup. After unexpected Supervisor loss, it waits for evidence that
 the old Core settled and exited. With no such evidence, or if process cleanup
 reported uncertainty, it reports `cleanup_unknown` and rejects replacement

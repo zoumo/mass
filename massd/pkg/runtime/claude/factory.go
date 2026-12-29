@@ -44,7 +44,7 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 	if err != nil {
 		return nil, err
 	}
-	o.Executable, err = o.ResolveExecutable("claude")
+	o.Executable, err = o.ResolveExecutable("claude", agentclaude.Discover)
 	if err != nil {
 		return nil, err
 	}

@@ -39,13 +39,13 @@ requires neither an agent account nor a model call.
    bin/massctl --url ws://127.0.0.1:PORT/jsonrpc runtime list
    ```
 
-   The list contains `claude` and `codex`. The daemon creates missing entries
-   at startup. Each new entry sets `fullAccess` as the default permission
-   preset for its Sessions.
+   The daemon [adds missing `claude` and `codex` entries](../massd/README.md#configure-runtime-and-session-defaults)
+   only for CLIs it can discover on its own PATH. Each new entry is stopped
+   and sets `fullAccess` as the default permission preset for its Sessions.
 
 4. Press Ctrl+C in the daemon terminal to stop the service.
 
-The Runtime list is available before you install the native CLIs. To create a
+The Runtime list may be empty before you install the native CLIs. To create a
 Session and send input, install and sign in to the corresponding agent CLI in
 the daemon environment. Put that CLI on the daemon's `PATH` or configure its
 absolute executable path. Follow the [massd guide](../massd/README.md#configure-a-standalone-instance)

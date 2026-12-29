@@ -505,7 +505,8 @@ func (s *entrypointSuite) TestParametersAndDirectory() {
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	var rs []resource.Runtime
 	s.call("runtime.list", workflowParams{}, &rs)
-	s.Len(rs, 3)
+	s.Require().Len(rs, 1)
+	s.Equal("unused", rs[0].Metadata.Name)
 	s.call("runtime.delete", workflowParams{Name: "unused"}, nil)
 	e := workflowHTTP(c, fixture.Context(s.T()), "runtime.get", workflowParams{Name: "unused"}, nil)
 	var public *transport.Error
@@ -595,7 +596,11 @@ func (s *entrypointSuite) TestDualAgentDirectory() {
 	s.Equal("invalid_argument", public.Code)
 	var rs []resource.Runtime
 	s.call("runtime.list", workflowParams{}, &rs)
-	s.Len(rs, 4)
+	var runtimeNames []string
+	for _, item := range rs {
+		runtimeNames = append(runtimeNames, item.Metadata.Name)
+	}
+	s.ElementsMatch([]string{"codex-fixture", "claude-fixture"}, runtimeNames)
 	for _, kind := range []string{"codex", "claude"} {
 		s.runWork(refs[kind], "hello", false)
 		s.call("session.close", workflowParams{Session: refs[kind]}, nil)

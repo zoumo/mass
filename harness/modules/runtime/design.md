@@ -64,7 +64,7 @@ Session 按 Runtime 名称归属，同名资源的 uid 变化不影响解析。S
 
 RuntimeRegistry 按类型负责配置校验，本地与远端参数不能任意混用。共享联合体中的字段不表示所有 Runtime 都支持全部字段；具体类型自行决定支持项和校验边界（例如仅 Codex 支持 `launch.listen` 和 `connect.url`，`contextSampling: "disabled"` 仅对 Claude 生效而 Codex 接受并忽略）。秘密使用引用，解析失败明确报错，公开结果不携带明文秘密。
 
-地址禁止用户信息、查询串和片段。显式端口为 1–65535。仅本地启动解析 `config.launch.executable`。省略时按 Runtime 类型名在 daemon 的 `PATH` 上查找绝对可执行路径。显式路径须为绝对路径。查找失败返回标识所需 CLI 的错误，本次操作未启动 Agent。
+地址禁止用户信息、查询串和片段。显式端口为 1–65535。仅本地启动解析 `config.launch.executable`。省略时每次冷启动通过 SDK 的仅路径发现，按 Runtime 类型名从 daemon 的 `PATH` 取得首个候选的可信绝对入口。不猜测登录 shell 的 PATH，不运行发现版本命令，也不绕过不可信的候选。显式绝对路径不经过隐式发现；连接模式不解析路径。原生启动的版本校验照旧。查找失败返回标识所需 CLI 的不可用错误，本次操作未启动 Agent。
 
 本地启动时，MASS 将 `launch.env` 和 `launch.envFrom` 交给 [SDK 进程环境解析器](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/client/design.md#process-environment-declarations)。SDK 默认继承 daemon 环境，按顺序应用 `envFrom`，最后应用 `env`。MASS 不读取声明引用的文件，不采集和过滤宿主变量。MASS 将本次运行的 SDK 快照作为完整的 `Env` 交给 Agent。启动、历史定位和依赖进程环境的 MCP 模板检查复用该快照，不重新继承 daemon 环境。引用无效时不启动 Agent，资源配置仍保留声明，不保存解析值。
 

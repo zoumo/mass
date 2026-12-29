@@ -165,7 +165,6 @@ func run(parent context.Context, o options) (result error) {
 	instance, err := massd.Start(ctx, massd.Options{
 		DataDir:                         o.Data,
 		MetaStore:                       o.MetaStore,
-		ExplicitRuntimesOnly:            o.local != nil,
 		SessionIdleTimeout:              o.SessionIdleTimeout,
 		PrototypeAutoApprovePermissions: o.Approve,
 		Transport: transport.Options{

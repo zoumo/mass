@@ -56,12 +56,13 @@ type RuntimeDeclaration struct {
 // Instance retains exclusive ownership of its data directory and serves both
 // in-process and WebSocket clients through one RPC endpoint.
 type Instance struct {
-	handler      *transport.Server
-	service      *service.Service
-	meta         backend.Store
-	history      *eventfile.Store
-	shutdownOnce sync.Once
-	shutdownErr  error
+	handler       *transport.Server
+	service       *service.Service
+	meta          backend.Store
+	history       *eventfile.Store
+	stopDiscovery func()
+	shutdownOnce  sync.Once
+	shutdownErr   error
 }
 
 func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
@@ -111,8 +112,15 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 	if err := svc.Prepare(ctx); err != nil {
 		return nil, err
 	}
-	if err := registerRuntimes(svc, opts.Runtimes, factories, !opts.ExplicitRuntimesOnly); err != nil {
+	if err := registerRuntimes(svc, opts.Runtimes, factories); err != nil {
 		return nil, err
+	}
+	var discovery []runtimeDiscoverer
+	if !opts.ExplicitRuntimesOnly {
+		discovery = undeclaredDiscoverers(opts.Runtimes)
+		if err := discoverRuntimes(ctx, svc, discovery); err != nil {
+			return nil, err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -120,6 +128,11 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 	instance.handler, err = transport.New(svc, opts.Transport)
 	if err != nil {
 		return nil, err
+	}
+	if len(discovery) > 0 {
+		instance.stopDiscovery = startRuntimeDiscovery(context.WithoutCancel(ctx), func(ctx context.Context) error {
+			return discoverRuntimes(ctx, svc, discovery)
+		})
 	}
 	return instance, nil
 }
@@ -133,6 +146,9 @@ func (i *Instance) Shutdown(ctx context.Context) error {
 	i.shutdownOnce.Do(func() {
 		if i.handler != nil {
 			i.handler.CloseAdmission()
+		}
+		if i.stopDiscovery != nil {
+			i.stopDiscovery()
 		}
 		settled, settleErr := settleService(ctx, i.service, settlementTimeout)
 		var drainErr error
@@ -154,7 +170,7 @@ func (d RuntimeDeclaration) spec() resource.RuntimeSpec {
 	return spec
 }
 
-func registerRuntimes(svc *service.Service, declarations []RuntimeDeclaration, factories map[string]runtime.CoreFactory, addDefaults bool) error {
+func registerRuntimes(svc *service.Service, declarations []RuntimeDeclaration, factories map[string]runtime.CoreFactory) error {
 	seen := make(map[string]bool, len(declarations))
 	var missing []resource.Runtime
 	for index, declaration := range declarations {
@@ -193,25 +209,6 @@ func registerRuntimes(svc *service.Service, declarations []RuntimeDeclaration, f
 		have, err := json.Marshal(stored.Spec.Config)
 		if err != nil || !bytes.Equal(have, want) {
 			return fmt.Errorf("runtimes[%d].config conflicts with stored runtime %q", index, name)
-		}
-	}
-	if addDefaults {
-		for _, name := range []string{"claude", "codex"} {
-			if seen[name] {
-				continue
-			}
-			_, err := svc.GetRuntime(name)
-			switch {
-			case err == nil:
-				continue
-			case !errors.Is(err, store.ErrNotFound):
-				return err
-			}
-			defaultRuntime := RuntimeDeclaration{Name: name, Type: name, Config: runtime.Config{}}
-			missing = append(missing, resource.Runtime{
-				Metadata: resource.Metadata{Name: name},
-				Spec:     defaultRuntime.spec(),
-			})
 		}
 	}
 	for _, entry := range missing {
