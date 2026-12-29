@@ -39,8 +39,13 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	history := s.history(ref)
 	require.NotEmpty(t, history.Events)
 
+	runMassd := func(args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(fixture.Context(t), app, args...)
+		setIsolatedDaemonEnv(t, cmd)
+		return cmd.CombinedOutput()
+	}
 	migrate := func() ([]byte, error) {
-		return exec.CommandContext(fixture.Context(t), app, "migrate-metastore", "--data", s.data).CombinedOutput()
+		return runMassd("migrate-metastore", "--data", s.data)
 	}
 	out, err := migrate()
 	require.Error(t, err)
@@ -85,13 +90,13 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	require.NoError(t, os.WriteFile(marker, []byte(`{"format":2}`), 0o600))
 	before := readMigrationContents(t, db)
 
-	out, err = exec.CommandContext(fixture.Context(t), app, "--config", s.config, "--data", s.data).CombinedOutput()
+	out, err = runMassd("--config", s.config, "--data", s.data)
 	require.Error(t, err)
 	require.Contains(t, string(out), "unsupported SQLite authority identity format 2")
 
 	// The current daemon and the upgrade must reject a marker ahead of its database.
 	require.NoError(t, os.WriteFile(marker, []byte(`{"format":3}`), 0o600))
-	out, err = exec.CommandContext(fixture.Context(t), app, "--config", s.config, "--data", s.data).CombinedOutput()
+	out, err = runMassd("--config", s.config, "--data", s.data)
 	require.Error(t, err)
 	require.Contains(t, string(out), "unsupported SQLite authority identity format 3")
 	out, err = migrate()
@@ -133,7 +138,7 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	// The historical migration still produces a valid v3 authority. The
 	// current daemon requires the new data-root layout. Restore the v4
 	// backup to check the original daemon resources and event history.
-	out, err = exec.CommandContext(fixture.Context(t), app, "--config", s.config, "--data", s.data).CombinedOutput()
+	out, err = runMassd("--config", s.config, "--data", s.data)
 	require.Error(t, err)
 	require.Contains(t, string(out), "unsupported SQLite authority identity format 3")
 	require.NoError(t, db.Close())
