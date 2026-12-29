@@ -66,9 +66,11 @@ func (s *Server) githubEgress(api *httpAPI, w http.ResponseWriter, r *http.Reque
 		_ = connection.SetReadDeadline(time.Time{})
 	}()
 	input, err := corehttp.DecodeGitHubEgressRequest(w, r)
+	hasFile := input.File != (corehttp.CredentialFileID{})
+	hasPathHash := input.PathHash != ([sha256.Size]byte{})
 	if err != nil ||
 		input.Token == "" || strings.ContainsFunc(input.Token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
-		input.File == (corehttp.CredentialFileID{}) || len(input.Body) > corehttp.GitHubEgressBodyBytes ||
+		hasFile != hasPathHash || len(input.Body) > corehttp.GitHubEgressBodyBytes ||
 		!githubEgressTarget(input.Method, input.URI) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -155,14 +157,15 @@ func (s *Server) githubCredentialStatus(input corehttp.GitHubEgressRequest) int 
 	if mass.TokenFile == "" {
 		return http.StatusNoContent
 	}
-	if input.File == mass.tokenFile || input.PathHash == sha256.Sum256([]byte(mass.TokenFile)) {
+	hasFile := input.File != (corehttp.CredentialFileID{})
+	if hasFile && (input.File == mass.tokenFile || input.PathHash == sha256.Sum256([]byte(mass.TokenFile))) {
 		return http.StatusConflict
 	}
 	current, identity, err := mass.readTokenFile(64 << 10)
 	switch {
 	case err != nil:
 		return http.StatusServiceUnavailable
-	case input.File == identity || matches(current):
+	case matches(current) || hasFile && input.File == identity:
 		return http.StatusConflict
 	default:
 		return http.StatusNoContent

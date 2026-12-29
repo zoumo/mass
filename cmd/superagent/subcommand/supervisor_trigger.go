@@ -132,7 +132,7 @@ func serveSupervisedTrigger(ctx context.Context, spec supervisor.TriggerSpec, ra
 	}
 	if githubComponent, ok := component.(github.Component); ok {
 		core := coreserver.Config{DataDir: filepath.Join(filepath.Dir(filepath.Dir(dir)), "core")}
-		component, err = githubComponent.ValidateUpstreamToken(func(token string) error {
+		component, err = githubComponent.ValidateUpstreamToken(ctx, func(token string) error {
 			return core.CheckUpstreamToken(token, input.CoreCredential)
 		})
 		if err != nil {
@@ -156,6 +156,9 @@ func loadSupervisedTrigger(spec supervisor.TriggerSpec, raw, dir, origin string,
 			return nil, err
 		}
 		tokenPath := component.Describe().UpstreamTokenFile
+		if tokenPath == "" {
+			return component, nil
+		}
 		deployment := filepath.Dir(filepath.Dir(dir))
 		resolved, err := resolveStatePath(tokenPath)
 		relative, relErr := filepath.Rel(deployment, resolved)

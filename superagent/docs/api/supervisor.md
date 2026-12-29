@@ -137,8 +137,12 @@ configuration, SQLite state, evidence and locks. Bootstrap uses the
 stable Core origin are Supervisor-owned. Use distinct DWS profiles for
 separate accounts; the existing account owner check still prevents a
 second DWS reader for the same account and Core. Supervised GitHub requires
-`auth.tokenFile` outside the deployment, relative to the bootstrap file or
-absolute. Standalone adapter credentials and state are unchanged.
+exactly one of `auth.tokenFile` or `auth.ghUser`. A token file must be outside
+the deployment, with a path relative to the bootstrap file or absolute.
+For `ghUser`, put `gh` on the Supervisor's `PATH` and make the specified
+GitHub.com login available under its service user's GitHub CLI configuration
+(`HOME` or `XDG_CONFIG_HOME`). Saving a different login does not change the
+running Trigger's credential; apply the new configuration to start a new generation.
 
 `GET /status` includes a `triggers` object keyed by ID and indicates
 `degraded` when an enabled Trigger is not ready in a running deployment

@@ -130,7 +130,8 @@ consumer exit, check that consumer through DWS before restarting.
    `owner/name` and can add a `prompt` for newly queued Messages. Omit `repos`
    or set it to `[]` to accept all accessible repositories.
    `pollIntervalSeconds` defaults to 60.
-2. Configure one token source under `auth`. Supervised GitHub requires `auth.tokenFile`.
+2. Configure one token source under `auth`. Supervised GitHub supports
+   `tokenFile` and `ghUser`; `tokenEnv` is standalone-only.
 
    | Field | Value |
    | --- | --- |
@@ -143,10 +144,14 @@ consumer exit, check that consumer through DWS before restarting.
    authorization. (Upgrading from `SUPERAGENT_GITHUB_TOKEN`? See
    [Upgrading MASS](../../../docs/upgrading.md#migrate-superagent_github_token).)
 
-   Startup resolves the token once for serving. Restart after rotating a token or refreshing the GitHub CLI login.
+   Startup resolves the token once for serving. With `ghUser`, the service
+   looks up the specified GitHub.com login non-interactively and verifies
+   that `GET /user` matches it. It does not fall back to environment tokens
+   or the active GitHub CLI account. Restart after rotating a token or
+   refreshing the GitHub CLI login.
    In a supervised deployment, Supervisor rejects reuse of its management token
    before forwarding a request to Core. The running Core generation also checks
-   that the GitHub token and file are distinct from its effective external MASS
+   that the GitHub token (and file, if used) is distinct from its effective external MASS
    credential, including aliases and a replacement at the configured MASS path.
    Saving Core configuration does not change that check until the new generation starts.
 

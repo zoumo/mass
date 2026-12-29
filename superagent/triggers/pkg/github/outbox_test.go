@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -266,6 +267,9 @@ func (transport githubOutboxTestTransport) RoundTrip(request *http.Request) (*ht
 
 func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
 	const commentPath = "/repos/demo/project/issues/42/comments"
+	credential := corehttp.GitHubEgressRequest{
+		Token: "fixture", File: corehttp.CredentialFileID{Inode: 1}, PathHash: sha256.Sum256([]byte("/fixture/github.token")),
+	}
 	var mode, posts, lookups atomic.Int32
 	receipts := make(chan githubOutboxResult, 8)
 	loopback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -292,6 +296,11 @@ func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
 		var frame corehttp.GitHubEgressRequest
 		if r.URL.Path != corehttp.GitHubEgressPath || r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&frame) != nil {
 			t.Error("invalid private egress request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if frame.Token != credential.Token || frame.File != credential.File || frame.PathHash != credential.PathHash {
+			t.Error("unexpected GitHub credential binding")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -348,9 +357,7 @@ func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
 	require.NoError(t, err)
 	defer closeDB()
 	api := newGitHubAPI(loopback.URL, "fixture", time.Second)
-	api.managedTransport = newGitHubEgress(loopback.URL, coreToken, corehttp.GitHubEgressRequest{
-		Token: "fixture", File: corehttp.CredentialFileID{Inode: 1},
-	})
+	api.managedTransport = newGitHubEgress(loopback.URL, coreToken, credential)
 	adapter := githubTrigger{config: config, api: api, store: store, core: client, log: json.NewEncoder(io.Discard)}
 	var item githubOutboxItem
 	require.NoError(t, json.Unmarshal([]byte(`{"id":"item","source":"github","accountId":"1","status":"pending",

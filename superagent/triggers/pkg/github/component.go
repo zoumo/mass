@@ -39,8 +39,8 @@ func Load(path string) (Component, error) {
 
 func LoadSupervised(path string, section io.Reader, coreEndpoint, databasePath string, control *managed.Control) (Component, error) {
 	config, err := loadGitHubConfig(path, section, coreEndpoint)
-	if err == nil && config.Auth.TokenFile == nil {
-		err = errors.New("supervised GitHub requires an auth.tokenFile credential reference")
+	if err == nil && config.Auth.TokenEnv != nil {
+		err = errors.New("supervised GitHub requires auth.tokenFile or auth.ghUser")
 	}
 	config.DatabasePath = databasePath
 	return Component{config: config, control: control}, err
@@ -63,15 +63,9 @@ func (c Component) Describe() Descriptor {
 	}
 }
 
-func (c Component) ValidateUpstreamToken(validate func(string) error) (Component, error) {
-	if c.config.Auth.TokenFile == nil {
-		return c, errors.New("supervised GitHub requires an auth.tokenFile credential reference")
-	}
-	token, identity, err := readGitHubTokenFile(*c.config.Auth.TokenFile)
+func (c Component) ValidateUpstreamToken(ctx context.Context, validate func(string) error) (Component, error) {
+	token, identity, err := c.config.Auth.resolve(ctx)
 	if err != nil {
-		return c, err
-	}
-	if token, err = validateGitHubToken(token, "auth.tokenFile"); err != nil {
 		return c, err
 	}
 	if err := validate(token); err != nil {
@@ -111,7 +105,7 @@ func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *core
 		if c.control != nil {
 			return g, nil, nil, errors.New("managed GitHub credential was not validated")
 		}
-		token, err = g.Auth.resolve(ctx)
+		token, _, err = g.Auth.resolve(ctx)
 		if err != nil {
 			return g, nil, nil, err
 		}
@@ -123,11 +117,17 @@ func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *core
 	const timeout = 5 * time.Second
 	api := newGitHubAPI(githubAPIOrigin, token, timeout)
 	if c.control != nil {
-		api.managedTransport = newGitHubEgress(g.CoreEndpoint, coreToken, corehttp.GitHubEgressRequest{
-			Token: token, File: c.tokenFile, PathHash: sha256.Sum256([]byte(*g.Auth.TokenFile)),
-		})
+		credential := corehttp.GitHubEgressRequest{Token: token, File: c.tokenFile}
+		if g.Auth.TokenFile != nil {
+			credential.PathHash = sha256.Sum256([]byte(*g.Auth.TokenFile))
+		}
+		api.managedTransport = newGitHubEgress(g.CoreEndpoint, coreToken, credential)
 	}
-	id, err := api.accountID(ctx)
+	var expectedLogin string
+	if g.Auth.GHUser != nil {
+		expectedLogin = *g.Auth.GHUser
+	}
+	id, err := api.accountID(ctx, expectedLogin)
 	if err != nil {
 		return g, nil, nil, fmt.Errorf("cannot identify GitHub account: %w", err)
 	}
