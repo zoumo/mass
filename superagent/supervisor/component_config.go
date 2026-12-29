@@ -7,17 +7,15 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/zoumo/mass/internal/childproc"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/watchdog"
 )
 
 func WithStoppedDeployment(dir string, run func() error) (result error) {
-	state, lock, err := openState(dir, false, nil, false, false)
+	state, lock, err := openState(dir, false, nil, false)
 	if err != nil {
 		return err
 	}
@@ -29,7 +27,7 @@ func WithStoppedDeployment(dir string, run func() error) (result error) {
 }
 
 func WithStoppedTrigger(dir, id string, run func(TriggerSpec) error) (result error) {
-	state, lock, err := openState(dir, false, nil, false, false)
+	state, lock, err := openState(dir, false, nil, false)
 	if err != nil {
 		return err
 	}
@@ -42,21 +40,6 @@ func WithStoppedTrigger(dir, id string, run func(TriggerSpec) error) (result err
 		return model.Problem("conflict", "disable the Trigger or stop the deployment and confirm Trigger cleanup before editing offline")
 	}
 	return run(trigger.TriggerSpec)
-}
-
-func WithStoppedWatchdog(dir string, run func() error) (result error) {
-	state, lock, err := openState(dir, false, nil, false, false)
-	if err != nil {
-		return err
-	}
-	defer func() { result = errors.Join(result, lock.Close()) }()
-	if state.Watchdog == nil {
-		return model.Problem("not_found", "no Watchdog is enrolled")
-	}
-	if (state.Running && state.Watchdog.Enabled) || state.Watchdog.Unsettled != "" {
-		return model.Problem("conflict", "disable Watchdog or stop the deployment and confirm Watchdog cleanup before editing offline")
-	}
-	return run()
 }
 
 func (s *service) manageCoreConfig(w http.ResponseWriter, request *http.Request, apply bool) {
@@ -167,9 +150,6 @@ func (route *coreRoute) configuration(ctx context.Context, path, token, generati
 		return corehttp.ConfigView{}, model.Problem("unavailable", "component configuration request could not be confirmed; read the saved revision before retrying")
 	}
 	defer response.Body.Close()
-	if strings.HasPrefix(path, watchdog.Prefix+"/") && (response.Header.Get(corehttp.GenerationHeader) != generation || !route.active()) {
-		return corehttp.ConfigView{}, model.Problem("unavailable", "Watchdog generation changed; read the saved revision before retrying")
-	}
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 6*corehttp.MaxConfigBytes+4096))
 	if response.StatusCode != http.StatusOK {
 		var envelope struct {

@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 				os.Exit(1)
 			}
 			os.Exit(0)
-		case "watchdog", "__supervisor-log-relay":
+		case "__supervisor-log-relay":
 			os.Exit(subcommand.Execute())
 		}
 	}

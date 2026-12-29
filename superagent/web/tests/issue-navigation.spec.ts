@@ -23,7 +23,7 @@ test('Issue conversation bookmarks open the Issue or board and replace the histo
   await expect(views.getByRole('link', { name: 'Issue 会话', exact: true })).toHaveCount(0)
   await expect(views.getByRole('link', { name: /^(Issue|Ticket)$/ })).toHaveCount(0)
   await expect(views.getByRole('link', { name: '看板' })).toHaveAttribute('aria-current', 'page')
-  for (const name of ['Sessions', 'Message', 'Router', 'Trace', 'Metrics', 'Watchdog']) {
+  for (const name of ['Sessions', 'Message', 'Router', 'Trace', 'Metrics']) {
     await expect(views.getByRole('link', { name, exact: true })).toHaveAttribute('href', '/console/' + name.toLowerCase())
   }
   await expect(page.getByRole('link', { name: '诊断', exact: true })).toBeVisible()

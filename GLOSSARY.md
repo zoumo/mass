@@ -143,8 +143,6 @@ _Avoid_: Observer（应用名称）
 
 **Subscription**：一个 Issue 对一个 Thread 的关注关系，多个 Issue 可独立订阅和退订。
 
-**Watchdog**：Superagent 中独立于 Core 运行的业务巡检，每次启动一个 Session 检查至多一个待处理问题后结束。
-
 **ScheduledTask（定时任务）**：Core 保存的单次或周期调度定义，每次激活产生一条 Trigger Message；可归属 Issue 或由 Operator 独立管理。
 
 **Internal Event（内部事件）**：Core 按序记录的协作事实，具有稳定 ID、发送方和单个接收方。事件类型决定是否投递以及是否等待回复。

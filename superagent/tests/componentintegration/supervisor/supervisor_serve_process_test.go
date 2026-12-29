@@ -228,7 +228,6 @@ func TestSupervisorServeZeroConfig(t *testing.T) {
 	require.True(t, first.DesiredRunning)
 	require.Equal(t, "not_configured", first.ExecutionState)
 	require.Empty(t, first.Triggers)
-	require.Nil(t, first.Watchdog)
 	require.NoDirExists(t, filepath.Join(fixture.state, "core", "massd"))
 	tokenInfo, err := os.Lstat(fixture.management)
 	require.NoError(t, err)

@@ -8,7 +8,7 @@ Triggers, trusted readers, Superagent Web, and Operators under `/apis/core/v1/`.
   routing and Ticket orchestration, Internal Event dispatch, and Trigger Outbox:
   [Role MCP and orchestration](../architecture/role-mcp.md)
 - Startup, default role runtimes, health setup, and CLI commands (`observe`,
-  `watchdog`, `recover-input`, `scheduled-tasks`): [Superagent deployment guide](../../README.md)
+  `recover-input`, `scheduled-tasks`): [Superagent deployment guide](../../README.md)
 - MASS Runtime and Session RPC operations: [MASS JSON-RPC contract](../../../harness/bindings/jsonrpc.md)
 
 ## Start and ownership
@@ -154,9 +154,6 @@ Read `GET /apis/core/v1/internal-events?ticketId=mass-i1-t4` for work,
 supplements, replies and lifecycle history across bindings. Follow `nextCursor`
 in sequence order. Each `ticket_reply` carries structured `content`, its own
 `event_id` and the submitting `sessionBindingId`.
-
-Use [Supervisor Watchdog management](supervisor.md#watchdog) to read status
-and request a round. Core provides only the private evidence boundary.
 
 Core redirects `/` to `/console/` and serves Superagent Web assets under
 `/console/assets/` so the browser reads Core resources at the same origin.

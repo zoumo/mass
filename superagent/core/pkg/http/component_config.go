@@ -8,22 +8,13 @@ import (
 )
 
 const (
-	MaxConfigBytes        = 1 << 20
-	ComponentConfigPath   = "/internal/supervisor/core/config"
-	ExecutionConfigPath   = "/internal/supervisor/core/execution-config"
-	WatchdogMASSPath      = "/internal/supervisor/core/watchdog-mass"
-	WatchdogBindingHeader = "X-Superagent-Watchdog-Mass-Binding"
+	MaxConfigBytes      = 1 << 20
+	ComponentConfigPath = "/internal/supervisor/core/config"
+	ExecutionConfigPath = "/internal/supervisor/core/execution-config"
 )
 
 type ExecutionConfig struct {
 	State string `json:"state"`
-}
-
-type WatchdogMASS struct {
-	Endpoint  string `json:"endpoint"`
-	Socket    string `json:"socket,omitempty"`
-	TokenFile string `json:"tokenFile,omitempty"`
-	Binding   string `json:"binding"`
 }
 
 type ConfigView struct {

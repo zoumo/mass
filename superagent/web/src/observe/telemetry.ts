@@ -9,7 +9,6 @@ const apiCollections = new Set([
   'outbox',
   'threads',
   'issues',
-  'watchdog',
 ])
 
 function resourceRequest(path: string) {

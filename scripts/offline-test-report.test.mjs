@@ -126,7 +126,6 @@ test('CI groups partition the local layers including private tests and guard-onl
   }
   assert.equal(owners.get('massd/examples/sdkprobe TestProbeSuite'), 'massd-integration')
   assert.equal(owners.get('massd/tests/systemintegration/codex TestRecordingDiagnosticCodexMassSmoke'), 'component')
-  assert.equal(owners.get('superagent/tests/systemintegration/watchdog TestWatchdogRealClaude'), 'other-go')
   assert.equal(owners.get(coreIntegration + ' ' + deploymentTest), 'core-integration')
 })
 
@@ -183,7 +182,7 @@ test('mixed group reports both levels and rejects lost, repeated, failed and mis
 
 function writeBrowserReport(report) {
   const scenarios = ['observer', 'routing', 'message-path', 'issue-block', 'session-reuse', 'native-chat',
-    'disabled', 'traces', 'metrics', 'both', 'routing', 'watchdog']
+    'disabled', 'traces', 'metrics', 'both', 'routing']
   const log = scenarios.flatMap((scenario, index) => ['start', 'ready', 'released'].map(
     (state, elapsed) => `MASS_BROWSER_FIXTURE ${scenario} ${index + 1} ${state} ${elapsed}`,
   )).join('\n')
@@ -201,8 +200,7 @@ test('Web group checks browser inventory and clean exit of every fixture instanc
   const log = writeBrowserReport(report)
   report.write('test-plan.json', { web: [['case', '']] })
   const rows = report.run()
-  assert.equal(rows.length, 12)
-  assert.ok(rows.some(row => row.configuration === 'playwright-fixture' && row.test === 'watchdog' && row.status === 'pass'))
+  assert.equal(rows.length, 11)
   report.write('test-plan.json', { web: [['case', ''], ['missing', '']] })
   report.run(/Missing planned Playwright case/)
   report.write('test-plan.json', { web: [['case', ''], ['case', '']] })
@@ -214,8 +212,6 @@ test('Web group checks browser inventory and clean exit of every fixture instanc
   report.run(/message-path PID 3: invalid fixture lifecycle/)
   report.write('playwright.log', log.replace(/^MASS_BROWSER_FIXTURE issue-block .*\n/gm, ''))
   report.run(/issue-block: expected every fixture instance to start, become ready and exit cleanly, got 0\/0/)
-  report.write('playwright.log', log.replace('watchdog 12 released', 'watchdog 12 failed'))
-  report.run(/watchdog: expected every fixture instance to start, become ready and exit cleanly, got 0\/1/)
 })
 
 test('local aggregates enforce shared plans and accept legacy Go-only reports', context => {

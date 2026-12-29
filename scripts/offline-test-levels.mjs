@@ -13,9 +13,8 @@ const replay = 'massd/tests/system/replay'
 const smoke = 'massd/tests/componentintegration/smoke'
 const corePerformance = 'superagent/tests/componentintegration/performance/triggers'
 const codexDiagnosis = 'massd/tests/systemintegration/codex'
-const watchdogClaude = 'superagent/tests/systemintegration/watchdog'
 const browserFixtures = ['observer', 'routing', 'message-path', 'issue-block', 'session-reuse', 'native-chat',
-  'disabled', 'traces', 'metrics', 'both', 'watchdog']
+  'disabled', 'traces', 'metrics', 'both']
 // These cases exercise the offline guards and keep their original skip reasons.
 const guardedOfflineTests = {
   'massd/pkg/eventstore/file': {
@@ -36,14 +35,6 @@ const guardedOfflineTests = {
   [browserFixturePackage]: {
     TestObserverBrowserFixture: { reason: 'explicit browser fixture only' },
     TestRoutingObserverBrowserFixture: { reason: 'explicit routing browser fixture only' },
-    TestWatchdogBrowserFixture: { reason: 'explicit Watchdog browser fixture only' },
-    TestWatchdogBrowserFixtureCleanup: { reason: 'requires revision-matched offline Watchdog fixtures', optional: true },
-  },
-  [watchdogClaude]: {
-    TestWatchdogRealClaude: {
-      job: 'component-integration',
-      reason: 'set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the real Claude Code executable',
-    },
   },
   [coreIntegration]: {
     TestStandaloneCoreOperatorViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },

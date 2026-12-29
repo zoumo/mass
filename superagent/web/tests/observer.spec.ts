@@ -1,59 +1,6 @@
 import { expect } from '@playwright/test'
-import { observerTest as test, routingTest } from './browser-fixtures'
-import { fixtureTriggerHeaders, main, routing } from './endpoints.mjs'
-
-routingTest('Watchdog shows the latest read-only result and links to Issue and Ticket', async ({ page, request }) => {
- const tickets = await (await request.get(routing + '/apis/core/v1/tickets?limit=1')).json()
- const { id: ticketId, issueId } = tickets.items[0]
- const observedAt = '2026-11-24T02:34:00Z'
- await page.goto(routing + '/console/')
- const watchdog = page.getByRole('link', { name: 'Watchdog', exact: true })
- await expect(watchdog).toHaveAttribute('href', '/console/watchdog')
- await watchdog.click()
- await expect(page).toHaveURL(routing + '/console/watchdog')
- await expect(page.getByRole('heading', { name: 'Watchdog', exact: true })).toBeVisible()
- await page.reload()
- await expect(page.getByRole('heading', { name: 'Watchdog', exact: true })).toBeVisible()
- await expect(page.getByText('输入当前部署的管理凭据以读取巡检结果。')).toBeVisible()
-
- let finding = true
- let running = true
- await page.route('**/apis/supervisor/v1/components/watchdog/status', async route => {
-  expect(route.request().method()).toBe('GET')
-  expect(route.request().headers()['authorization']).toBe('Bearer watchdog-fixture')
-  const latest = finding
-   ? { observedAt, status: 'finding', reason: 'suspected_missed_acceptance', issueId, ticketId,
-       judgment: '回复 已送达，尚无验收记录。', recommendation: '请复核 回复。' }
-   : { observedAt, status: 'no_finding', reason: 'no_candidate' }
-  await route.fulfill({ json: { enabled: true, state: running ? 'ready' : 'stopped', observation: { latest } } })
- })
- await page.getByLabel('Supervisor 管理凭据').fill('watchdog-fixture')
- await page.getByRole('button', { name: '连接', exact: true }).click()
- await expect(page.getByText('Watchdog 正在运行。')).toBeVisible()
- await expect(page.getByText('有发现', { exact: true })).toBeVisible()
- await expect(page.locator('time')).toHaveAttribute('datetime', observedAt)
- await expect(page.getByText('回复 已送达，尚无验收记录。')).toBeVisible()
- await expect(page.getByText('请复核 回复。')).toBeVisible()
- await page.getByRole('link', { name: '查看 Issue' }).click()
- await expect(page).toHaveURL(routing + `/console/issue?id=${issueId}`)
- await expect(page.getByRole('article', { name: '当前 Issue' }).locator('h2').first()).toBeVisible()
- await page.goBack()
- await page.getByRole('link', { name: '查看 Ticket' }).click()
- await expect(page).toHaveURL(routing + `/console/ticket?id=${ticketId}`)
- await expect(page.getByRole('article', { name: '当前 Ticket' })).toBeVisible()
- await page.goBack()
- await expect(page).toHaveURL(routing + '/console/watchdog')
- await expect(page.getByText('有发现', { exact: true })).toBeVisible()
- running = false
- await page.getByRole('button', { name: '刷新', exact: true }).click()
- await expect(page.getByText('Watchdog 未就绪。')).toBeVisible()
- await expect(page.getByText('请复核 回复。')).toBeVisible()
- running = true
- finding = false
- await page.getByRole('button', { name: '刷新', exact: true }).click()
- await expect(page.getByText('没有待巡检的 回复')).toBeVisible()
- await expect(page.getByRole('link', { name: '查看 Ticket' })).toHaveCount(0)
-})
+import { observerTest as test } from './browser-fixtures'
+import { fixtureTriggerHeaders, main } from './endpoints.mjs'
 
 test('shows structured Message body and attachment types while retaining Thread navigation', async ({ page, request }) => {
  const result = await (await request.get('/apis/core/v1/trigger-messages?limit=1')).json()

@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +22,7 @@ import (
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
+	"github.com/zoumo/mass/superagent/supervisor"
 )
 
 type retirementEntry struct {
@@ -108,8 +111,10 @@ func TestRetiredEntrypointsLeaveLegacyDataUntouched(t *testing.T) {
 		{[]string{"__managed-core", "--config", seed, "--compose-status-socket", filepath.Join(temp, "old.sock")}, "unknown flag: --compose-status-socket"},
 		{[]string{"__managed-core", "--config", seed, "--compose-status-trigger", "github"}, "unknown flag: --compose-status-trigger"},
 		{[]string{"__managed-core", "--config", seed, "--compose-watchdog-interval", "45s"}, "unknown flag: --compose-watchdog-interval"},
-		{[]string{"watchdog", "--config", seed}, "unknown flag: --config"},
-		{[]string{"watchdog"}, "choose watchdog"},
+		{[]string{"watchdog"}, `unknown command "watchdog"`},
+		{[]string{"__managed-watchdog"}, `unknown command "__managed-watchdog"`},
+		{[]string{"serve", "--watchdog"}, "unknown flag: --watchdog"},
+		{[]string{"deployment", "check-watchdog"}, `unknown command "check-watchdog"`},
 		{[]string{"serve", "--state-dir", state, "--listen", address, "--core-config", seed}, "unknown or invalid fields"},
 		{[]string{"core", "serve", "--config", seed}, "unknown or invalid fields"},
 		{[]string{"inspect-session-binding", "synthetic", "--config", seed, "--endpoint", "http://" + address}, "unknown or invalid fields"},
@@ -151,6 +156,85 @@ func TestRetiredEntrypointsLeaveLegacyDataUntouched(t *testing.T) {
 		require.NoError(t, listener.Close())
 		t.Logf("rejected %q, waited pid=%d pgid=%d, files unchanged and port reusable", label, command.Process.Pid, command.Process.Pid)
 	}
+}
+
+func TestSupervisorUpgradeIgnoresFormerWatchdog(t *testing.T) {
+	fixture := newServeFixture(t)
+	process, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
+	initial := fixture.awaitCore(t, endpoint, "ready", "")
+	stopSupervisorFixture(t, process, endpoint)
+
+	intentFile := filepath.Join(fixture.state, "deployment.json")
+	var intent map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, intentFile)), &intent))
+	intent["watchdog"] = json.RawMessage(`{"enabled":true}`)
+	intent["logDiagnostics"] = json.RawMessage(`{"components":{"watchdog":{"pipeDroppedBytes":1}}}`)
+	legacyIntent, err := json.Marshal(intent)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, intentFile, string(legacyIntent))
+
+	configFile := filepath.Join(fixture.state, "core-config.json")
+	var config map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, configFile)), &config))
+	for _, name := range []string{"saved", "effective"} {
+		var version map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(config[name], &version))
+		version["configYaml"] = json.RawMessage(`"watchdogEvidenceTokenFile: missing.token\n"`)
+		config[name], err = json.Marshal(version)
+		require.NoError(t, err)
+	}
+	legacyConfig, err := json.Marshal(config)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, configFile, string(legacyConfig))
+
+	legacyDir := filepath.Join(fixture.state, "watchdog")
+	require.NoError(t, os.Mkdir(legacyDir, 0o700))
+	corefixture.WriteFile(t, filepath.Join(legacyDir, "watchdog-config.json"),
+		`{"revision":1,"lastEffectiveRevision":1,"settings":{"Interval":1000000,"Timeout":1000000000,"Runtime":"claude"}}`)
+	legacyFiles := retirementSnapshot(t, legacyDir)
+	settlementFile := filepath.Join(fixture.state, "watchdog-settled.json")
+	corefixture.WriteFile(t, settlementFile, `{"generation":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","pid":123}`)
+	legacySettlement := retirementSnapshot(t, settlementFile)
+
+	restarted, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
+	status := fixture.awaitCore(t, endpoint, "ready", initial.Core.Generation)
+	require.Equal(t, initial.DeploymentID, status.DeploymentID)
+	require.Equal(t, initial.ExecutionState, status.ExecutionState)
+	observed := fixture.cli(t, endpoint, "status")
+	require.NotContains(t, string(observed), `"watchdog"`)
+
+	token := strings.TrimSpace(readFixtureFile(t, fixture.management))
+	managementPath := supervisor.APIPrefix + "/components/watchdog"
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, managementPath + "/status"},
+		{http.MethodPost, managementPath + "/check"},
+		{http.MethodPost, managementPath + "/start"},
+		{http.MethodPost, managementPath + "/stop"},
+		{http.MethodPost, managementPath + "/restart"},
+		{http.MethodGet, managementPath + "/config"},
+		{http.MethodPut, managementPath + "/config"},
+		{http.MethodPost, managementPath + "/config/apply"},
+		{http.MethodGet, "/internal/watchdog/evidence"},
+		{http.MethodGet, "/internal/supervisor/core/watchdog-mass"},
+		{http.MethodGet, "/apis/watchdog/v1/status"},
+		{http.MethodPost, "/apis/watchdog/v1/check"},
+		{http.MethodGet, "/apis/watchdog/v1/config"},
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), route.method, endpoint+route.path, http.NoBody)
+		require.NoError(t, err)
+		request.Header.Set("Authorization", "Bearer "+token)
+		response, err := fixture.http.Do(request)
+		require.NoError(t, err, "%s %s", route.method, route.path)
+		_, drainErr := io.Copy(io.Discard, response.Body)
+		require.NoError(t, response.Body.Close())
+		require.NoError(t, drainErr)
+		require.Equal(t, http.StatusNotFound, response.StatusCode, "%s %s", route.method, route.path)
+	}
+	code, _ := fixture.request(t, endpoint, "/apis/core/v1/issues", "")
+	require.Equal(t, http.StatusOK, code)
+	stopSupervisorFixture(t, restarted, endpoint)
+	require.Equal(t, legacyFiles, retirementSnapshot(t, legacyDir))
+	require.Equal(t, legacySettlement, retirementSnapshot(t, settlementFile))
 }
 
 func TestInitializedSupervisorRejectsRetiredBootstrap(t *testing.T) {

@@ -6,8 +6,8 @@ import { test as base } from '@playwright/test'
 import { auditPort, corePort, routingPort } from './endpoints.mjs'
 
 type Scenario = 'observer' | 'routing' | 'message-path' | 'issue-block' | 'session-reuse' |
-  'native-chat' | 'disabled' | 'metrics' | 'traces' | 'both' | 'watchdog'
-type Connection = { endpoint: string; token?: string }
+  'native-chat' | 'disabled' | 'metrics' | 'traces' | 'both'
+type Connection = { endpoint: string }
 type Endpoints = ReadonlyMap<Scenario, Connection>
 type Fixture = Connection & { stop: () => Promise<void> }
 type StopResult = { reason: string; clean: boolean }
@@ -52,16 +52,15 @@ async function pendingRelease(pid: number, closed: () => boolean, ports: Readonl
   }
 }
 
-export async function startFixture(scenario: Scenario, { stopTimeout = scenario === 'watchdog' ? 105000 : 35000, releaseTimeout = 5000 } = {}): Promise<Fixture> {
+export async function startFixture(scenario: Scenario, { stopTimeout = 35000, releaseTimeout = 5000 } = {}): Promise<Fixture> {
   const executable = process.env.SUPERAGENT_BROWSER_FIXTURE
   if (!executable) throw new Error('Run browser tests via scripts/test-superagent-web.sh')
   const name = scenario === 'observer' ? 'TestObserverBrowserFixture'
-    : scenario === 'watchdog' ? 'TestWatchdogBrowserFixture' : 'TestRoutingObserverBrowserFixture'
+    : 'TestRoutingObserverBrowserFixture'
   const child = spawn(executable, ['-test.run', `^${name}$`, '-test.count=1', '-test.v', '-test.timeout=30m'], {
     env: {
       ...process.env,
       SUPERAGENT_BROWSER_TEST: scenario === 'observer' ? '1' : '0',
-      SUPERAGENT_WATCHDOG_BROWSER_TEST: scenario === 'watchdog' ? '1' : '0',
       SUPERAGENT_ROUTING_BROWSER_TEST: scenario === 'observer' ? '0' : '1',
       SUPERAGENT_ROUTING_BROWSER_SCENARIO: scenario,
       SUPERAGENT_BROWSER_PORT: corePort,
@@ -91,23 +90,11 @@ export async function startFixture(scenario: Scenario, { stopTimeout = scenario 
   let stopping = false
   let closed = false
   let forced = false
-  let leaseReleased = false
   let complete!: (result: StopResult) => void
   const finished = new Promise<StopResult>(resolve => { complete = resolve })
   const forceStop = async (reason: string) => {
     if (forced) return
     forced = true
-    if (scenario === 'watchdog') {
-      child.stdin.end()
-      if (!closed) {
-        child.stdout.destroy()
-        child.stderr.destroy()
-        child.unref()
-      }
-      record('failed')
-      complete({ clean: false, reason: `${reason}; independent Go lease did not confirm release` })
-      return
-    }
     const pid = child.pid
     let status = 'no fixture process spawned'
     if (pid) {
@@ -137,13 +124,12 @@ export async function startFixture(scenario: Scenario, { stopTimeout = scenario 
   let startupError: Error | undefined
   child.on('error', error => { startupError = error })
   child.once('exit', (code, signal) => {
-    if (scenario === 'watchdog') return
     if (!stopping || code !== 0) void forceStop(signal || `exit ${code}`)
   })
   child.once('close', (code, signal) => {
     closed = true
     if (forced) return
-    if (stopping && code === 0 && (scenario !== 'watchdog' || leaseReleased)) {
+    if (stopping && code === 0) {
       record('released')
       complete({ clean: true, reason: 'exit 0' })
     } else {
@@ -152,21 +138,6 @@ export async function startFixture(scenario: Scenario, { stopTimeout = scenario 
   })
   const ready = new Promise<Connection>((resolve, reject) => {
     createInterface({ input: child.stdout }).on('line', line => {
-      if (scenario === 'watchdog' && line.startsWith('WATCHDOG_BROWSER_READY ')) {
-        if (forced) return
-        try {
-          const value = JSON.parse(line.slice('WATCHDOG_BROWSER_READY '.length)) as Connection
-          if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(value.endpoint) || !value.token) {
-            throw new Error('invalid Watchdog fixture readiness frame')
-          }
-          record('ready')
-          resolve(value)
-        } catch {
-          reject(new Error('invalid Watchdog fixture readiness frame'))
-        }
-        return
-      }
-      if (scenario === 'watchdog' && line.includes('Watchdog fixture release confirmed mode=browser:')) leaseReleased = true
       process.stdout.write(line + '\n')
       const listener = line.match(/browser fixture listener http:\/\/127\.0\.0\.1:(\d+)\b/)
       if (listener) notePort(listener[1])

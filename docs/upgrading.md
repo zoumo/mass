@@ -69,8 +69,7 @@ intervening changes before reusing the saved v8 state.
 `superagent serve` with an optional `--core-config` and separate
 `--trigger ID:KIND:CONFIG` declarations. For a standalone Core use
 `superagent core serve --config CORE.yaml` with explicit MASS or
-`--shared-massd`. Move Watchdog callers to `deployment check-watchdog`
-or standalone `watchdog run` with their respective credentials. See
+`--shared-massd`. See
 [Supervisor v1](../superagent/docs/api/supervisor.md) for the command and API
 mapping. The independent Docker Compose telemetry stack is unchanged.
 
@@ -84,6 +83,21 @@ or rolls back the old data. Resolve conflicts and validate any external
 conversion before cutover. To return to the previous release, stop the new
 deployment and follow the operator's external rollback plan; do not point the
 new binary at the old root or its aliases.
+
+## Upgrade a deployment that used Watchdog
+
+1. Disable periodic or external invocations and use the old release to stop
+   Watchdog and confirm that it has released any review Session. Stop the old
+   Supervisor or standalone service before replacing its binary. If cleanup
+   is unconfirmed, resolve it with the old release before proceeding.
+2. Back up the deployment and remove `--watchdog` from the service's launch
+   arguments. Retire any standalone Watchdog service definition, CLI jobs and
+   Watchdog API clients. There is no replacement command or API.
+3. Start the new version with the same deployment directory and verify that
+   Core and the enrolled Triggers are ready. Old Watchdog enrollment and its
+   Core `watchdogEvidenceTokenFile` setting are ignored. The setting can be
+   removed from Core YAML; no token file is needed for upgrade. Existing
+   Watchdog files and MASS Session history are not imported or deleted.
 
 ## Cut over to Issues
 

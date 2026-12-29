@@ -242,47 +242,6 @@ async function mockIssues(page: Page, items: typeof issue[]) {
   await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: [] } }))
 }
 
-test('Watchdog opens an independent Issue after clearing board filters', async ({ page }) => {
-  const alpha = { ...issue, title: 'Alpha' }
-  const beta = { ...issue, id: 'mass-i21', title: 'Beta' }
-  await mockIssues(page, [alpha, beta])
-  const latest = { observedAt: createdAt, status: 'finding', reason: 'suspected_missed_acceptance', issueId: beta.id }
-  await page.route('**/apis/supervisor/v1/components/watchdog/status', route => route.fulfill({ json: { enabled: true, state: 'ready', observation: { latest } } }))
-  await page.goto('/console/board?search=Alpha&kind=issue')
-  const board = page.getByLabel('Issue 与 Ticket 看板')
-  const card = board.getByRole('link', { name: /Alpha/ })
-  const back = page.getByRole('link', { name: '返回看板' })
-  const rail = page.getByLabel('主导航')
-  await card.click()
-  await back.click()
-  await expect(card).toBeFocused()
-  await page.getByRole('button', { name: '清除搜索' }).click()
-  await page.getByRole('radio', { name: '全部' }).check()
-  await expect(page).toHaveURL('/console/board')
-  await rail.getByRole('link', { name: 'Watchdog' }).click()
-  await page.getByLabel('Supervisor 管理凭据').fill('watchdog-fixture')
-  await page.getByRole('button', { name: '连接', exact: true }).click()
-  await page.getByRole('link', { name: '查看 Issue' }).click()
-  await expect(page).toHaveURL('/console/issue?id=mass-i21')
-  await expect(back).toHaveAttribute('href', '/console/board')
-  await expect(rail.getByRole('link', { name: '看板', exact: true })).toHaveAttribute('href', '/console/board')
-  await back.click()
-  await expect(page).toHaveURL('/console/board')
-  await expect(board.getByRole('link', { name: /Beta/ })).toBeVisible()
-  await expect(card).not.toBeFocused()
-
-  // A separate visit from an unfiltered card must also discard its saved focus.
-  await card.click()
-  await expect(page).toHaveURL('/console/issue?id=mass-i20')
-  await rail.getByRole('link', { name: 'Watchdog' }).click()
-  await page.getByRole('link', { name: '查看 Issue' }).click()
-  await expect(page).toHaveURL('/console/issue?id=mass-i21')
-  await rail.getByRole('link', { name: '看板', exact: true }).click()
-  await expect(page).toHaveURL('/console/board')
-  await expect(card).toBeVisible()
-  await expect(card).not.toBeFocused()
-})
-
 async function checkRemainingLane(page: Page, focusSearch: boolean) {
   await page.setViewportSize({ width: 320, height: 640 })
   const active = { ...issue, title: 'Alpha active' }

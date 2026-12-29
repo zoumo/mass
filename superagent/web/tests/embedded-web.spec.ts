@@ -38,9 +38,11 @@ observerTest('Core redirects to the console, serves built assets, and applies th
     expect(head.headers()['content-type']).toContain('text/html')
     expect(await head.body()).toHaveLength(0)
   }
-  await page.getByRole('link', { name: 'Watchdog', exact: true }).click()
-  await expect(page).toHaveURL(main + '/console/watchdog')
-  expect((await page.reload())?.status()).toBe(200)
+  await page.goto('/console/watchdog')
+  await expect(page.getByRole('link', { name: 'Watchdog', exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Issue 与 Ticket 看板')).toBeVisible()
+  await page.getByRole('link', { name: 'Sessions', exact: true }).click()
+  await expect(page).toHaveURL(main + '/console/sessions')
   await expect(page.getByRole('link', { name: 'Superagent Web 首页' })).toBeVisible()
 
   for (const path of ['/', '/console/ticket', asset!]) {

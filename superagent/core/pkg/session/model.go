@@ -4,7 +4,6 @@ package session
 import (
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -209,21 +208,4 @@ func (b SessionBinding) EventRecipientID() string {
 
 func (b SessionBinding) AwaitingArchivedInput() bool {
 	return b.State == "pending" && b.LastError == "session_archived" && !b.HandoffPending
-}
-
-type WatchdogDelivery struct {
-	TicketID string    `json:"ticketId"`
-	IssueID  string    `json:"issueId"`
-	EventID  string    `json:"eventId"`
-	SentAt   time.Time `json:"sentAt"`
-}
-
-type WatchdogResult struct {
-	ObservedAt         time.Time `json:"observedAt"`
-	Status             string    `json:"status" enum:"finding,no_finding,incomplete"`
-	Reason             string    `json:"reason"`
-	ReleaseUnconfirmed bool      `json:"releaseUnconfirmed,omitempty"`
-	*WatchdogDelivery
-	Judgment       string `json:"judgment,omitempty"`
-	Recommendation string `json:"recommendation,omitempty"`
 }
