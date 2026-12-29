@@ -73,7 +73,7 @@ func newGitHubAPI(origin, token string, timeout time.Duration) *githubAPI {
 	return api
 }
 
-func (a *githubAPI) accountID(ctx context.Context) (string, error) {
+func (a *githubAPI) accountID(ctx context.Context, expectedLogin string) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, a.origin+"/user", http.NoBody)
 	if err != nil {
 		return "", errors.New("github_invalid_user_request")
@@ -93,11 +93,15 @@ func (a *githubAPI) accountID(ctx context.Context) (string, error) {
 		return "", githubHTTPError{response.StatusCode}
 	}
 	var user struct {
-		ID uint64 `json:"id"`
+		ID    uint64 `json:"id"`
+		Login string `json:"login"`
 	}
 	data, err := io.ReadAll(response.Body)
 	if err != nil || json.Unmarshal(data, &user) != nil || user.ID == 0 {
 		return "", errors.New("github_invalid_user_response")
+	}
+	if expectedLogin != "" && !strings.EqualFold(user.Login, expectedLogin) {
+		return "", errors.New("auth.ghUser does not match the authenticated GitHub account")
 	}
 	return strconv.FormatUint(user.ID, 10), nil
 }

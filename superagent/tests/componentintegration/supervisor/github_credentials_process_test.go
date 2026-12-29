@@ -128,6 +128,22 @@ func TestSupervisorGitHubEgressRejectsManagementCredential(t *testing.T) {
 		forward(allowed, coreToken, http.StatusOK, strconv.Itoa(request.status))
 		require.EqualValues(t, index+1, providerCalls.Load())
 	}
+	fileless := corehttp.GitHubEgressRequest{Method: http.MethodPost, URI: commentPath, Body: []byte(comment)}
+	fileless.Token = supervisorTestToken
+	forward(fileless, coreToken, http.StatusForbidden, "")
+	fileless.Token = strings.TrimSpace(readFixtureFile(t, filepath.Join(fixture.dir, "mass.token")))
+	forward(fileless, coreToken, http.StatusConflict, "")
+	fileless.Token = coreToken
+	forward(fileless, coreToken, http.StatusConflict, "")
+	fileless.Token = independent
+	fileless.File = allowed.File
+	forward(fileless, coreToken, http.StatusBadRequest, "")
+	fileless.File, fileless.PathHash = corehttp.CredentialFileID{}, allowed.PathHash
+	forward(fileless, coreToken, http.StatusBadRequest, "")
+	require.EqualValues(t, len(requests), providerCalls.Load())
+	fileless.PathHash = [sha256.Size]byte{}
+	forward(fileless, coreToken, http.StatusOK, strconv.Itoa(http.StatusCreated))
+	require.EqualValues(t, len(requests)+1, providerCalls.Load())
 	require.Equal(t, core, fixture.await(t, endpoint, "ready", "").Core)
 	stopSupervisorFixture(t, process, endpoint)
 	requireCoreReaped(t, core)

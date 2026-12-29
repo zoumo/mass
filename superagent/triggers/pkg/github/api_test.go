@@ -35,7 +35,7 @@ func TestGitHubAccountIDRejectsInvalidResponses(t *testing.T) {
 			}))
 			defer server.Close()
 			api := newGitHubAPI(server.URL, "fixture-token", time.Second)
-			account, err := api.accountID(t.Context())
+			account, err := api.accountID(t.Context(), "")
 			require.Empty(t, account)
 			require.EqualError(t, err, tc.want)
 		})

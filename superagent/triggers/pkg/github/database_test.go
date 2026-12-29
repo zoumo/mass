@@ -367,7 +367,7 @@ func TestGitHubAccountInput(t *testing.T) {
 	}
 	for _, value := range []string{"9223372036854775807", "9223372036854775808", "18446744073709551615", "0", "-1", "18446744073709551616", `"1"`, "01", "1.2"} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, `{"id":%s}`, value) }))
-		id, err := newGitHubAPI(server.URL, "fixture", time.Second).accountID(t.Context())
+		id, err := newGitHubAPI(server.URL, "fixture", time.Second).accountID(t.Context(), "")
 		server.Close()
 		if validAccount(value) {
 			require.NoError(t, err)

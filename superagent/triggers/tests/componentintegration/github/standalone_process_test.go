@@ -226,7 +226,8 @@ func TestGitHubStandaloneResolvesGHUserOnce(t *testing.T) {
 	dir := t.TempDir()
 	gh := `#!/bin/sh
 [ "$*" = "auth token --hostname github.com --user fixture-account" ] || exit 2
-[ -z "$GH_TOKEN$GITHUB_TOKEN$SUPERAGENT_TRIGGER_TOKEN" ] || exit 3
+[ -z "$GH_TOKEN$GITHUB_TOKEN$GH_ENTERPRISE_TOKEN$GITHUB_ENTERPRISE_TOKEN$SUPERAGENT_TRIGGER_TOKEN" ] || exit 3
+[ "$GH_PROMPT_DISABLED" = 1 ] || exit 4
 printf 'gh\n' >> "$TEST_GH_CALLS"
 printf '%s\n' '` + githubFixtureToken + `'
 `
@@ -242,7 +243,8 @@ printf '%s\n' '` + githubFixtureToken + `'
 	}, nil))
 	t.Cleanup(provider.Close)
 	env := append(githubFixtureEnv(provider.URL, "http://127.0.0.1:1"),
-		"PATH="+dir, "TEST_GH_CALLS="+logPath, "GH_TOKEN=ignored", "GITHUB_TOKEN=ignored")
+		"PATH="+dir, "TEST_GH_CALLS="+logPath, "GH_TOKEN=ignored", "GITHUB_TOKEN=ignored",
+		"GH_ENTERPRISE_TOKEN=ignored", "GITHUB_ENTERPRISE_TOKEN=ignored")
 	process := triggertest.Start(t, githubTestBinary(t), []string{"triggers", "github", "serve", "--config", path}, env)
 	process.Endpoint(t, "statusEndpoint")
 	triggertest.Wait(t, "GitHub polls at least twice", func() bool { return polls.Load() >= 2 })

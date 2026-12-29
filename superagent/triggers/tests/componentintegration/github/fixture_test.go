@@ -58,7 +58,7 @@ func githubFixtureHandler(t *testing.T, notifications http.HandlerFunc, graph fu
 		}
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/user":
-			githubFixtureJSON(w, map[string]any{"id": json.Number(githubFixtureAccount)})
+			githubFixtureJSON(w, map[string]any{"id": json.Number(githubFixtureAccount), "login": "fixture-account"})
 		case r.Method == http.MethodGet && r.URL.Path == "/notifications" && r.URL.Query().Get("all") == "true":
 			notifications(w, r)
 		case r.Method == http.MethodPost && r.URL.Path == "/graphql" && graph != nil:

@@ -58,24 +58,28 @@ func (a *githubAuth) validate(configDir string) error {
 	return nil
 }
 
-func (a *githubAuth) resolve(ctx context.Context) (string, error) {
+func (a *githubAuth) resolve(ctx context.Context) (string, corehttp.CredentialFileID, error) {
+	var noFile corehttp.CredentialFileID
 	switch {
 	case a.TokenFile != nil:
-		token, _, err := readGitHubTokenFile(*a.TokenFile)
+		token, file, err := readGitHubTokenFile(*a.TokenFile)
 		if err != nil {
-			return "", err
+			return "", noFile, err
 		}
-		return validateGitHubToken(token, "auth.tokenFile")
+		token, err = validateGitHubToken(token, "auth.tokenFile")
+		return token, file, err
 	case a.GHUser != nil:
 		token, err := readGHUserToken(ctx, *a.GHUser)
 		if err != nil {
-			return "", err
+			return "", noFile, err
 		}
-		return validateGitHubToken(token, "auth.ghUser")
+		token, err = validateGitHubToken(token, "auth.ghUser")
+		return token, noFile, err
 	case a.TokenEnv != nil:
-		return validateGitHubToken(os.Getenv(*a.TokenEnv), "auth.tokenEnv")
+		token, err := validateGitHubToken(os.Getenv(*a.TokenEnv), "auth.tokenEnv")
+		return token, noFile, err
 	default:
-		return "", errors.New("GitHub authentication source is missing")
+		return "", noFile, errors.New("GitHub authentication source is missing")
 	}
 }
 
@@ -112,7 +116,7 @@ func readGHUserToken(ctx context.Context, user string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com", "--user", user)
 	cmd.WaitDelay = time.Second
-	cmd.Env = append(cmd.Environ(), "GH_TOKEN=", "GITHUB_TOKEN=", coreTokenEnv+"=", "GH_PROMPT_DISABLED=1")
+	cmd.Env = append(cmd.Environ(), "GH_TOKEN=", "GITHUB_TOKEN=", "GH_ENTERPRISE_TOKEN=", "GITHUB_ENTERPRISE_TOKEN=", coreTokenEnv+"=", "GH_PROMPT_DISABLED=1")
 	cmd.Stderr = io.Discard
 	output, err := cmd.Output()
 	switch {
