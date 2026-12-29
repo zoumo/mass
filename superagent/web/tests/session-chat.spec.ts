@@ -1488,6 +1488,10 @@ test('Control chat extends interleaved replies without changing the loaded turns
   await send(reply(10, root, 'C'))
   await expect(rootBody).toHaveText('ABC')
   await expect(childBody).toHaveText('XY')
+  await send(reply(13, root, 'D'))
+  await expect(rootBody).toHaveText('ABCD')
+  await send(reply(14, child, 'Z'))
+  await expect(childBody).toHaveText('XYZ')
 
   const finals = [reply(11, child, 'Final child', 'agent.message'), reply(12, root, 'Final root', 'agent.message')]
   saved.push(...finals)
@@ -1496,6 +1500,55 @@ test('Control chat extends interleaved replies without changing the loaded turns
   await expect(childBody).toHaveText('Final child')
   await expect(turns).toHaveCount(3)
   await expect(turns.locator('.sc-prompt')).toHaveText([/message 1/, /message 3/, /message 4/])
+})
+
+test('An older approval stays usable while a later reply grows', async ({ page }) => {
+  const id = 'approval-during-reply'
+  const root = { codex: { sourceThreadId: 'root' } }
+  const child = { codex: { sourceThreadId: 'child', parentThreadId: 'root' } }
+  const saved = [{ ...message(id, 1), _meta: root }]
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, saved)
+  const send = await mockSessionStream(page)
+  const answers: unknown[] = []
+  await page.route(`**/session-bindings/${id}/chat`, route => {
+    answers.push(route.request().postDataJSON())
+    return route.fulfill({ json: { interaction: 'older-approval' } })
+  })
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expectMessageIDs(page, id, 1, 1)
+  await send({ ...message(id, 2), _meta: root, type: 'session.interaction_requested', payload: {
+    interaction: 'older-approval', request: { kind: 'permission', title: 'Allow?', options: [
+      { optionId: 'once', name: 'Allow once', kind: 'allow', scope: 'once' },
+    ] },
+  } })
+  const approve = page.getByRole('button', { name: 'Allow once' })
+  await expect(approve).toBeEnabled()
+  const nextPrompt = { ...message(id, 3), _meta: child }
+  saved.push(nextPrompt)
+  await send(nextPrompt)
+  const turns = page.locator('.sc-turn')
+  await expect(turns).toHaveCount(2)
+  const card = turns.first().locator('.sc-interaction')
+  await expect(card).toContainText('Allow?')
+  const originalButton = await approve.elementHandle()
+  const body = turns.last().locator('.sc-response .markdown-text')
+  for (const [offset, character] of [...'ABC'].entries()) {
+    await send({ ...message(id, 4 + offset), _meta: child, type: 'agent.message_chunk', payload: {
+      messageId: 'live-reply', content: [{ type: 'text', text: character }],
+    } })
+    await expect(body).toHaveText('ABC'.slice(0, offset + 1))
+  }
+  expect(await originalButton?.evaluate(button => button.isConnected)).toBe(true)
+  await expect(card).toContainText('Allow?')
+  await approve.click()
+  await expect.poll(() => answers).toEqual([{
+    action: 'answer', interaction: 'older-approval', answer: { outcome: 'selected', optionId: 'once' },
+  }])
+  await expect(approve).toBeDisabled()
+  await send({ ...message(id, 8), type: 'session.interaction_closed', payload: { interaction: 'older-approval', outcome: 'answered' } })
+  await expect(card).toContainText('已回答')
+  await expect(body).toHaveText('ABC')
 })
 
 test('Reused message ID shows progress before projection and follows the revised answer', async ({ page }) => {

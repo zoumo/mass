@@ -308,7 +308,7 @@ function rowCorrelations() {
   return { groups: new Map<string, SessionEvent[]>(), calls: new Map<string, SessionEvent[]>() }
 }
 
-export function conversationRows(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
+export function groupConversation(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
   const rows: SessionEvent[][] = []
   const sourced = rowCorrelations()
   let unattributed = rowCorrelations()
@@ -339,7 +339,11 @@ export function conversationRows(events: SessionEvent[], targets?: WeakMap<Sessi
     }
     if (callKey && event.type === 'agent.tool_call') calls.set(callKey, group)
   }
-  return rows
+  return { rows, sourced: sourced.groups, unattributed: unattributed.groups }
+}
+
+export function conversationRows(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
+  return groupConversation(events, targets).rows
 }
 
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }

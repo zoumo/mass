@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { queryObjects } from 'node:v8'
 import { conversationRows, mergeEvents, recordKey, SessionHistory } from '../src/observe/session-chat/protocol.ts'
+
+const transcriptURL = new URL('../src/observe/session-chat/transcript.ts', import.meta.url)
+const transcriptImports = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    return nextResolve(context.parentURL === transcriptURL.href && specifier === './protocol' ? './protocol.ts' : specifier, context)
+  },
+})
+const { transcript, appendReplyChunks, renderReplyChunks } = await import(transcriptURL.href)
+transcriptImports.deregister()
 
 const original = {
   eventId: 'a1', sessionId: 'session', itemId: 'item', type: 'agent.message',
@@ -9,6 +19,63 @@ const original = {
 }
 const revision = { ...original, eventId: 'a2', payload: { messageId: 'reply', content: [] } }
 const following = { ...original, eventId: 'b', itemId: 'other', payload: { messageId: 'other' } }
+
+for (const boundary of ['pure', 'running', 'stopped']) {
+  test(`Only the receiving turn gets a new element as its reply grows (${boundary})`, () => {
+    const history = Array.from({ length: 1000 }, (_, index) => ({
+      ...original, eventId: `history-${index}`, itemId: `item-${index}`,
+      type: index % 2 ? 'agent.message' : 'user.message',
+      payload: { messageId: `msg-${index}` },
+    }))
+    history.splice(2, 0, { ...following, type: 'session.interaction_requested', payload: { interaction: 'older-approval' } })
+    const chunk = number => ({
+      ...original, type: 'agent.message_chunk', eventId: `chunk-${number}`, itemId: `chunk-${number}`,
+      payload: { messageId: 'live-reply', content: [{ type: 'text', text: 'x' }] },
+    })
+    const base = boundary === 'pure' ? history : [...history, chunk(0), {
+      ...following, type: 'session.state_update', payload: { state: boundary === 'running' ? 'running' : 'idle' },
+    }]
+    const prefix = transcript(base)
+    const stable = prefix.turns.map(turn => ({ turn }))
+    const chunks = boundary === 'pure' ? [chunk(0)] : []
+    for (let batch = 0; batch < 3; batch++) {
+      for (let index = 0; index < 8; index++) chunks.push(chunk(batch * 8 + index + 1))
+      const patch = appendReplyChunks(prefix, chunks)
+      assert.deepEqual([...patch.updated.keys()], [499])
+      assert.deepEqual(patch.added, [])
+      const calls = []
+      const rendered = [...renderReplyChunks(stable, patch, turn => {
+        calls.push(turn)
+        return { turn }
+      })]
+      assert.equal(calls.length, 1)
+      rendered.slice(0, -1).forEach((element, index) => assert.equal(element, stable[index]))
+      assert.deepEqual(rendered.map(element => element.turn), transcript([...base, ...chunks]).turns)
+      assert.equal(rendered.at(-1).turn.parts.at(-1).group.length, 1 + (batch + 1) * 8)
+      assert.equal(rendered.at(-1).turn.parts.at(-1).streaming, boundary !== 'stopped')
+    }
+  })
+}
+
+test('A sourced continuation still updates the original turn after a newer prompt', () => {
+  const source = { codex: { sourceThreadId: 'worker' } }
+  const first = { ...original, type: 'user.message', _meta: source }
+  const chunk = { ...following, type: 'agent.message_chunk', _meta: source }
+  const nextPrompt = { ...first, eventId: 'next-prompt', itemId: 'next-item' }
+  const tool = { ...first, type: 'agent.tool_call', eventId: 'tool', payload: { toolCallId: 'tool' } }
+  const result = { ...tool, type: 'agent.tool_result', eventId: 'result' }
+  const events = [first, chunk, nextPrompt, tool, result]
+  const tail = [
+    { ...chunk, eventId: 'continue', _meta: { codex: { sourceThreadId: 'worker', parentThreadId: 'root' } } },
+    { ...chunk, eventId: 'other-source', _meta: { codex: { sourceThreadId: 'other' } } },
+  ]
+  const prefix = transcript(events)
+  const patch = appendReplyChunks(prefix, tail)
+  assert.deepEqual([...patch.updated.keys()], [0])
+  assert.deepEqual([...renderReplyChunks(prefix.turns, patch, turn => turn)], transcript([...events, ...tail]).turns)
+  assert.equal(prefix.turns[0].threadPath, undefined)
+  assert.equal(patch.updated.get(0).threadPath, 'root → worker')
+})
 
 for (const mode of ['usual', 'page-first', 'clock-skew']) {
   test(`Observe converges when the answer and notification race (${mode})`, () => {

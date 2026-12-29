@@ -1,5 +1,5 @@
 import WorkbenchLink from '../WorkbenchLink'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUp, Bot, ChevronUp, FlaskConical, Info, List, LockKeyhole, MessageSquare, Square } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
@@ -219,23 +219,41 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   }, [raw, history, live, rawTail, demo])
   const { events } = selection
   const hasEvents = events.length > 0 || (!raw && tail.some(event => event.type !== 'session.native_event'))
-  const stateUpdate = [...live].reverse().find(event => event.type === 'session.state_update' && !event.replay)
+  const { stateUpdate, foregroundUpdate } = useMemo(() => {
+    let stateUpdate: SessionEvent | undefined
+    let foregroundUpdate: SessionEvent | undefined
+    for (let position = live.length - 1; position >= 0; position--) {
+      const event = live[position]
+      if (event.type !== 'session.state_update' || event.replay) continue
+      stateUpdate ??= event
+      if (event.payload.state !== event.payload.previousState) {
+        foregroundUpdate = event
+        break
+      }
+    }
+    return { stateUpdate, foregroundUpdate }
+  }, [live])
   const work = stateUpdate ? text(stateUpdate.payload.state) : initialWork
   const ready = verified && connection === 'ready'
-  const foregroundUpdate = [...live].reverse().find(event => event.type === 'session.state_update' &&
-    !event.replay && event.payload.state !== event.payload.previousState)
   const workStateKey = foregroundUpdate?.eventId || `connection-${attempt}`
   const running = ready && work === 'running'
   const hasDraft = Boolean(draft.trim())
   const canCancel = running && !pending.cancel && cancelAcknowledgedAt !== workStateKey
   const closed = useMemo(() => Object.fromEntries(events.filter(event => event.type === 'session.interaction_closed').map(event =>
     [text(event.payload.interaction), { closed: true, answered: false, outcome: text(event.payload.outcome) }])), [events])
-  const answers = { ...closed }
-  for (const interaction of Object.keys({ ...answered, ...pending })) {
-    if (!answers[interaction] && (answered[interaction] || pending[interaction])) {
-      answers[interaction] = { answered: true, closed: false, outcome: '' }
+  const answers = useMemo(() => {
+    const answers = { ...closed }
+    for (const interaction of Object.keys({ ...answered, ...pending })) {
+      if (!answers[interaction] && (answered[interaction] || pending[interaction])) {
+        answers[interaction] = { answered: true, closed: false, outcome: '' }
+      }
     }
-  }
+    return answers
+  }, [closed, answered, pending])
+  const hasBlockingInteraction = useMemo(() => work === 'requires_action' &&
+    events.some(event => event.type === 'session.interaction_requested' &&
+      !event.replay && event.payload.blocking !== false && !answers[text(event.payload.interaction)]?.closed),
+  [work, events, answers])
 
   function invalidateHistory(current: Client | Demo, error: SessionIdentityError) {
     usage.invalidate.current()
@@ -538,7 +556,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     return () => observer.disconnect()
   }, [])
 
-  async function act(action: Action, value?: unknown, interaction?: string) {
+  const act = useCallback(async (action: Action, value?: unknown, interaction?: string) => {
     const current = client.current
     const key = interaction || action
     if (!current || !('prompt' in current) || readOnly || !ready || locks.current.has(key) || (action === 'cancel' && !canCancel)) return
@@ -561,7 +579,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         setPending(previous => ({ ...previous, [key]: false }))
       }
     }
-  }
+  }, [canCancel, readOnly, ready, workStateKey])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -578,14 +596,14 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const result = text(record(receipt?.value).result)
   const workLabel = !verified ? '等待确认 Session 绑定'
     : ready ? workLabels[work] || work || '工作状态未知' : connection === 'connecting' ? '正在连接' : '已断开'
-  const showWorkHint = !raw && !readOnly && ready && work !== 'idle' && !running
-    && (work !== 'requires_action' || !events.some(event => event.type === 'session.interaction_requested'
-      && !event.replay && event.payload.blocking !== false && !answers[text(event.payload.interaction)]?.closed))
+  const showWorkHint = !raw && !readOnly && ready && work !== 'idle' && !running && !hasBlockingInteraction
   const recovering = pending.prompt && ['offline', 'closing'].includes(work)
   const receiptText = receipt && (receipt.failed ? text(receipt.value) : receiptLabels[result] || result || '已收到回执')
   const showReceipt = receipt && (receipt.failed || result === 'not_applied' || result === 'noActiveWork' ||
     (result === 'controlAcknowledged' && ready && work === 'running' && cancelAcknowledgedAt === workStateKey))
-  const reply = { answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction) }
+  const reply = useMemo(() => ({
+    answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction),
+  }), [act, answers, readOnly, ready])
 
   const streamToggle = <Button size="sm" variant="ghost" aria-pressed={raw} aria-label={raw ? '返回对话' : '查看事件流'} onClick={() => showStream(!raw)}>
     {raw ? <MessageSquare size={15}/> : <List size={15}/>}<span>{raw ? '返回对话' : '事件流'}</span>
@@ -670,7 +688,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
             {!loading && !raw && !readOnly && <p>发一条消息给 {targetLabel(binding.role)}。</p>}
           </div>}
           {selection.index
-            ? <Conversation events={events} index={selection.index} tail={tail} targets={timeline.current.targets} running={!readOnly && running} {...reply}/>
+            ? <Conversation events={events} index={selection.index} tail={tail} targets={timeline.current.targets} running={!readOnly && running} reply={reply}/>
             : <EventRows events={events} {...reply}/>}
           {showWorkHint && <p className="sc-subtle" role="status">{recovering ? '恢复中' : workLabel}</p>}
           {(!verified || reason || (readOnly && historyError)) && <div className="sc-feedback" role="status">
