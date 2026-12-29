@@ -1441,6 +1441,63 @@ test('A child reply completes across a parent input in interactive chat', async 
   await expect(page.locator('.sc-thread')).toHaveText('子线程 T1 → T2')
 })
 
+test('Control chat extends interleaved replies without changing the loaded turns', async ({ page }) => {
+  const id = 'stream-tail'
+  const root = { codex: { sourceThreadId: 'root' } }
+  const child = { codex: { sourceThreadId: 'child', parentThreadId: 'root' } }
+  const saved = [
+    { ...message(id, 1), _meta: root },
+    { ...message(id, 2), type: 'agent.message', _meta: root },
+    { ...message(id, 3), _meta: root },
+    { ...message(id, 4), _meta: child },
+  ]
+  const reply = (number: number, _meta: typeof root, text: string, type = 'agent.message_chunk') => ({
+    ...message(id, number), _meta, type,
+    payload: { messageId: 'shared-message', content: [{ type: 'text', text }] },
+  })
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, saved)
+  const send = await mockSessionStream(page)
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  const turns = page.locator('.sc-turn')
+  await expect(turns).toHaveCount(3)
+  const oldReply = turns.first().locator('.sc-response')
+  await oldReply.getByRole('button', { name: '查看原文' }).click()
+  const rootBody = turns.nth(1).locator('.sc-response .markdown-text')
+  const childBody = turns.nth(2).locator('.sc-response .markdown-text')
+  const first = reply(5, root, 'A')
+  const second = reply(6, child, 'X')
+  const third = reply(7, root, 'B')
+  await send(first)
+  await send(second)
+  await send(third)
+  await send(first)
+  await expect(rootBody).toHaveText('AB')
+  await expect(childBody).toHaveText('X')
+  await expect(oldReply.locator('.markdown-source')).toHaveText(id + ' message 2')
+
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  const rawChunks = page.locator('[data-event-type="agent.message_chunk"] .sc-text')
+  await expect(rawChunks).toHaveText(['A', 'X', 'B'])
+  await send(reply(8, child, 'Y'))
+  await expect(rawChunks).toHaveText(['A', 'X', 'B', 'Y'])
+  await page.getByRole('button', { name: '返回对话' }).click()
+  await expect(childBody).toHaveText('XY')
+  await send({ ...message(id, 9), type: 'session.state_update', payload: { state: 'running' } })
+  await expect(page.getByRole('button', { name: '取消工作' })).toBeEnabled()
+  await send(reply(10, root, 'C'))
+  await expect(rootBody).toHaveText('ABC')
+  await expect(childBody).toHaveText('XY')
+
+  const finals = [reply(11, child, 'Final child', 'agent.message'), reply(12, root, 'Final root', 'agent.message')]
+  saved.push(...finals)
+  for (const final of finals) await send(final)
+  await expect(rootBody).toHaveText('Final root')
+  await expect(childBody).toHaveText('Final child')
+  await expect(turns).toHaveCount(3)
+  await expect(turns.locator('.sc-prompt')).toHaveText([/message 1/, /message 3/, /message 4/])
+})
+
 test('Reused message ID shows progress before projection and follows the revised answer', async ({ page }) => {
   const id = 'pending-prompt'
   const reply = (number: number, text: string) => ({

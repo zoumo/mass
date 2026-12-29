@@ -77,7 +77,7 @@ export function recordKey(event: SessionEvent) {
     : event.eventId
 }
 
-export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
+export function indexEvents(history: SessionEvent[], live: SessionEvent[]) {
   const deliveries = new Set<string>()
   const rows = new Map<string, SessionEvent>()
   for (const event of [...history, ...live]) {
@@ -85,7 +85,11 @@ export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
     deliveries.add(event.eventId)
     rows.set(recordKey(event), event)
   }
-  return [...rows.values()]
+  return { deliveries, rows }
+}
+
+export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
+  return [...indexEvents(history, live).rows.values()]
 }
 
 export function streamEvents(history: SessionEvent[], live: SessionEvent[]) {
@@ -293,7 +297,7 @@ export function eventSource(event: Pick<SessionEvent, '_meta'>) {
   if (claude?.agentId || claude?.parentToolUseId) return ['claude', claude.agentId, claude.parentToolUseId]
 }
 
-function correlationKey(event: SessionEvent) {
+export function correlationKey(event: SessionEvent) {
   const kind = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
   const id = kind === 'tool' ? text(event.payload.toolCallId)
     : kind === 'agent.message' || kind === 'agent.thinking' ? text(event.payload.messageId) : ''
