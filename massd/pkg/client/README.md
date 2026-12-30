@@ -22,6 +22,12 @@ Use `ArchiveSession(ctx, ref, &session)` to close an inactive Session and hide i
 
 Use `ResumeSession` with a `*resource.Session` to reuse the current attachment or reopen the saved Session without sending input. To submit a new input after restoration, call `ResumeSessionWithOptions` with a `*resource.SessionResumed`. Check the returned Session state and inspect `InitialInputError` and `InitialInputReceipt` separately. A retry with a known input ID can return the original result without reopening the Session. See the [resume contract](../../../harness/modules/service/session.md#恢复后的显式输入).
 
+## Switch the current Session target
+
+Run `massctl session handoff review -n demo --to claude`, then `massctl session prompt review -n demo --text 'Continue'`. Use a configured, trusted target Runtime, not a provider type unless that is its configured name. Use `--without-history` to avoid sharing conversation excerpts. Handoff sends no prompt and does not stop the source.
+
+In Go, call `GetSession`, then `HandoffSession` by ID with `resource.SessionHandoff{RuntimeRef: target, Generation: session.Metadata.Generation}` and a `*resource.SessionHandedOff`. Inspect `History` and `Resumed`. After a lost response, read the Session again; do not silently retry under a newer generation. The existing Session ID, history and subscription remain valid.
+
 ## Load retained history
 
 Call `LoadSession` to start a load and receive a `loadId` and accepted Session. Poll `GetSession` until load completion before sending input on the retained connection, read imported events via `History` with its opaque cursor, and pass `loadId` to `CancelHistoryLoad` to cancel an unfinished load. Replayed interactions carry no live answer authority. See the [load contract](../../../harness/modules/service/load.md) for completion, delivery, and cleanup fields (`historyLoad.completed`, `deliveryCompleted`, `cleanupCompleted`).

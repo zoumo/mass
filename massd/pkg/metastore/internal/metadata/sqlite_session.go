@@ -22,7 +22,7 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 	if err != nil {
 		return r, err
 	}
-	if err := checkNativeReservationSQL(ctx, tx, r.Status.NativeID); err != nil {
+	if err := checkNativeReservationSQL(ctx, tx, r); err != nil {
 		return resource.Session{}, err
 	}
 	record, payload, err := encodeSQLRecord(storedSession(r))
@@ -45,7 +45,7 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 	return saved, nil
 }
 
-func checkNativeReservationSQL(ctx context.Context, tx *sql.Tx, nativeID string) error {
+func checkNativeReservationSQL(ctx context.Context, tx *sql.Tx, candidate resource.Session) error {
 	rows, err := tx.QueryContext(ctx, "SELECT "+sessionSQLColumns+", resource_version FROM session")
 	if err != nil {
 		return err
@@ -59,7 +59,7 @@ func checkNativeReservationSQL(ctx context.Context, tx *sql.Tx, nativeID string)
 		if err := validateSessionRecord(key, session); err != nil {
 			return err
 		}
-		if session.Status.NativeID == nativeID {
+		if nativeReservationConflict(candidate, session) {
 			return store.ErrConflict
 		}
 	}
@@ -87,6 +87,11 @@ func (s *Store) updateSessionSQL(r resource.Session) (resource.Session, error) {
 	}
 	if !changed {
 		return old, nil
+	}
+	if r.Recovery.Route != old.Recovery.Route {
+		if err := checkNativeReservationSQL(ctx, tx, r); err != nil {
+			return r, err
+		}
 	}
 	record, payload, err := encodeSQLRecord(storedSession(r))
 	if err != nil {

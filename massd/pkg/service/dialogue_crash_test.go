@@ -181,7 +181,7 @@ func runDialogueKillChild(t *testing.T, dir, backendName, boundary string) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "native-write"), []byte(request.InputID), 0o600))
 	}}
 	svc := NewWithOptions(meta, wrapped, nil, Options{})
-	lane := &lane{session: session, binding: &sessionBinding{Session: peer}, queue: newDeliveryQueue(4), done: make(chan struct{})}
+	lane := &lane{session: session, ledger: &dialogueState{}, binding: &sessionBinding{Session: peer}, queue: newDeliveryQueue(4), done: make(chan struct{})}
 	run := &runBinding{}
 	subscription, err := svc.SubscribeEvents(resource.SessionRef{SessionID: dialogueCrashID})
 	require.NoError(t, err)

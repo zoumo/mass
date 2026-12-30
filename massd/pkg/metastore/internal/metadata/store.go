@@ -124,10 +124,12 @@ func (d snapshot) validate() error {
 			return errors.New("duplicate MASS session identity")
 		}
 		ids[r.Status.SessionID] = struct{}{}
-		if _, ok := nativeIDs[r.Status.NativeID]; ok {
-			return errors.New("duplicate native session identity")
+		for native := range sessionNativeIDs(r) {
+			if _, ok := nativeIDs[native]; ok {
+				return errors.New("duplicate native session identity")
+			}
+			nativeIDs[native] = struct{}{}
 		}
-		nativeIDs[r.Status.NativeID] = struct{}{}
 	}
 	return nil
 }
@@ -152,7 +154,44 @@ func validateSessionRecord(k string, r resource.Session) error {
 	if err := resource.ValidateLastWorkState(r.Status.LastWorkState); err != nil {
 		return fmt.Errorf("invalid stored Session lastWorkState: %w", err)
 	}
+	if err := validateTargets(r); err != nil {
+		return err
+	}
 	return nil
+}
+
+func sessionNativeIDs(session resource.Session) map[string]struct{} {
+	ids := map[string]struct{}{session.Status.NativeID: {}}
+	for _, target := range session.Recovery.Previous {
+		ids[target.NativeID] = struct{}{}
+	}
+	return ids
+}
+
+func validateTargets(session resource.Session) error {
+	if len(sessionNativeIDs(session)) != len(session.Recovery.Previous)+1 {
+		return errors.New("duplicate native session identity")
+	}
+	for name, target := range session.Recovery.Previous {
+		if name == "" || name == session.Spec.RuntimeRef || target.RuntimeUID == "" ||
+			target.Spec.Cwd != session.Spec.Cwd || resource.ValidateSessionID(target.NativeID) != nil {
+			return errors.New("invalid retained session target")
+		}
+	}
+	return nil
+}
+
+func nativeReservationConflict(candidate, other resource.Session) bool {
+	if candidate.Status.SessionID == other.Status.SessionID {
+		return false
+	}
+	ids := sessionNativeIDs(other)
+	for native := range sessionNativeIDs(candidate) {
+		if _, exists := ids[native]; exists {
+			return true
+		}
+	}
+	return false
 }
 
 func validSessionIdentity(r resource.Session) bool {
@@ -330,7 +369,7 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 		return r, store.ErrConflict
 	}
 	for _, old := range n.Sessions {
-		if old.Status.SessionID == r.Status.SessionID || old.Status.NativeID == r.Status.NativeID {
+		if old.Status.SessionID == r.Status.SessionID || nativeReservationConflict(r, old) {
 			return r, store.ErrConflict
 		}
 	}
@@ -346,7 +385,7 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 }
 
 func initialSession(r resource.Session) (resource.Metadata, error) {
-	if !validSessionIdentity(r) {
+	if !validSessionIdentity(r) || r.Recovery.Route != 0 || len(r.Recovery.Previous) != 0 {
 		return r.Metadata, runtime.InvalidArgument("invalid session identity")
 	}
 	metadata, err := initial(r.Metadata)
@@ -432,6 +471,13 @@ func (s *Store) UpdateSession(r resource.Session) (resource.Session, error) {
 	if err != nil {
 		return r, err
 	}
+	if old.Recovery.Route != r.Recovery.Route {
+		for _, other := range n.Sessions {
+			if nativeReservationConflict(r, other) {
+				return r, store.ErrConflict
+			}
+		}
+	}
 	n.Sessions[k] = r
 	if err := s.commit(n); err != nil {
 		return resource.Session{}, err
@@ -440,8 +486,29 @@ func (s *Store) UpdateSession(r resource.Session) (resource.Session, error) {
 }
 
 func updatedSession(old, r resource.Session) (resource.Metadata, bool, error) {
-	if old.Status.SessionID != r.Status.SessionID || old.Status.NativeID != r.Status.NativeID {
+	if old.Status.SessionID != r.Status.SessionID {
 		return r.Metadata, false, errors.New("session identities are immutable")
+	}
+	if old.Spec.RuntimeRef != r.Spec.RuntimeRef {
+		previous := r.Recovery.Previous[old.Spec.RuntimeRef]
+		target, returning := old.Recovery.Previous[r.Spec.RuntimeRef]
+		if r.Recovery.Route != old.Recovery.Route+1 || old.Spec.Cwd != r.Spec.Cwd ||
+			previous.NativeID != old.Status.NativeID || previous.RuntimeUID != old.Recovery.RuntimeUID ||
+			r.Recovery.RuntimeUID == "" || !validSessionIdentity(r) ||
+			returning && (target.NativeID != r.Status.NativeID || target.RuntimeUID != r.Recovery.RuntimeUID) {
+			return r.Metadata, false, errors.New("invalid session target change")
+		}
+		if err := validateTargets(r); err != nil {
+			return r.Metadata, false, err
+		}
+		for name, saved := range old.Recovery.Previous {
+			if name != r.Spec.RuntimeRef && !fileio.Equal(saved, r.Recovery.Previous[name]) {
+				return r.Metadata, false, errors.New("unrelated session target changed")
+			}
+		}
+	} else if old.Status.NativeID != r.Status.NativeID || old.Recovery.Route != r.Recovery.Route ||
+		!fileio.Equal(old.Recovery.Previous, r.Recovery.Previous) {
+		return r.Metadata, false, errors.New("session target is immutable outside handoff")
 	}
 	changed := !fileio.Equal(storedSession(old), storedSession(r))
 	// Visibility changes the resource version but not the execution configuration.

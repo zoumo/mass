@@ -17,7 +17,7 @@ func MatchesSessionIdentity(value resource.Session, sessionID, sessionUID string
 }
 
 const (
-	bindingIDAnnotation         = "superagent.mass/binding-id"
+	bindingIDAnnotation         = resource.ManagedBindingAnnotation
 	bindingGenerationAnnotation = "superagent.mass/binding-generation"
 )
 

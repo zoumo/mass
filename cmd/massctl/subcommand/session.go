@@ -22,14 +22,14 @@ import (
 
 func (o *options) sessionCommands() *cobra.Command {
 	root := group("session", "Manage Sessions and observe future events")
-	for _, action := range []string{"create", "load", "set-config", "get", "list", "archive", "unarchive", "close", "resume", "cancel", "cancel-load", "inject", "prompt", "history", "watch"} {
+	for _, action := range []string{"create", "load", "set-config", "get", "list", "archive", "unarchive", "close", "resume", "handoff", "cancel", "cancel-load", "inject", "prompt", "history", "watch"} {
 		cmd := &cobra.Command{Use: action + " NAME_OR_ID", Short: action + " Session", Args: cobra.ExactArgs(1)}
 		cmd.Long = "Use NAME -n NAMESPACE or a raw global Session ID without namespace. No default namespace or lookup fallback."
 		cmd.Example = "  massctl session " + action + " review -n demo\n  massctl session " + action + " SESSION_ID"
 		var namespace, runtimeRef, cwd, systemPrompt, systemFile, text, after, inputFile string
 		var nativeSessionID, loadID, configID, configValue, inputID string
 		var state, archive string
-		var force bool
+		var force, withoutHistory bool
 		if action == "archive" {
 			cmd.Flags().BoolVar(&force, "force", false, "Attempt to interrupt active work and close before archiving")
 		}
@@ -81,6 +81,13 @@ func (o *options) sessionCommands() *cobra.Command {
 			cmd.Example = "  massctl session inject review -n demo --text 'Read-only review'\n  massctl session inject SESSION_ID --input-file context.json"
 			cmd.Long += " Append context without requesting a model response. Supply exactly one of --text or --input-file. Receipt reports acceptance only; calls never retry or resume."
 			cmd.MarkFlagsOneRequired("text", "input-file")
+		}
+		if action == "handoff" {
+			cmd.Long += " Switch the target Runtime without sending input or stopping the source. Choose a trusted target: by default the first new prompt may include bounded conversation context. Use --without-history to skip sharing."
+			cmd.Example = "  massctl session handoff review -n demo --to claude\n  massctl session handoff SESSION_ID --to codex --without-history"
+			cmd.Flags().StringVar(&runtimeRef, "to", "", "Target Runtime name (required)")
+			cmd.Flags().BoolVar(&withoutHistory, "without-history", false, "Do not carry conversation history into the target's first prompt")
+			_ = cmd.MarkFlagRequired("to")
 		}
 		if action == "resume" {
 			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Inspect initialInputError and initialInputReceipt with -o json. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
@@ -303,6 +310,17 @@ func (o *options) sessionCommands() *cobra.Command {
 				call = func(ctx context.Context, out any) error { return o.client.UnarchiveSession(ctx, ref, out) }
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
+			case "handoff":
+				call = func(ctx context.Context, out any) error {
+					var current resource.Session
+					if err := o.client.GetSession(ctx, ref, &current); err != nil {
+						return err
+					}
+					options := resource.SessionHandoff{
+						RuntimeRef: runtimeRef, Generation: current.Metadata.Generation, WithoutHistory: withoutHistory,
+					}
+					return o.client.HandoffSession(ctx, resource.SessionRef{SessionID: current.Status.SessionID}, options, out)
+				}
 			case "resume":
 				options := resource.SessionResume{InitialInput: initial}
 				if cmd.Flags().Changed("system-prompt") {

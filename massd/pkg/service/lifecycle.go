@@ -372,6 +372,12 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 		if err != nil {
 			return r, err
 		}
+		if op.handoff {
+			if err := s.discardHandoffOpening(ctx, run, op, op.released); err != nil {
+				return r, err
+			}
+			continue
+		}
 		if !adopted {
 			exited := process != nil
 			if !exited {
@@ -465,7 +471,7 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 	for id, l := range lanes {
 		captured := capturedWorkStates[id]
 		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
-			if r.Status.State == "offline" || r.Status.State == "closing" && r.Status.LastWorkState == captured {
+			if r.Spec.RuntimeRef != name || r.Status.State == "offline" || r.Status.State == "closing" && r.Status.LastWorkState == captured {
 				return false
 			}
 			r.Status.State = "closing"
@@ -539,7 +545,7 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 	for id := range lanes {
 		captured := capturedWorkStates[id]
 		closed, err := s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
-			if r.Status.State == "offline" {
+			if r.Spec.RuntimeRef != name || r.Status.State == "offline" {
 				return false
 			}
 			offlineStatus(r)
@@ -661,7 +667,7 @@ func (s *Service) reusableLaneLocked(r resource.Session, confirmed *lane) *lane 
 	}
 	l := run.lanes[id]
 	key := addressKey(runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name})
-	if l == nil || l.binding == nil || !sameSessionIdentity(l.session.Metadata, r) || run.pending[key] != nil ||
+	if l == nil || l.parked || l.route != r.Recovery.Route || l.binding == nil || !sameSessionIdentity(l.session.Metadata, r) || run.pending[key] != nil ||
 		l.closing || l.releasing || l.processExited || l.err != nil || l.overloaded || l.binding.releasing.Load() ||
 		l.load != nil && !l.load.complete.Load() {
 		return nil
@@ -681,7 +687,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	recordSettlement := func(reason string) {
 		span.SetAttributes(attribute.String("resume.pending_settlement", reason))
 	}
-	identity, runtimeName := r.Metadata, r.Spec.RuntimeRef
+	initialTarget, runtimeName := r, r.Spec.RuntimeRef
 	reject := func(reason string) (resource.SessionResumed, error) {
 		span.SetAttributes(attribute.String("resume.admission_rejection", reason))
 		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
@@ -705,7 +711,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
-	if !sameSessionIdentity(identity, r) || r.Spec.RuntimeRef != runtimeName || r.Status.SessionID != ref.SessionID {
+	if !sameSessionRoute(initialTarget, r) {
 		return reject("session_identity_changed")
 	}
 	if result, known, err := s.resumeKnownInput(r, options.InitialInput); known || err != nil {
@@ -807,7 +813,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
-	if !sameSessionIdentity(identity, r) || r.Spec.RuntimeRef != runtimeName || r.Status.SessionID != ref.SessionID {
+	if !sameSessionRoute(initialTarget, r) {
 		return reject("session_identity_changed")
 	}
 	switch r.Status.State {
@@ -992,6 +998,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	openingState := binding.openingState(native.Source)
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
+		r.Recovery.RuntimeGeneration = run.generation
 		var lastWork events.SessionState
 		if !confirmedOnlineState(openingState) {
 			lastWork = workState(r.Status.LastWorkState)
@@ -1019,6 +1026,9 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	s.mu.Lock()
 	l := binding.openedLane(r, native.Source)
+	if shared := s.sessionDialogueLocked(r.Status.SessionID); shared != nil {
+		l.ledger = shared
+	}
 	l.err = op.err
 	run.lanes[r.Status.SessionID] = l
 	s.bindContextLocked(run, l)
@@ -1144,7 +1154,7 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 		}
 	}
 	pending := run.pending[addressKey(runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name})]
-	available := run.started && live && !l.releasing && pending == nil
+	available := run.started && live && !l.parked && l.route == r.Recovery.Route && !l.releasing && pending == nil
 	if l != nil && l.load != nil && !l.load.complete.Load() {
 		available = false
 	}
@@ -1398,7 +1408,7 @@ func (s *Service) submitResumeInput(ctx context.Context, result resource.Session
 	receipt := runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	if err = lockOperation(ctx, &l.resumeInput); err == nil {
 		defer l.resumeInput.Unlock()
-		receipt, err = s.sendPrompt(ctx, result.Status.SessionID, input, l)
+		receipt, err = s.sendPrompt(ctx, result.Session, input, l)
 		if current, readErr := s.readSession(resource.SessionRef{SessionID: result.Status.SessionID}); readErr == nil {
 			result.Session = current
 		}
@@ -1433,7 +1443,7 @@ func (s *Service) waitForResume(ctx context.Context, r resource.Session, current
 	if err != nil {
 		return resource.SessionResumed{}, err
 	}
-	if !sameSessionIdentity(r.Metadata, latest) || latest.Status.SessionID != id || latest.Spec.RuntimeRef != r.Spec.RuntimeRef {
+	if !sameSessionRoute(r, latest) {
 		return resource.SessionResumed{}, resumeOwnerConflict()
 	}
 	if result, known, err := s.resumeKnownInput(latest, initial); known || err != nil {

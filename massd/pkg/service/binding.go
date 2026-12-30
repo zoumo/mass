@@ -57,6 +57,7 @@ func (binding *sessionBinding) openedLane(session resource.Session, source event
 	}
 	return &lane{
 		binding: binding, session: session, source: source,
+		ledger: &dialogueState{}, route: session.Recovery.Route,
 		observedState: session.Status.State, stateObserved: observed,
 		lastWorkState: lastWork,
 		queue:         newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{}),

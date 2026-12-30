@@ -169,6 +169,38 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		}
 		return func(context.Context) (any, error) { return c.api.UnarchiveSession(ref) }, true, nil
 
+	case "session/handoff":
+		var params struct {
+			Session json.RawMessage `json:"session"`
+			Input   json.RawMessage `json:"input"`
+		}
+		if decodeFixedObject(raw, &params) != nil {
+			return nil, true, errInvalidRPCParams
+		}
+		ref, err := decodeSessionRef(params.Session)
+		if err != nil {
+			return nil, true, err
+		}
+		var wire struct {
+			RuntimeRef     string          `json:"runtimeRef"`
+			Generation     uint64          `json:"generation"`
+			WithoutHistory json.RawMessage `json:"withoutHistory"`
+		}
+		if decodeFixedObject(&params.Input, &wire) != nil || wire.RuntimeRef == "" || wire.Generation == 0 {
+			return nil, true, errInvalidRPCParams
+		}
+		withoutHistory, err := decodeOptionalValue[bool](wire.WithoutHistory)
+		if err != nil {
+			return nil, true, err
+		}
+		input := resource.SessionHandoff{
+			RuntimeRef: wire.RuntimeRef, Generation: wire.Generation,
+			WithoutHistory: withoutHistory != nil && *withoutHistory,
+		}
+		return func(ctx context.Context) (any, error) {
+			return c.api.HandoffSession(ctx, ref, input)
+		}, true, nil
+
 	case "session/resume":
 		ref, input, err := decodeSessionResume(raw)
 		if err != nil {

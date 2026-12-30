@@ -557,7 +557,7 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		s.mu.Unlock()
 		return nil, runtime.Exhausted("pending Session delivery exceeds lane capacity")
 	}
-	l := &lane{session: r, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
+	l := &lane{session: r, ledger: &dialogueState{}, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 	l.binding = pending.binding
 	l.source = native.Source
 	l.closing = true

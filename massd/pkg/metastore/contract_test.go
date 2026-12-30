@@ -90,6 +90,54 @@ func TestSessionAnnotationsSurviveMetaStoreReopen(t *testing.T) {
 	}
 }
 
+func TestSessionHandoffReservesCurrentAndPreviousNativeIDs(t *testing.T) {
+	for _, storeKind := range []string{"file", "sqlite"} {
+		t.Run(storeKind, func(t *testing.T) {
+			meta, dir := open(t, storeKind)
+			first := session("demo", "one", "first-native")
+			first.Recovery.RuntimeUID = "first-runtime-uid"
+			first, err := meta.CreateSession(first)
+			require.NoError(t, err)
+			other, err := meta.CreateSession(session("demo", "two", "occupied-native"))
+			require.NoError(t, err)
+
+			next := first
+			next.Spec.RuntimeRef = "claude"
+			next.Status.NativeID = other.Status.NativeID
+			next.Recovery.Route = 1
+			next.Recovery.RuntimeUID = "second-runtime-uid"
+			next.Recovery.Previous = map[string]resource.SessionTarget{
+				"codex": {NativeID: first.Status.NativeID, RuntimeUID: first.Recovery.RuntimeUID, RuntimeGeneration: 1, Spec: first.Spec.SessionSpec},
+			}
+			_, err = meta.UpdateSession(next)
+			require.ErrorIs(t, err, store.ErrConflict)
+			next.Status.NativeID = "second-native"
+			saved, err := meta.UpdateSession(next)
+			require.NoError(t, err)
+			require.Equal(t, first.Metadata.UID, saved.Metadata.UID)
+			require.Equal(t, first.Metadata.Generation+1, saved.Metadata.Generation)
+			require.NoError(t, meta.Close())
+
+			reopened, err := backend.Open(dir, metastore.Config{Backend: storeKind}, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+			ref := resource.SessionRef{SessionID: saved.Status.SessionID}
+			current, err := reopened.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, saved, current)
+			claim := session("demo", "claim", first.Status.NativeID)
+			claim.Status.SessionID = uuid.NewString()
+			_, err = reopened.CreateSession(claim)
+			require.ErrorIs(t, err, store.ErrConflict)
+			_, err = reopened.UpdateSession(first)
+			require.Error(t, err)
+			current, err = reopened.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, saved, current)
+		})
+	}
+}
+
 func (metaSuite *MetaStoreSuite) TestAtomicIdentityAndWriterOwnership() {
 	t := metaSuite.T()
 	s, dir := open(t, metaSuite.backend)

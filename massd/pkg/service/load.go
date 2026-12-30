@@ -108,6 +108,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	initial := load.status
 	r := resource.Session{Metadata: m, Spec: resource.SessionSpec{RuntimeRef: input.RuntimeRef, SessionSpec: requested}, Status: resource.SessionStatus{SessionID: sessionID, NativeID: input.SessionID, State: "opening", RuntimeGeneration: run.generation, HistoryLoad: &initial}}
 	r.Recovery.RuntimeUID = run.runtimeUID
+	r.Recovery.RuntimeGeneration = run.generation
 	r, err = s.meta.CreateSession(r)
 	if err != nil {
 		// A lost write acknowledgement is not permission to repeat acceptance.
@@ -125,7 +126,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	owner, cancel := context.WithCancel(loadCtx)
 	load.cancel = cancel
 	binding := &sessionBinding{Session: run.core.NewSession(address), sessionID: sessionID, readerDone: make(chan struct{})}
-	l := &lane{binding: binding, session: r, load: load, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
+	l := &lane{binding: binding, session: r, ledger: &dialogueState{}, load: load, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 	s.mu.Lock()
 	run.lanes[sessionID] = l
 	delete(run.pending, key)
@@ -146,10 +147,13 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 // completion write. Caller cancellation never revokes a background owner.
 func (s *Service) writeLoad(l *lane) error {
 	status := l.load.status
-	_, err := s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
+	_, err := s.updateSession(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) bool {
+		if !sameSessionRoute(l.session, *r) {
+			return false
+		}
 		r.Status.HistoryLoad = &status
 		if r.Status.State == "closing" || r.Status.State == "offline" {
-			return
+			return true
 		}
 		if status.Phase == "completed" {
 			r.Status.State = events.Unknown
@@ -160,6 +164,7 @@ func (s *Service) writeLoad(l *lane) error {
 		} else {
 			r.Status.State = "opening"
 		}
+		return true
 	})
 	return err
 }

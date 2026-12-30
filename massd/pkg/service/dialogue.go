@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +23,20 @@ import (
 type historyReadFailure struct{ error }
 
 func (err *historyReadFailure) Unwrap() error { return err.error }
+
+type dialogueState struct {
+	mu      sync.Mutex
+	history *dialogueHistory
+}
+
+func (s *Service) sessionDialogueLocked(id string) *dialogueState {
+	for _, run := range s.runs {
+		if lane := run.lanes[id]; lane != nil {
+			return lane.ledger
+		}
+	}
+	return nil
+}
 
 type dialogueHistory struct {
 	inputs  map[string]events.InputJournal
@@ -63,20 +78,14 @@ func (s *Service) InputEvidence(ref resource.SessionRef, id string) (runtime.Inp
 
 func (s *Service) findInput(session resource.Session, id string) (events.InputJournal, bool, error) {
 	s.mu.Lock()
-	var active *lane
-	if run := s.runs[session.Spec.RuntimeRef]; run != nil {
-		active = run.lanes[session.Status.SessionID]
-	}
+	shared := s.sessionDialogueLocked(session.Status.SessionID)
 	s.mu.Unlock()
-	var history *dialogueHistory
-	var err error
-	if active != nil {
-		active.dialogueMu.Lock()
-		defer active.dialogueMu.Unlock()
-		history, err = s.laneDialogue(active)
-	} else {
-		history, err = s.readDialogue(session)
+	if shared == nil {
+		shared = &dialogueState{}
 	}
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	history, err := s.sessionDialogue(shared, session)
 	if err != nil {
 		return events.InputJournal{}, false, err
 	}
@@ -113,14 +122,18 @@ func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, erro
 }
 
 func (s *Service) laneDialogue(lane *lane) (*dialogueHistory, error) {
-	if lane.userHistory == nil {
-		history, err := s.readDialogue(lane.session)
+	return s.sessionDialogue(lane.ledger, lane.session)
+}
+
+func (s *Service) sessionDialogue(state *dialogueState, session resource.Session) (*dialogueHistory, error) {
+	if state.history == nil {
+		history, err := s.readDialogue(session)
 		if err != nil {
 			return nil, err
 		}
-		lane.userHistory = history
+		state.history = history
 	}
-	return lane.userHistory, nil
+	return state.history, nil
 }
 
 func dialogueBase(session resource.Session, eventID, itemID string) events.EventBase {
@@ -149,7 +162,7 @@ func (s *Service) validateInputJournalHead(session resource.Session) error {
 		var event events.SessionEvent
 		event, err = s.history.ReadCommitted(id, position)
 		if entry, ok := event.Payload().(events.InputJournal); err == nil && ok &&
-			entry.Result == nil && entry.NativeID == session.Status.NativeID && event.SessionID == id &&
+			entry.Result == nil && event.SessionID == id &&
 			event.Namespace == session.Metadata.Namespace && event.SessionName == session.Metadata.Name {
 			return nil
 		}
@@ -185,18 +198,18 @@ func inputResult(entry events.InputJournal, session resource.Session, input runt
 
 func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
 	unsent := runtime.InputReceipt{InputID: input.InputID, Acceptance: runtime.Acceptance{Sent: new(false)}}
-	lane.dialogueMu.Lock()
+	lane.ledger.mu.Lock()
 	if err := s.validateInputJournalHead(session); err != nil {
-		lane.dialogueMu.Unlock()
+		lane.ledger.mu.Unlock()
 		return unsent, err
 	}
 	history, err := s.laneDialogue(lane)
 	if err != nil {
-		lane.dialogueMu.Unlock()
+		lane.ledger.mu.Unlock()
 		return unsent, err
 	}
 	if entry, exists := history.inputs[input.InputID]; exists {
-		lane.dialogueMu.Unlock()
+		lane.ledger.mu.Unlock()
 		return inputResult(entry, session, input)
 	}
 	sdk, projects := lane.binding.Session.(runtime.UserInputSession)
@@ -210,7 +223,7 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		}
 		s.mu.Unlock()
 		if !reserved {
-			lane.dialogueMu.Unlock()
+			lane.ledger.mu.Unlock()
 			return unsent, runtime.Exhausted("session_delivery_backpressure")
 		}
 		defer func() { s.finishDialogueReservation(ctx, lane, submitted) }()
@@ -219,25 +232,49 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		Request:  agent.UserSubmitRequest{InputID: input.InputID, AttemptID: uuid.NewString(), Purpose: input.Purpose, Original: input.Content},
 		NativeID: session.Status.NativeID, Generation: session.Metadata.Generation,
 	}
+	window := session.Recovery.HandoffHistory
+	useHistory := input.Purpose == agent.UserInputPurposeUser && window.Through > window.After &&
+		(input.Content[0].Text == nil || handoffUserText(input.Content[:1]) != "")
+	var prefix string
+	if useHistory {
+		prefix = s.handoffPrefix(session, window)
+	}
 	head, err := s.writeInputJournal(session, entry)
 	if err != nil {
-		lane.dialogueMu.Unlock()
+		lane.ledger.mu.Unlock()
 		return unsent, err
 	}
 	history.inputs[input.InputID] = entry
-	if _, err := s.sessionStatus(resource.SessionRef{SessionID: session.Status.SessionID}, func(current *resource.Session) {
+	updated, err := s.updateSession(resource.SessionRef{SessionID: session.Status.SessionID}, func(current *resource.Session) bool {
+		if !sameSessionRoute(session, *current) {
+			return false
+		}
 		current.Recovery.InputJournalHead = head
-	}); err != nil {
-		lane.dialogueMu.Unlock()
+		if useHistory {
+			current.Recovery.HandoffHistory.After = window.Through
+		}
+		return true
+	})
+	lane.ledger.mu.Unlock()
+	if err != nil {
 		return unsent, err
 	}
-	lane.dialogueMu.Unlock()
+	if updated.Recovery.InputJournalHead != head {
+		return unsent, runtime.FailedPrecondition("input target changed before dispatch")
+	}
 
 	var result agent.UserSubmitResult
 	var dispatchErr error
 	if projects {
-		result, dispatchErr = sdk.SubmitUserInput(ctx, entry.Request)
+		request := entry.Request
+		request.Prefix = prefix
+		result, dispatchErr = sdk.SubmitUserInput(ctx, request)
 	} else {
+		if prefix != "" {
+			if encoded, err := agent.EncodeUserSubmitContent(input.Content, prefix); err == nil {
+				input.Content = encoded
+			}
+		}
 		receipt, err := lane.binding.SendPrompt(ctx, input)
 		result.Receipt = agent.InputReceipt{
 			Submission: receipt.Submission, Result: receipt.Result,
@@ -257,8 +294,8 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 			entry.ErrorCode, entry.ErrorReason = classified.Code, classified.Reason
 		}
 	}
-	lane.dialogueMu.Lock()
-	defer lane.dialogueMu.Unlock()
+	lane.ledger.mu.Lock()
+	defer lane.ledger.mu.Unlock()
 	if _, err := s.writeInputJournal(session, entry); err != nil {
 		s.fail(lane, err)
 		return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_result_not_committed", "Input result was not durably committed; do not resend")
@@ -300,8 +337,8 @@ func (s *Service) finishDialogueReservation(ctx context.Context, lane *lane, sub
 }
 
 func (s *Service) prepareSubmitted(lane *lane, entry events.InputJournal) (*events.SessionEvent, *dialogueHistory, error) {
-	lane.dialogueMu.Lock()
-	defer lane.dialogueMu.Unlock()
+	lane.ledger.mu.Lock()
+	defer lane.ledger.mu.Unlock()
 	history, err := s.laneDialogue(lane)
 	if err != nil {
 		return nil, nil, err
@@ -359,8 +396,8 @@ func (s *Service) projectDialogue(session resource.Session, history *dialogueHis
 }
 
 func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent) (*events.SessionEvent, *dialogueHistory, error) {
-	lane.dialogueMu.Lock()
-	defer lane.dialogueMu.Unlock()
+	lane.ledger.mu.Lock()
+	defer lane.ledger.mu.Unlock()
 	history, err := s.laneDialogue(lane)
 	if err != nil {
 		return nil, nil, err
@@ -388,7 +425,17 @@ func (s *Service) recoverDialogue(session resource.Session) error {
 	}
 	for _, id := range history.results {
 		entry := history.inputs[id]
-		event, err := s.projectSubmitted(session, history, entry)
+		original := session
+		if entry.NativeID != session.Status.NativeID {
+			for _, target := range session.Recovery.Previous {
+				if target.NativeID == entry.NativeID {
+					original.Status.NativeID = target.NativeID
+					original.Recovery.RuntimeUID = target.RuntimeUID
+					break
+				}
+			}
+		}
+		event, err := s.projectSubmitted(original, history, entry)
 		if err != nil {
 			return err
 		}

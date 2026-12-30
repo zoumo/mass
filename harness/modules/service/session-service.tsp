@@ -57,6 +57,11 @@ interface SessionService {
     | Session
     | OperationError;
 
+  /** 保留 S，仅在目标原生会话打开或接回后切换路由；旧端可继续工作。切换不发送输入。 */
+  handoffSession(session: SessionRef, input: SessionHandoff):
+    | SessionHandedOff
+    | OperationError;
+
   /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
   unarchiveSession(session: SessionRef): Session | OperationError;
 
