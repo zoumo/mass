@@ -61,6 +61,7 @@ type ConfigNativePeer struct {
 	wg            sync.WaitGroup
 	acceptWG      sync.WaitGroup
 	trace         []string
+	resumeTurns   []map[string]any
 }
 
 func NewConfigNativePeer(t *testing.T, bin, kind string, version ...string) *ConfigNativePeer {
@@ -305,7 +306,16 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			if method == "thread/resume" && p.EchoResumeCWD.Load() {
 				cwd = params["cwd"]
 			}
-			respond(map[string]any{"thread": thread(id), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": cwd, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
+			reply := map[string]any{"thread": thread(id), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": cwd, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}}
+			if method == "thread/resume" && params["initialTurnsPage"] != nil {
+				p.mu.Lock()
+				turns := p.resumeTurns
+				p.mu.Unlock()
+				if turns != nil {
+					reply["initialTurnsPage"] = map[string]any{"data": turns, "nextCursor": nil}
+				}
+			}
+			respond(reply)
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}}})
 		case "thread/read":
 			id, _ := params["threadId"].(string)
@@ -407,4 +417,10 @@ func (p *ConfigNativePeer) Trace() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.trace)
+}
+
+func (p *ConfigNativePeer) SetCodexResumeTurns(turns ...map[string]any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.resumeTurns = turns
 }

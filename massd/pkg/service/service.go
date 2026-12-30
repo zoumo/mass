@@ -1249,6 +1249,13 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			continue
 		}
 		e := entry.item.Event
+		if run.provider == "codex" && s.codexHandoffRaw(l, e.Native) {
+			if e.Type() == string(agent.EventSessionNativeEvent) {
+				continue
+			}
+			e = e.WithoutNative()
+			entry.item.Event = e
+		}
 		var projection *dialogueHistory
 		if entry.submitted != nil {
 			projected, history, err := s.prepareDialogueDelivery(ctx, run, l, func() (*events.SessionEvent, *dialogueHistory, error) {
@@ -1275,7 +1282,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		}
 		if e.Type() == string(agent.EventUserMessage) {
 			projected, history, err := s.prepareDialogueDelivery(ctx, run, l, func() (*events.SessionEvent, *dialogueHistory, error) {
-				return s.prepareUserObservation(l, e, run.provider == "claude")
+				return s.prepareUserObservation(l, e, run.provider)
 			})
 			if err != nil {
 				s.fail(l, err)

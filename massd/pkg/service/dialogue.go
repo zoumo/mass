@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -190,6 +192,15 @@ func sameContent(left, right []agent.ContentBlock) bool {
 	return firstErr == nil && secondErr == nil && bytes.Equal(first, second)
 }
 
+func dialogueContentDigest(content []agent.ContentBlock) string {
+	raw, err := json.Marshal(content)
+	if err != nil {
+		return ""
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:])
+}
+
 func inputResult(entry events.InputJournal, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
 	receipt := runtime.InputReceipt{InputID: input.InputID}
 	if entry.NativeID != session.Status.NativeID || entry.Generation != session.Metadata.Generation ||
@@ -224,7 +235,7 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		return inputResult(entry, session, input)
 	}
 	sdk, projects := lane.binding.Session.(runtime.UserInputSession)
-	var claude bool
+	var provider string
 	var submitted *events.InputJournal
 	if projects {
 		reporter, reports := sdk.(agent.UserCapabilityReporter)
@@ -232,12 +243,14 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 			reporter.UserCapabilities(agent.UserInputOperationSubmit).Echo.Status == agent.UserCapabilityUnsupported
 		s.mu.Lock()
 		run := s.runs[session.Spec.RuntimeRef]
-		claude = run != nil && run.provider == "claude"
+		if run != nil {
+			provider = run.provider
+		}
 		reserved := !lane.closing && !lane.submissionReserved && lane.binding.blocked == nil &&
 			lane.occupiedDelivery() < min(queueCapacity, cap(lane.queue.items))
 		if reserved {
 			lane.submissionReserved = true
-			lane.orderSubmitted = claude && noEcho
+			lane.orderSubmitted = provider == "claude" && noEcho
 		}
 		s.mu.Unlock()
 		if !reserved {
@@ -257,11 +270,20 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 	if useHistory {
 		prefix = s.handoffPrefix(session, window)
 	}
-	if claude {
+	switch {
+	case provider == "claude":
 		encoded, err := agent.EncodeUserSubmitContent(entry.Request.Original, prefix)
 		if err == nil {
 			entry.WireDigest = dialogueContentDigest(encoded)
 		}
+	case provider == "codex" && prefix != "":
+		prefix = handoffHeader + codexHandoffMarker + entry.Request.AttemptID + "\n" + strings.TrimPrefix(prefix, handoffHeader)
+		encoded, err := agent.EncodeUserSubmitContent(entry.Request.Original, prefix)
+		if err != nil {
+			lane.ledger.mu.Unlock()
+			return unsent, agentrelay.MapError(err)
+		}
+		entry.CodexHandoffDigest = codexHandoffDigest(encoded)
 	}
 	head, err := s.writeInputJournal(session, entry)
 	if err != nil {
@@ -420,7 +442,7 @@ func (s *Service) projectDialogue(session resource.Session, history *dialogueHis
 	return &event, nil
 }
 
-func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent, claude bool) (*events.SessionEvent, *dialogueHistory, error) {
+func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent, provider string) (*events.SessionEvent, *dialogueHistory, error) {
 	lane.ledger.mu.Lock()
 	defer lane.ledger.mu.Unlock()
 	history, err := s.laneDialogue(lane)
@@ -439,11 +461,14 @@ func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent, 
 	if err != nil || row == nil {
 		return nil, nil, err
 	}
-	if claude {
+	switch provider {
+	case "claude":
 		row, err = projectClaudeUser(lane.session, history, native, row)
-		if err != nil || row == nil {
-			return nil, nil, err
-		}
+	case "codex":
+		row = projectCodexUser(lane.session, history, &event.EventBase, row)
+	}
+	if err != nil || row == nil {
+		return nil, nil, err
 	}
 	projected, err := s.projectDialogue(lane.session, history, event.EventBase, event.Source(), *row)
 	return projected, history, err

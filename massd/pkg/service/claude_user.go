@@ -1,8 +1,6 @@
 package service
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"strings"
 
@@ -11,15 +9,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
-
-func dialogueContentDigest(content []agent.ContentBlock) string {
-	raw, err := json.Marshal(content)
-	if err != nil {
-		return ""
-	}
-	digest := sha256.Sum256(raw)
-	return hex.EncodeToString(digest[:])
-}
 
 func projectClaudeUser(session resource.Session, history *dialogueHistory, event *agent.Event, row *agent.DialogueUser) (*agent.DialogueUser, error) {
 	meta, _ := event.Meta["claude"].(map[string]any)

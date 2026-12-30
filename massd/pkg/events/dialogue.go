@@ -14,14 +14,15 @@ type HistoryCoverage struct {
 }
 
 type InputJournal struct {
-	Request     agent.UserSubmitRequest   `json:"request"`
-	NativeID    string                    `json:"nativeId"`
-	Generation  uint64                    `json:"generation"`
-	WireDigest  string                    `json:"wireDigest,omitempty"`
-	Result      *agent.InputReceipt       `json:"result,omitempty"`
-	Submitted   *agent.InputSubmittedFact `json:"submitted,omitempty"`
-	ErrorCode   string                    `json:"errorCode,omitempty"`
-	ErrorReason string                    `json:"errorReason,omitempty"`
+	Request            agent.UserSubmitRequest   `json:"request"`
+	NativeID           string                    `json:"nativeId"`
+	Generation         uint64                    `json:"generation"`
+	WireDigest         string                    `json:"wireDigest,omitempty"`
+	CodexHandoffDigest string                    `json:"codexHandoffDigest,omitempty"`
+	Result             *agent.InputReceipt       `json:"result,omitempty"`
+	Submitted          *agent.InputSubmittedFact `json:"submitted,omitempty"`
+	ErrorCode          string                    `json:"errorCode,omitempty"`
+	ErrorReason        string                    `json:"errorReason,omitempty"`
 }
 
 func (e SessionEvent) Private() bool { return e.Type() == inputJournalType }
