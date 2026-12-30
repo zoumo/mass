@@ -120,10 +120,18 @@ func (f *Fixture) startCore(env ...string) *Process {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err = p.Cmd.Start(); err != nil {
+	waitReaper, err := startOwnedCore(p.Cmd)
+	if err != nil {
+		_ = stdout.Close()
 		f.t.Fatal(err)
 	}
-	go func() { p.Done <- p.Cmd.Wait() }()
+	go func() {
+		waitErr := p.Cmd.Wait()
+		if err := waitReaper(); err != nil {
+			waitErr = errors.Join(waitErr, err)
+		}
+		p.Done <- waitErr
+	}()
 	f.t.Cleanup(func() {
 		p.Stop(f.t, p.Endpoint == "")
 	})
