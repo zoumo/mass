@@ -1,12 +1,12 @@
 import WorkbenchLink from '../WorkbenchLink'
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUp, Bot, ChevronUp, FlaskConical, Info, List, LockKeyhole, MessageSquare, Square } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { SessionUsage, useSessionUsage } from './SessionUsage'
 import { Conversation, EventRows, json } from './EventRows'
-import { canOpenChat, eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { canOpenChat, eventLabels, indexEvents, isPersistentEvent, liveSession, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
@@ -146,6 +146,7 @@ type Action = 'prompt' | 'cancel' | 'answer'
 type Receipt = { action: Action; value: unknown; failed?: boolean; draft?: string }
 type HistoryRow = { id: string; kind: 'event' | 'activity' | 'tool-result' }
 type PrependView = { expanded: HistoryRow[]; anchor?: { row: HistoryRow; offset: number } }
+const emptyLive: { events: SessionEvent[]; tail: SessionEvent[] } = { events: [], tail: [] }
 
 function historyRow(element: HTMLElement): HistoryRow {
   if (element.dataset.historyResult) return { id: element.dataset.historyResult, kind: 'tool-result' }
@@ -181,7 +182,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const usage = useSessionUsage(binding, verified && !demo, access === 'history', attempt)
   const [initialWork, setInitialWork] = useState('')
   const [history, setHistory] = useState<SessionEvent[]>([])
-  const [live, setLive] = useState<SessionEvent[]>([])
+  const [{ events: live, tail }, setLive] = useState(emptyLive)
   const [next, setNext] = useState<string>()
   const [historyError, setHistoryError] = useState('')
   const [olderError, setOlderError] = useState('')
@@ -209,24 +210,50 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const verification = useRef<{ verified: boolean; resume?: () => void }>({ verified })
   const olderReading = useRef(false)
   const suspended = !verified && readOnly
-  const events = raw ? streamEvents(history, live) : mergeEvents(history, live.filter(event =>
-    event.type !== 'session.native_event' && (demo || !isPersistentEvent(event))))
-  const stateUpdate = [...live].reverse().find(event => event.type === 'session.state_update' && !event.replay)
+  const rawTail = raw ? tail : emptyLive.tail
+  const selection = useMemo(() => {
+    if (raw) return { events: streamEvents(history, [...live, ...rawTail]) }
+    const index = indexEvents(history, live.filter(event =>
+      event.type !== 'session.native_event' && (demo || !isPersistentEvent(event))))
+    return { events: [...index.rows.values()], index }
+  }, [raw, history, live, rawTail, demo])
+  const { events } = selection
+  const hasEvents = events.length > 0 || (!raw && tail.some(event => event.type !== 'session.native_event'))
+  const { stateUpdate, foregroundUpdate } = useMemo(() => {
+    let stateUpdate: SessionEvent | undefined
+    let foregroundUpdate: SessionEvent | undefined
+    for (let position = live.length - 1; position >= 0; position--) {
+      const event = live[position]
+      if (event.type !== 'session.state_update' || event.replay) continue
+      stateUpdate ??= event
+      if (event.payload.state !== event.payload.previousState) {
+        foregroundUpdate = event
+        break
+      }
+    }
+    return { stateUpdate, foregroundUpdate }
+  }, [live])
   const work = stateUpdate ? text(stateUpdate.payload.state) : initialWork
   const ready = verified && connection === 'ready'
-  const foregroundUpdate = [...live].reverse().find(event => event.type === 'session.state_update' &&
-    !event.replay && event.payload.state !== event.payload.previousState)
   const workStateKey = foregroundUpdate?.eventId || `connection-${attempt}`
   const running = ready && work === 'running'
   const hasDraft = Boolean(draft.trim())
   const canCancel = running && !pending.cancel && cancelAcknowledgedAt !== workStateKey
-  const answers = Object.fromEntries(events.filter(event => event.type === 'session.interaction_closed').map(event =>
-    [text(event.payload.interaction), { closed: true, answered: false, outcome: text(event.payload.outcome) }]))
-  for (const interaction of Object.keys({ ...answered, ...pending })) {
-    if (!answers[interaction] && (answered[interaction] || pending[interaction])) {
-      answers[interaction] = { answered: true, closed: false, outcome: '' }
+  const closed = useMemo(() => Object.fromEntries(events.filter(event => event.type === 'session.interaction_closed').map(event =>
+    [text(event.payload.interaction), { closed: true, answered: false, outcome: text(event.payload.outcome) }])), [events])
+  const answers = useMemo(() => {
+    const answers = { ...closed }
+    for (const interaction of Object.keys({ ...answered, ...pending })) {
+      if (!answers[interaction] && (answered[interaction] || pending[interaction])) {
+        answers[interaction] = { answered: true, closed: false, outcome: '' }
+      }
     }
-  }
+    return answers
+  }, [closed, answered, pending])
+  const hasBlockingInteraction = useMemo(() => work === 'requires_action' &&
+    events.some(event => event.type === 'session.interaction_requested' &&
+      !event.replay && event.payload.blocking !== false && !answers[text(event.payload.interaction)]?.closed),
+  [work, events, answers])
 
   function invalidateHistory(current: Client | Demo, error: SessionIdentityError) {
     usage.invalidate.current()
@@ -238,7 +265,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     refreshKeys.current.clear()
     announcements.current.clear()
     setHistory([])
-    setLive([])
+    setLive(emptyLive)
     setNext(undefined)
     setHistoryLoaded(false)
     setLoading(false)
@@ -305,7 +332,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     if (historyProgress.current && !demo && access !== 'history' && timeline.current.size > 0) {
       refreshAll.current = true
     }
-    setLive(previous => demo ? previous.filter(isPersistentEvent) : [])
+    setLive(previous => demo ? { ...emptyLive, events: previous.events.filter(isPersistentEvent) } : emptyLive)
     setPending({})
     setAnswered({})
     locks.current.clear()
@@ -317,20 +344,25 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     let syncing = false
     let requested = false
     const canSync = () => connected && client.current === current
+    const append = (event: SessionEvent) => setLive(previous => (
+      !demo && (event.type === 'agent.message_chunk' || event.type === 'session.native_event')
+        ? { events: previous.events, tail: [...previous.tail, event] }
+        : { events: [...previous.events, ...previous.tail, event], tail: emptyLive.tail }
+    ))
     const receive = (event: SessionEvent) => {
       if (client.current !== current) return
       if (event.type === 'session.usage_update' && !event.replay) usage.sync.current()
       if (!demo && isPersistentEvent(event)) {
         const { native, ...business } = event
-        setLive(previous => [...previous, event])
+        append(event)
         const updated = timeline.current.receive(native ? business : event)
         if (updated) setHistory(updated)
         requestSync()
       } else if (readOnly) {
-        setLive(timeline.current.preview(event))
+        setLive({ ...emptyLive, events: timeline.current.preview(event) })
       } else {
         if (!demo && event.type.endsWith('_chunk')) timeline.current.chunk(event)
-        setLive(previous => [...previous, event])
+        append(event)
       }
     }
     const end = (reason: string) => {
@@ -341,7 +373,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       setLoading(false)
       setReason(reason)
       setConnection('ended')
-      if (readOnly) setLive([])
+      if (readOnly) setLive(emptyLive)
     }
     function requestSync() {
       requested = true
@@ -350,7 +382,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     const current = demo ? demoSession(binding, receive, end)
       : readOnly ? readOnlySession(binding, access === 'observe', receive, end, event => {
         if (client.current !== current) return
-        setLive(timeline.current.historyChanged(event))
+        setLive({ ...emptyLive, events: timeline.current.historyChanged(event) })
         if (event && event.eventId && isPersistentEvent(event) && event.itemId) {
           const key = recordKey(event)
           if (timeline.current.hasKey(key)) {
@@ -512,7 +544,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   useLayoutEffect(() => {
     const node = viewport.current
     if (node && follow.current) node.scrollTop = node.scrollHeight
-  }, [history, live, raw, work, reason, verified, connection])
+  }, [history, live, tail, raw, work, reason, verified, connection])
 
   useLayoutEffect(() => {
     const node = viewport.current
@@ -524,7 +556,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     return () => observer.disconnect()
   }, [])
 
-  async function act(action: Action, value?: unknown, interaction?: string) {
+  const act = useCallback(async (action: Action, value?: unknown, interaction?: string) => {
     const current = client.current
     const key = interaction || action
     if (!current || !('prompt' in current) || readOnly || !ready || locks.current.has(key) || (action === 'cancel' && !canCancel)) return
@@ -547,7 +579,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         setPending(previous => ({ ...previous, [key]: false }))
       }
     }
-  }
+  }, [canCancel, readOnly, ready, workStateKey])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -564,14 +596,14 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const result = text(record(receipt?.value).result)
   const workLabel = !verified ? '等待确认 Session 绑定'
     : ready ? workLabels[work] || work || '工作状态未知' : connection === 'connecting' ? '正在连接' : '已断开'
-  const showWorkHint = !raw && !readOnly && ready && work !== 'idle' && !running
-    && (work !== 'requires_action' || !events.some(event => event.type === 'session.interaction_requested'
-      && !event.replay && event.payload.blocking !== false && !answers[text(event.payload.interaction)]?.closed))
+  const showWorkHint = !raw && !readOnly && ready && work !== 'idle' && !running && !hasBlockingInteraction
   const recovering = pending.prompt && ['offline', 'closing'].includes(work)
   const receiptText = receipt && (receipt.failed ? text(receipt.value) : receiptLabels[result] || result || '已收到回执')
   const showReceipt = receipt && (receipt.failed || result === 'not_applied' || result === 'noActiveWork' ||
     (result === 'controlAcknowledged' && ready && work === 'running' && cancelAcknowledgedAt === workStateKey))
-  const reply = { answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction) }
+  const reply = useMemo(() => ({
+    answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction),
+  }), [act, answers, readOnly, ready])
 
   const streamToggle = <Button size="sm" variant="ghost" aria-pressed={raw} aria-label={raw ? '返回对话' : '查看事件流'} onClick={() => showStream(!raw)}>
     {raw ? <MessageSquare size={15}/> : <List size={15}/>}<span>{raw ? '返回对话' : '事件流'}</span>
@@ -651,11 +683,13 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
             disabled={!verified || loadingOlder || (access === 'history' && (!ready || loading))}
             onClick={() => { if (client.current) void readOlder(client.current, next) }}><ChevronUp size={14}/> 加载更早记录</Button></div>}
           {(historyError || olderError) && <p className="sc-error" role="alert">{readOnly ? '不可查看 · ' : '历史读取失败 · '}{historyError || olderError}</p>}
-          {events.length === 0 && (raw || readOnly || !running) && !showWorkHint && (!readOnly || !historyError) && <div className="sc-empty">
+          {!hasEvents && (raw || readOnly || !running) && !showWorkHint && (!readOnly || !historyError) && <div className="sc-empty">
             <MessageSquare size={24}/><strong>{loading ? '正在读取历史' : raw || readOnly ? '暂无事件' : '开始对话'}</strong>
             {!loading && !raw && !readOnly && <p>发一条消息给 {targetLabel(binding.role)}。</p>}
           </div>}
-          {raw ? <EventRows events={events} {...reply}/> : <Conversation events={events} targets={timeline.current.targets} running={!readOnly && running} {...reply}/>}
+          {selection.index
+            ? <Conversation events={events} index={selection.index} tail={tail} targets={timeline.current.targets} running={!readOnly && running} reply={reply}/>
+            : <EventRows events={events} {...reply}/>}
           {showWorkHint && <p className="sc-subtle" role="status">{recovering ? '恢复中' : workLabel}</p>}
           {(!verified || reason || (readOnly && historyError)) && <div className="sc-feedback" role="status">
             <span className="sc-error">{verified ? reason : '暂时无法读取 Session 绑定，正在重新确认 Session 绑定。'}</span>

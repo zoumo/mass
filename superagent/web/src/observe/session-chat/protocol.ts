@@ -77,7 +77,7 @@ export function recordKey(event: SessionEvent) {
     : event.eventId
 }
 
-export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
+export function indexEvents(history: SessionEvent[], live: SessionEvent[]) {
   const deliveries = new Set<string>()
   const rows = new Map<string, SessionEvent>()
   for (const event of [...history, ...live]) {
@@ -85,7 +85,11 @@ export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
     deliveries.add(event.eventId)
     rows.set(recordKey(event), event)
   }
-  return [...rows.values()]
+  return { deliveries, rows }
+}
+
+export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
+  return [...indexEvents(history, live).rows.values()]
 }
 
 export function streamEvents(history: SessionEvent[], live: SessionEvent[]) {
@@ -293,7 +297,7 @@ export function eventSource(event: Pick<SessionEvent, '_meta'>) {
   if (claude?.agentId || claude?.parentToolUseId) return ['claude', claude.agentId, claude.parentToolUseId]
 }
 
-function correlationKey(event: SessionEvent) {
+export function correlationKey(event: SessionEvent) {
   const kind = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
   const id = kind === 'tool' ? text(event.payload.toolCallId)
     : kind === 'agent.message' || kind === 'agent.thinking' ? text(event.payload.messageId) : ''
@@ -304,7 +308,7 @@ function rowCorrelations() {
   return { groups: new Map<string, SessionEvent[]>(), calls: new Map<string, SessionEvent[]>() }
 }
 
-export function conversationRows(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
+export function groupConversation(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
   const rows: SessionEvent[][] = []
   const sourced = rowCorrelations()
   let unattributed = rowCorrelations()
@@ -335,7 +339,11 @@ export function conversationRows(events: SessionEvent[], targets?: WeakMap<Sessi
     }
     if (callKey && event.type === 'agent.tool_call') calls.set(callKey, group)
   }
-  return rows
+  return { rows, sourced: sourced.groups, unattributed: unattributed.groups }
+}
+
+export function conversationRows(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
+  return groupConversation(events, targets).rows
 }
 
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from 'react'
 import { cjk } from '@streamdown/cjk'
 import { defaultUrlTransform } from 'react-markdown'
 import { Streamdown, type Components } from 'streamdown/core'
@@ -9,7 +9,8 @@ import {
 import { Button } from '../../components/ui/button'
 import { MarkdownBody, MarkdownText, markdownElements } from '../StructuredContent'
 import { streamingOptions } from '../markdownPreview'
-import { conversationRows, eventLabels, eventSource, list, record, recordKey, text, workLabels, type SessionEvent } from './protocol'
+import { eventLabels, eventSource, list, record, recordKey, text, workLabels, type indexEvents, type SessionEvent } from './protocol'
+import { appendReplyChunks, renderReplyChunks, transcript, type Turn } from './transcript'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']
@@ -134,7 +135,7 @@ const chatComponents: Components = {
   table: ({ children }) => <div className="sc-table-scroll"><table>{children}</table></div>,
 }
 
-function Content({ value, textMode = 'plain', appendText = false, streaming = false }: {
+const Content = memo(function Content({ value, textMode = 'plain', appendText = false, streaming = false }: {
   value: unknown; textMode?: 'plain' | 'markdown' | 'message'; appendText?: boolean; streaming?: boolean
 }) {
   const blocks: Record<string, unknown>[] = []
@@ -175,7 +176,7 @@ function Content({ value, textMode = 'plain', appendText = false, streaming = fa
     }
     return <details key={index}><summary>{text(block.type) || '内容块'} {mimeType}</summary><pre>{json(block)}</pre></details>
   })
-}
+})
 
 function Interaction({ event, enabled, answered, outcome, answer }: {
   event: SessionEvent; enabled: boolean; answered: boolean; outcome?: string; answer: (value: unknown) => void
@@ -361,74 +362,13 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
   </ol>
 }
 
-type TranscriptPart =
-  | { kind: 'activity'; groups: SessionEvent[][] }
-  | { kind: 'message' | 'interaction' | 'notice'; group: SessionEvent[] }
-type Turn = { key: string; prompt?: SessionEvent; parts: TranscriptPart[]; threadPath?: string }
-
-function threadPath(group: SessionEvent[]) {
-  for (const event of group) {
-    const codex = event._meta?.codex
-    const parent = text(codex?.parentThreadId).trim()
-    const child = text(codex?.sourceThreadId).trim()
-    if (parent && child && parent !== child) return `${parent} → ${child}`
-  }
-}
-
-function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, string>) {
-  const turns: Turn[] = []
-  const current = new Map<string, Turn>()
-  const streaming = new Map<SessionEvent, string>()
-  for (const group of conversationRows(events, targets)) {
-    const first = group[0]
-    const { type, payload } = first
-    const source = eventSource(first)
-    const key = JSON.stringify([first.sessionId, source])
-    const notice = type === 'session.error' || (type === 'session.state_update' &&
-      (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))
-    const stopped = type === 'session.state_update' && (payload.stopReason || payload.state === 'idle' || payload.state === 'offline')
-    if (!first.replay && (notice || stopped)) {
-      for (const [chunk, thread] of streaming) {
-        if (chunk.sessionId === first.sessionId && (!source || thread === key)) streaming.delete(chunk)
-      }
-    }
-    if (type === 'user.message') {
-      const turn = { key: recordKey(first), prompt: first, parts: [], threadPath: threadPath(group) }
-      if (source) current.delete(JSON.stringify([first.sessionId, null]))
-      current.set(key, turn)
-      turns.push(turn)
-      continue
-    }
-    let part: TranscriptPart
-    if (type.startsWith('agent.thinking') || type.startsWith('agent.tool_')) part = { kind: 'activity', groups: [group] }
-    else if (type.startsWith('agent.message')) {
-      if (!first.replay && group.every(event => event.type === 'agent.message_chunk')) streaming.set(first, key)
-      part = { kind: 'message', group }
-    } else if (type === 'session.interaction_requested') part = { kind: 'interaction', group }
-    else if (notice) part = { kind: 'notice', group }
-    else continue
-
-    let turn = current.get(key)
-    if (!turn) {
-      turn = { key: recordKey(first), parts: [] }
-      current.set(key, turn)
-      turns.push(turn)
-    }
-    turn.threadPath ??= threadPath(group)
-    const previous = turn.parts.at(-1)
-    if (part.kind === 'activity' && previous?.kind === 'activity') previous.groups.push(group)
-    else turn.parts.push(part)
-  }
-  return { turns, streaming }
-}
-
-function MessageContent({ group, thinking = false, streaming = false }: {
+const MessageContent = memo(function MessageContent({ group, thinking = false, streaming = false }: {
   group: SessionEvent[]; thinking?: boolean; streaming?: boolean
 }) {
   const complete = group.filter(event => !event.type.endsWith('_chunk')).at(-1)
   const content = complete ? complete.payload.content : group.flatMap(event => list(event.payload.content))
   return <Content value={content} appendText={!complete} streaming={streaming} textMode={thinking ? 'markdown' : 'message'}/>
-}
+})
 
 function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
   const tools = groups.filter(group => group[0].type.startsWith('agent.tool_')).length
@@ -464,39 +404,72 @@ function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
   </details>
 }
 
-export function Conversation({ events, targets, running, ...reply }: ReplyProps & {
-  events: SessionEvent[]; targets: WeakMap<SessionEvent, string>; running: boolean
+const ConversationReply = createContext<ReplyProps | null>(null)
+
+function ConversationInteraction({ event }: { event: SessionEvent }) {
+  const reply = useContext(ConversationReply)
+  return reply && <InteractionEvent event={event} {...reply}/>
+}
+
+const ConversationTurn = memo(function ConversationTurn({ turn }: { turn: Turn }) {
+  return <li className="sc-turn">
+    {turn.threadPath && <small className="sc-thread">子线程 {turn.threadPath}</small>}
+    {turn.prompt && <div className="sc-prompt" data-event-id={turn.prompt.eventId}>
+      <span className="sr-only">用户</span>
+      <Content value={turn.prompt.payload.content} textMode="message"/>
+    </div>}
+    {turn.parts.length > 0 && <div className="sc-reply">
+      <div className="sc-speaker"><span><Bot size={15}/></span> Agent</div>
+      {turn.parts.map(part => {
+        if (part.kind === 'activity') return <ActivitySteps key={part.key} groups={part.groups}/>
+        const event = part.group[0]
+        if (part.kind === 'message') return <div className="sc-response" key={part.key}
+          data-event-id={event.eventId} data-event-ids={part.group.map(event => event.eventId).join(' ')}>
+          <MessageContent group={part.group} streaming={part.streaming}/>
+        </div>
+        if (part.kind === 'interaction') return <div className="sc-interaction-card" key={part.key} data-event-id={event.eventId}>
+          <ConversationInteraction event={event}/>
+        </div>
+        const error = event.type === 'session.error' ? text(event.payload.message) : text(record(event.payload.error).message)
+        return <p className={error ? 'sc-error' : 'sc-subtle'} key={part.key} data-event-id={event.eventId}>
+          {error || label(stopLabels, event.payload.stopReason)}
+        </p>
+      })}
+    </div>}
+  </li>
+})
+
+function turnElement(turn: Turn) {
+  return <ConversationTurn key={turn.key} turn={turn}/>
+}
+
+export function Conversation({ events, index, tail, targets, running, reply }: {
+  events: SessionEvent[]; index: ReturnType<typeof indexEvents>; tail: SessionEvent[]
+  targets: WeakMap<SessionEvent, string>; running: boolean; reply: ReplyProps
 }) {
-  const { turns, streaming } = transcript(events, targets)
+  const prefix = useMemo(() => transcript(events, targets), [events, targets])
+  const stable = useMemo(() => prefix.turns.map(turnElement), [prefix])
+  const children = useMemo(() => {
+    const seen = new Set<string>()
+    const chunks = tail.filter(event => {
+      if (event.type !== 'agent.message_chunk' || index.deliveries.has(event.eventId) || seen.has(event.eventId)) return false
+      seen.add(event.eventId)
+      return true
+    })
+    if (!chunks.length) return stable
+    if (!chunks.some(event => targets.has(event) || index.rows.has(event.eventId))) {
+      return renderReplyChunks(stable, appendReplyChunks(prefix, chunks), turnElement)
+    }
+    const rows = new Map(index.rows)
+    for (const chunk of chunks) rows.set(chunk.eventId, chunk)
+    return transcript([...rows.values()], targets).turns.map(turnElement)
+  }, [index, prefix, stable, tail, targets])
   return <>
-    <ol className="sc-transcript">
-      {turns.map(turn => <li className="sc-turn" key={turn.key}>
-        {turn.threadPath && <small className="sc-thread">子线程 {turn.threadPath}</small>}
-        {turn.prompt && <div className="sc-prompt" data-event-id={turn.prompt.eventId}>
-          <span className="sr-only">用户</span>
-          <Content value={turn.prompt.payload.content} textMode="message"/>
-        </div>}
-        {turn.parts.length > 0 && <div className="sc-reply">
-          <div className="sc-speaker"><span><Bot size={15}/></span> Agent</div>
-          {turn.parts.map(part => {
-            if (part.kind === 'activity') return <ActivitySteps key={recordKey(part.groups[0][0])} groups={part.groups}/>
-            const event = part.group[0]
-            if (part.kind === 'message') return <div className="sc-response" key={recordKey(part.group.find(item => item.type === 'agent.message_chunk') ?? event)}
-              data-event-id={event.eventId} data-event-ids={part.group.map(event => event.eventId).join(' ')}>
-              <MessageContent group={part.group} streaming={streaming.has(event)}/>
-            </div>
-            if (part.kind === 'interaction') return <div className="sc-interaction-card" key={event.eventId} data-event-id={event.eventId}>
-              <InteractionEvent event={event} {...reply}/>
-            </div>
-            const error = event.type === 'session.error' ? text(event.payload.message) : text(record(event.payload.error).message)
-            return <p className={error ? 'sc-error' : 'sc-subtle'} key={event.eventId} data-event-id={event.eventId}>
-              {error || label(stopLabels, event.payload.stopReason)}
-            </p>
-          })}
-        </div>}
-      </li>)}
-    </ol>
+    <ConversationReply.Provider value={reply}>
+      <ol className="sc-transcript">{children}</ol>
+    </ConversationReply.Provider>
     {running && <div className="sc-running" role="status"><span aria-hidden="true"><i/><i/><i/></span>正在处理</div>}
-    {!turns.length && !running && events.length > 0 && <p className="sc-subtle sc-event-only">暂无消息。可从顶部查看事件流。</p>}
+    {Array.isArray(children) && !children.length && !running && events.length > 0 &&
+      <p className="sc-subtle sc-event-only">暂无消息。可从顶部查看事件流。</p>}
   </>
 }
