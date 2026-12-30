@@ -181,10 +181,43 @@ type Session struct {
 }
 
 type SessionRecovery struct {
-	RuntimeUID       string                       `json:"runtimeUid"`
-	Anchor           *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
-	InputJournalHead string                       `json:"inputJournalHead,omitempty"`
+	RuntimeUID        string                       `json:"runtimeUid"`
+	RuntimeGeneration uint64                       `json:"runtimeGeneration,omitempty"`
+	Anchor            *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
+	InputJournalHead  string                       `json:"inputJournalHead,omitempty"`
+	Route             uint64                       `json:"route,omitempty"`
+	Previous          map[string]SessionTarget     `json:"previous,omitempty"`
+	HandoffHistory    HandoffHistory               `json:"handoffHistory,omitzero"`
 }
+
+type SessionTarget struct {
+	RuntimeUID        string                       `json:"runtimeUid"`
+	RuntimeGeneration uint64                       `json:"runtimeGeneration"`
+	NativeID          string                       `json:"nativeId"`
+	Spec              runtime.SessionSpec          `json:"spec"`
+	Anchor            *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
+	Through           uint64                       `json:"through,omitempty"`
+}
+
+type HandoffHistory struct {
+	After      uint64 `json:"after"`
+	Through    uint64 `json:"through"`
+	EndEventID string `json:"endEventId,omitempty"`
+}
+
+type SessionHandoff struct {
+	RuntimeRef     string `json:"runtimeRef"`
+	Generation     uint64 `json:"generation"`
+	WithoutHistory bool   `json:"withoutHistory,omitempty"`
+}
+
+type SessionHandedOff struct {
+	Session
+	History string `json:"history" enum:"pending,unavailable,skipped,unchanged"`
+	Resumed bool   `json:"resumed"`
+}
+
+const ManagedBindingAnnotation = "superagent.mass/binding-id"
 
 // SessionCreateInput is transient operation data, not a persistent Session.
 type SessionCreateInput struct {

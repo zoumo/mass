@@ -51,6 +51,13 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	}
 	native, released := op.native, op.released
 	s.mu.Unlock()
+	if op.handoff {
+		if err := lockOperation(ctx, &run.op); err != nil {
+			return resource.Session{}, err
+		}
+		defer run.op.Unlock()
+		return resource.Session{}, s.discardHandoffOpening(ctx, run, op, released)
+	}
 	if native.SessionID == "" && (!op.restoring || !released) {
 		return resource.Session{}, unknownOutcome("native_identity_unknown", "Native identity remains unknown; inspect state before further action")
 	}
@@ -145,7 +152,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	l := run.lanes[r.Status.SessionID]
 	if l == nil {
 		op.buffering = true
-		l = &lane{session: r, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
+		l = &lane{session: r, ledger: &dialogueState{}, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 		l.binding = op.binding
 		l.source = native.Source
 		l.nativeClosed = true

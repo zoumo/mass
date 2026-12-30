@@ -210,6 +210,22 @@ model SessionResumed extends Session {
   initialInputError?: OperationError;
 }
 
+model SessionHandoff {
+  runtimeRef: ResourceName;
+
+  /** 调用者检查过的 Session metadata.generation；运行状态更新不影响准入。 */
+  generation: Generation;
+
+  /** 默认选择有权限的历史文本；true 表示不补入目标首问。 */
+  withoutHistory?: boolean;
+}
+
+/** 将当前目标的持久快照与本次交接提示一起返回。 */
+model SessionHandedOff extends Session {
+  history: "pending" | "unavailable" | "skipped" | "unchanged";
+  resumed: boolean;
+}
+
 /** 恢复已知原生会话并加载历史到新空目标；不发送业务输入。 */
 model SessionLoad {
   /** 保存为新目标的初始显式配置，直接传入同一原生恢复连接。 */

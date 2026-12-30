@@ -159,7 +159,7 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
 	if s.runs[l.session.Spec.RuntimeRef] != run || run.lanes[id] != l || run.pending[key] != nil {
 		return false
 	}
-	if run.stopping || run.admissionError() != nil || !run.started ||
+	if l.parked || run.stopping || run.admissionError() != nil || !run.started ||
 		l.closing || l.releasing || l.overloaded || l.err != nil ||
 		l.inputInFlight || len(l.pendingRequests) > 0 || (l.load != nil && !l.load.complete.Load()) {
 		return false

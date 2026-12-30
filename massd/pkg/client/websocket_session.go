@@ -183,6 +183,20 @@ func (c *Client) UnarchiveSession(ctx context.Context, ref resource.SessionRef, 
 	return c.callWork(ctx, "session/unarchive", sessionRefParams{Session: ref}, out)
 }
 
+func (c *Client) HandoffSession(ctx context.Context, ref resource.SessionRef, options resource.SessionHandoff, out any) error {
+	if err := validateSessionRef(ref); err != nil {
+		return err
+	}
+	if options.RuntimeRef == "" || options.Generation == 0 {
+		return invalid()
+	}
+	params := struct {
+		Session resource.SessionRef     `json:"session"`
+		Input   resource.SessionHandoff `json:"input"`
+	}{Session: ref, Input: options}
+	return c.callWork(ctx, "session/handoff", params, out)
+}
+
 // ResumeSession resumes without sending input.
 func (c *Client) ResumeSession(ctx context.Context, ref resource.SessionRef, out *resource.Session) error {
 	var result resource.SessionResumed

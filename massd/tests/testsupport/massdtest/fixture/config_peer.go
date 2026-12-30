@@ -40,6 +40,7 @@ const configWriteBarrierPrefix = "config-fixture-write-barrier/"
 type ConfigNativePeer struct {
 	Archived      atomic.Bool
 	RejectArchive atomic.Bool
+	RejectOpen    atomic.Bool
 	RejectClose   atomic.Bool
 	Session       runtime.Session
 	Kind, CWD, ID string
@@ -59,17 +60,25 @@ type ConfigNativePeer struct {
 
 func NewConfigNativePeer(t *testing.T, bin, kind string, version ...string) *ConfigNativePeer {
 	t.Helper()
-	return newConfigNativePeer(t, bin, kind, false, version...)
+	return NewConfigNativePeerAt(t, bin, kind, "", version...)
+}
+
+func NewConfigNativePeerAt(t *testing.T, bin, kind, cwd string, version ...string) *ConfigNativePeer {
+	t.Helper()
+	return newConfigNativePeer(t, bin, kind, cwd, false, version...)
 }
 
 func NewContextUsageNativePeer(t *testing.T, bin string) *ConfigNativePeer {
 	t.Helper()
-	return newConfigNativePeer(t, bin, "claude", true)
+	return newConfigNativePeer(t, bin, "claude", "", true)
 }
 
-func newConfigNativePeer(t *testing.T, bin, kind string, contextUsage bool, version ...string) *ConfigNativePeer {
+func newConfigNativePeer(t *testing.T, bin, kind, cwd string, contextUsage bool, version ...string) *ConfigNativePeer {
 	t.Helper()
-	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if cwd == "" {
+		cwd = t.TempDir()
+	}
+	cwd, err := filepath.EvalSymlinks(cwd)
 	require.NoError(t, err)
 	var listenConfig net.ListenConfig
 	listener, err := listenConfig.Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -236,6 +245,10 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 		case "config/read":
 			respond(testpeer.CodexConfigReadResult())
 		case "thread/start", "thread/resume":
+			if p.RejectOpen.Load() {
+				reject()
+				continue
+			}
 			respond(map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": p.CWD, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": p.ID, "status": map[string]any{"type": "idle"}}})
 		case "thread/read":
@@ -295,7 +308,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 				}
 			}
 			select {
-			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Notify: func(method string, params any) {
+			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Emit: send, Notify: func(method string, params any) {
 				send(map[string]any{"method": method, "params": params})
 			}, Reject: reject, RejectCode: func(code int) {
 				send(map[string]any{"id": v["id"], "error": map[string]any{"code": code, "message": "SECRET native rejection"}})

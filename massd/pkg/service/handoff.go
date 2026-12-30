@@ -1,0 +1,332 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"maps"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
+)
+
+func sameSessionRoute(before, after resource.Session) bool {
+	return sameSessionIdentity(before.Metadata, after) &&
+		before.Recovery.Route == after.Recovery.Route &&
+		before.Spec.RuntimeRef == after.Spec.RuntimeRef &&
+		before.Recovery.RuntimeUID == after.Recovery.RuntimeUID &&
+		before.Status.NativeID == after.Status.NativeID
+}
+
+func (s *Service) HandoffSession(ctx context.Context, ref resource.SessionRef, options resource.SessionHandoff) (resource.SessionHandedOff, error) {
+	if err := ctx.Err(); err != nil {
+		return resource.SessionHandedOff{}, err
+	}
+	if !validName(options.RuntimeRef) || options.Generation == 0 {
+		return resource.SessionHandedOff{}, runtime.InvalidArgument("handoff requires a runtimeRef and a positive generation")
+	}
+	original, err := s.readSession(ref)
+	if err != nil {
+		return resource.SessionHandedOff{}, err
+	}
+	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.SessionHandedOff, error) {
+		select {
+		case s.resumeSlots <- struct{}{}:
+		default:
+			return resource.SessionHandedOff{}, resumeCapacityExceeded()
+		}
+		defer func() { <-s.resumeSlots }()
+		return s.handoffSession(owner, original, options)
+	})
+}
+
+func (s *Service) handoffSession(ctx context.Context, original resource.Session, options resource.SessionHandoff) (_ resource.SessionHandedOff, resultErr error) {
+	ctx, span := s.telemetry.start(ctx, "mass.session.handoff")
+	defer func() { finishOperation(span, resultErr, "") }()
+	id := original.Status.SessionID
+	unlock, err := s.sessionOperation(id)
+	if err != nil {
+		return resource.SessionHandedOff{}, err
+	}
+	defer unlock()
+	ref := resource.SessionRef{SessionID: id}
+	current, err := s.meta.GetSession(ref)
+	if err != nil {
+		return resource.SessionHandedOff{}, err
+	}
+	if !sameSessionRoute(original, current) || options.Generation != current.Metadata.Generation {
+		return resource.SessionHandedOff{}, handoffConflict()
+	}
+	if current.Spec.Archived || current.Metadata.Annotations[resource.ManagedBindingAnnotation] != "" ||
+		current.Status.State == "closing" || current.Status.State == "opening" || unresolvedHistoryLoad(current) {
+		return resource.SessionHandedOff{}, runtime.FailedPrecondition("handoff requires an unmanaged, unarchived session with no unsettled lifecycle operation")
+	}
+	if current.Spec.RuntimeRef == options.RuntimeRef {
+		return resource.SessionHandedOff{Session: current, History: "unchanged"}, nil
+	}
+	address := runtime.Address{Namespace: current.Metadata.Namespace, SessionName: current.Metadata.Name}
+	key := addressKey(address)
+	s.mu.Lock()
+	source := s.runs[current.Spec.RuntimeRef]
+	unsettled := source != nil && source.pending[key] != nil
+	s.mu.Unlock()
+	if unsettled {
+		return resource.SessionHandedOff{}, runtime.FailedPrecondition("source has an unsettled lifecycle operation")
+	}
+	target, err := s.meta.GetRuntime(options.RuntimeRef)
+	if err != nil {
+		return resource.SessionHandedOff{}, err
+	}
+	if target.Spec.Type != "codex" && target.Spec.Type != "claude" {
+		return resource.SessionHandedOff{}, runtime.Unsupported()
+	}
+	saved, returning := current.Recovery.Previous[options.RuntimeRef]
+	if returning && (saved.RuntimeUID != target.Metadata.UID || saved.RuntimeGeneration != target.Metadata.Generation) {
+		return resource.SessionHandedOff{}, runtime.FailedPrecondition("saved target runtime identity or configuration changed")
+	}
+	_, run, err := s.startRuntime(ctx, options.RuntimeRef)
+	if err != nil {
+		return resource.SessionHandedOff{}, err
+	}
+	if run == nil || run.runtimeUID != target.Metadata.UID || run.generation != target.Metadata.Generation {
+		return resource.SessionHandedOff{}, handoffConflict()
+	}
+
+	run.admission.RLock()
+	defer run.admission.RUnlock()
+	s.mu.Lock()
+	existing := run.lanes[id]
+	if s.closing || s.runs[options.RuntimeRef] != run || run.stopping || run.admissionError() != nil ||
+		run.pending[key] != nil || existing == nil && len(run.pending)+len(run.lanes) >= queueCapacity ||
+		existing != nil && (!returning || !existing.parked || existing.session.Status.NativeID != saved.NativeID ||
+			existing.err != nil || existing.releasing || existing.closing || existing.processExited) {
+		s.mu.Unlock()
+		return resource.SessionHandedOff{}, handoffConflict()
+	}
+	s.mu.Unlock()
+
+	spec := runtime.SessionSpec{Cwd: current.Spec.Cwd}
+	if returning {
+		spec = saved.Spec
+	}
+	resolved, err := s.resolveSessionSpec(run, spec, !returning)
+	if err != nil {
+		return resource.SessionHandedOff{}, err
+	}
+	spec.Config = resolved.Config
+	var op *opening
+	var binding *sessionBinding
+	var native runtime.SessionInfo
+	if existing != nil {
+		binding = existing.binding
+		native = runtime.SessionInfo{SessionID: saved.NativeID, Source: existing.source}
+		if caps := existing.session.Status.Capabilities; caps != nil {
+			native.Capabilities = *caps
+		}
+		if tools := existing.session.Status.EffectiveTools; tools != nil {
+			native.EffectiveTools = *tools
+		}
+	} else {
+		nativeCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		op = &opening{handoff: true, buffering: true, address: address, requested: current, done: make(chan struct{}), cancel: cancel}
+		s.mu.Lock()
+		if s.closing || run.stopping || run.pending[key] != nil {
+			s.mu.Unlock()
+			return resource.SessionHandedOff{}, handoffConflict()
+		}
+		run.pending[key] = op
+		s.mu.Unlock()
+		defer op.finish()
+		binding = s.bindOpening(nativeCtx, run, op)
+		native, err = binding.Open(nativeCtx, runtime.OpenRequest{Spec: resolved, ResumeID: saved.NativeID})
+		s.mu.Lock()
+		op.native = native
+		s.mu.Unlock()
+		if err != nil {
+			return resource.SessionHandedOff{}, errors.Join(err, s.discardHandoffOpening(ctx, run, op, errors.Is(err, runtime.ErrResourcesReleased)))
+		}
+	}
+	if resource.ValidateSessionID(native.SessionID) != nil || !native.Source.SameRun(native.Source) ||
+		returning && native.SessionID != saved.NativeID {
+		if op != nil {
+			return resource.SessionHandedOff{}, errors.Join(handoffConflict(), s.discardHandoffOpening(ctx, run, op, false))
+		}
+		return resource.SessionHandedOff{}, handoffConflict()
+	}
+
+	state := binding.openingState(native.Source)
+	_, tail, historyErr := s.history.CommittedBounds(id, "")
+	window := resource.HandoffHistory{After: saved.Through, Through: tail}
+	if !options.WithoutHistory && historyErr == nil && tail > saved.Through {
+		if event, err := s.history.ReadCommitted(id, tail); err == nil {
+			window.EndEventID = event.EventID
+		}
+	}
+	history := "unavailable"
+	switch {
+	case options.WithoutHistory:
+		history = "skipped"
+		window.After = window.Through
+	case historyErr == nil && s.handoffPrefixFor(current, native.SessionID, window) != "":
+		history = "pending"
+	default:
+		window = resource.HandoffHistory{After: saved.Through, Through: saved.Through}
+	}
+
+	s.mu.Lock()
+	savedSession, activated, failure := s.commitHandoff(ref, current, options, run, existing, op, native, spec, state, window, tail)
+	if failure == nil {
+		s.scheduleIdleLocked(ctx, run, activated)
+	}
+	s.mu.Unlock()
+	if failure != nil {
+		if op != nil {
+			readback, err := s.meta.GetSession(ref)
+			if err != nil && !errors.Is(err, store.ErrNotFound) || readback.Recovery.Route > current.Recovery.Route {
+				return resource.SessionHandedOff{}, errors.Join(unknownOutcome("handoff_commit_unconfirmed", "Target commit could not be read back; inspect the Session before acting"), failure, err)
+			}
+			failure = errors.Join(failure, s.discardHandoffOpening(ctx, run, op, false))
+		}
+		return resource.SessionHandedOff{}, failure
+	}
+	if op != nil {
+		go s.process(context.WithoutCancel(ctx), run, activated)
+		s.watchSession(context.WithoutCancel(ctx), run, activated, id, native.Source)
+	}
+	return resource.SessionHandedOff{Session: savedSession, History: history, Resumed: returning}, nil
+}
+
+func handoffConflict() error {
+	return &runtime.OperationError{Code: "conflict", Reason: "handoff_target_conflict", Message: "Session generation or target ownership changed; inspect the Session before requesting another handoff"}
+}
+
+func (s *Service) commitHandoff(ref resource.SessionRef, original resource.Session, options resource.SessionHandoff, run *runBinding,
+	existing *lane, op *opening, native runtime.SessionInfo, spec runtime.SessionSpec, state events.SessionState,
+	window resource.HandoffHistory, tail uint64,
+) (resource.Session, *lane, error) {
+	id := ref.SessionID
+	if s.closing || run.stopping || run.admissionError() != nil || run.lanes[id] != existing ||
+		existing != nil && (!existing.parked || existing.closing || existing.releasing || existing.err != nil) {
+		return resource.Session{}, nil, handoffConflict()
+	}
+	var buffered []events.StreamItem
+	if op != nil {
+		if !s.openingCurrentLocked(run, op) || op.err != nil || op.abandoned {
+			return resource.Session{}, nil, errors.Join(handoffConflict(), op.err)
+		}
+		buffered = op.events
+		if retained := op.retainedTail(); retained != nil {
+			buffered = append(buffered, retained.entry.item)
+		}
+		for _, item := range buffered {
+			route := item.Route()
+			if route.SessionID != native.SessionID || route.Namespace != op.address.Namespace ||
+				route.SessionName != op.address.SessionName || !native.Source.SameRun(route.Source) {
+				return resource.Session{}, nil, handoffConflict()
+			}
+		}
+	}
+
+	for range 8 {
+		current, err := s.meta.GetSession(ref)
+		if err != nil {
+			return current, nil, err
+		}
+		if !sameSessionRoute(original, current) || current.Metadata.Generation != options.Generation ||
+			current.Spec.Archived || current.Status.State == "closing" || current.Status.State == "opening" {
+			return resource.Session{}, nil, handoffConflict()
+		}
+		next := current
+		next.Spec.RuntimeRef, next.Spec.SessionSpec = options.RuntimeRef, spec
+		next.Recovery.Previous = maps.Clone(current.Recovery.Previous)
+		if next.Recovery.Previous == nil {
+			next.Recovery.Previous = make(map[string]resource.SessionTarget)
+		}
+		previous := next.Recovery.Previous[options.RuntimeRef]
+		delete(next.Recovery.Previous, options.RuntimeRef)
+		through := tail
+		if current.Recovery.Route != 0 {
+			through = current.Recovery.HandoffHistory.After
+		}
+		next.Recovery.Previous[current.Spec.RuntimeRef] = resource.SessionTarget{
+			NativeID: current.Status.NativeID, RuntimeUID: current.Recovery.RuntimeUID, Spec: current.Spec.SessionSpec,
+			RuntimeGeneration: max(current.Recovery.RuntimeGeneration, current.Status.RuntimeGeneration),
+			Anchor:            current.Recovery.Anchor, Through: through,
+		}
+		next.Recovery.Route++
+		next.Recovery.RuntimeUID, next.Recovery.RuntimeGeneration = run.runtimeUID, run.generation
+		next.Recovery.Anchor, next.Recovery.HandoffHistory = previous.Anchor, window
+		next.Status = resource.SessionStatus{
+			SessionID: id, NativeID: native.SessionID, State: state,
+			AppliedGeneration: current.Metadata.Generation + 1, RuntimeGeneration: run.generation,
+			Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools),
+		}
+		saved, err := s.meta.UpdateSession(next)
+		if err != nil {
+			readback, readErr := s.meta.GetSession(ref)
+			if readErr == nil && sameSessionRoute(next, readback) {
+				saved = readback
+			} else if errors.Is(err, store.ErrConflict) && readErr == nil && readback.Metadata.ResourceVersion != current.Metadata.ResourceVersion {
+				continue
+			} else {
+				return resource.Session{}, nil, errors.Join(err, readErr)
+			}
+		}
+
+		active := existing
+		if op != nil {
+			active = op.binding.openedLane(saved, native.Source)
+			if shared := s.sessionDialogueLocked(id); shared != nil {
+				active.ledger = shared
+			}
+			run.lanes[id] = active
+			delete(run.pending, addressKey(op.address))
+			if retained := op.retainedTail(); retained != nil {
+				retained.resumeLocked()
+			}
+		}
+		if source := s.runs[current.Spec.RuntimeRef]; source != nil && source.lanes[id] != nil {
+			old := source.lanes[id]
+			old.parked = true
+			stopIdleTimerLocked(old)
+			s.clearContextBindingLocked(old)
+		}
+		active.parked = false
+		active.route = saved.Recovery.Route
+		s.bindContextLocked(run, active)
+		for _, item := range buffered {
+			active.queue.push(s.admitDeliveryLocked(active, item))
+		}
+		if broadcast := s.broadcasts[id]; broadcast != nil {
+			broadcast.runtimeName = options.RuntimeRef
+		}
+		return saved, active, nil
+	}
+	return resource.Session{}, nil, handoffConflict()
+}
+
+func (s *Service) discardHandoffOpening(ctx context.Context, run *runBinding, op *opening, released bool) error {
+	s.mu.Lock()
+	op.discard = true
+	op.events = nil
+	if retained := op.retainedTail(); retained != nil {
+		retained.resumeLocked()
+	}
+	s.mu.Unlock()
+	if !released {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+		defer cancel()
+		if err := op.binding.release(cleanupCtx, false); err != nil && !errors.Is(err, runtime.ErrResourcesReleased) {
+			return errors.Join(unknownOutcome("handoff_target_release_unconfirmed", "Target cleanup has not been confirmed"), err)
+		}
+	}
+	s.mu.Lock()
+	op.released = true
+	if s.openingCurrentLocked(run, op) {
+		delete(run.pending, addressKey(op.address))
+	}
+	s.mu.Unlock()
+	return nil
+}

@@ -91,7 +91,7 @@ func TestInputJournalRejectsRestoredEventPrefix(t *testing.T) {
 				}
 				var writes int
 				attach := func(r resource.Session) *lane {
-					return &lane{session: r, queue: newDeliveryQueue(4), binding: &sessionBinding{Session: dialogueSubmitter{
+					return &lane{session: r, ledger: &dialogueState{}, queue: newDeliveryQueue(4), binding: &sessionBinding{Session: dialogueSubmitter{
 						sent: func(agent.UserSubmitRequest) { writes++ },
 					}}}
 				}
@@ -132,7 +132,7 @@ func TestNativeDialogueUsesOccurrenceNotTextOrClaimedClientID(t *testing.T) {
 	svc := NewWithOptions(meta, history, nil, Options{})
 	var writes []agent.UserSubmitRequest
 	peer := dialogueSubmitter{sent: func(request agent.UserSubmitRequest) { writes = append(writes, request) }}
-	active := &lane{session: session, binding: &sessionBinding{Session: peer}, queue: newDeliveryQueue(10)}
+	active := &lane{session: session, ledger: &dialogueState{}, binding: &sessionBinding{Session: peer}, queue: newDeliveryQueue(10)}
 	nativeObservation := func(item, clientID, body, origin string) events.SessionEvent {
 		base := dialogueBase(session, uuid.NewString(), nativeItemKey("native", item))
 		native := agent.Event{
@@ -251,7 +251,7 @@ func TestClaudeRetainedDialogueProjectsRecordBeforeSerialization(t *testing.T) {
 		Status:   resource.SessionStatus{SessionID: dialogueCrashID, NativeID: "native"},
 		Recovery: resource.SessionRecovery{RuntimeUID: "runtime-owner"},
 	}
-	active := &lane{session: session}
+	active := &lane{session: session, ledger: &dialogueState{}}
 	record := retainedDialogueRecord{events.Text("first block"), events.Text("second block")}
 	for index, block := range record {
 		base := dialogueBase(session, uuid.NewString(), uuid.NewString())
@@ -292,7 +292,7 @@ func TestUnverifiedDialogueReceiptRacesKeepSeparateOccurrences(t *testing.T) {
 			meta, session := storedDialogueSession(t, session)
 			svc := NewWithOptions(meta, history, nil, Options{})
 			input := runtime.Input{InputID: "same-question", Purpose: agent.UserInputPurposeUser, Content: []agent.ContentBlock{events.Text("same")}}
-			active := &lane{session: session, queue: newDeliveryQueue(2)}
+			active := &lane{session: session, ledger: &dialogueState{}, queue: newDeliveryQueue(2)}
 			var nativeEvent *events.SessionEvent
 			observe := func(request agent.UserSubmitRequest, item, mode, method string) *events.SessionEvent {
 				base := dialogueBase(session, uuid.NewString(), "")

@@ -83,6 +83,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session archive TARGET` | 可选 `--force` | 关闭后归档，返回 Session 快照 |
 | `session unarchive TARGET` | 无专属参数 | 清除 MASS 归档标记，返回 Session 快照 |
 | `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE`，可选 `--system-prompt TEXT` | 复用在线连接或恢复原身份，恢复成功后按本次请求提交一次显式输入 |
+| `session handoff TARGET` | 必填 `--to RUNTIME`，可选 `--without-history` | 目标打开或接回成功后切换同一 MASS Session，不发送输入 |
 | `session close TARGET` | 无业务请求体 | 请求关闭目标并输出返回的 Session |
 | `session prompt TARGET` | 必填 `--text TEXT` | 首版只发送文本，返回 InputReceipt；不支持文件或 JSON 输入（已确认） |
 | `session cancel TARGET` | 无业务请求体 | 请求取消 [SDK 执行中断时选定的工作](../runtime/events.md#职责归属)，返回 CancelReceipt |
@@ -98,6 +99,8 @@ Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必�
 Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建相同的 SessionInput 读取及校验规则；省略保持零输入，显式空输入拒绝。这是新输入，不是历史或恢复配置；同一原生 ID/cwd 验证前不报告成功，receipt 不表示完成，结果未知不自动重试。
 
 `session resume --system-prompt` 仅在新建附着时覆盖追加指令，显式空字符串清空本次追加值。复用在线连接时沿用现有配置。服务端按[恢复合同](../service/session.md#恢复)处理保存的配置。
+
+`session handoff TARGET --to RUNTIME` 先读取当前 Session 代次，再请求[切换](../service/session.md#session-handoff)。成功后正常使用 `session prompt`；缺少可用历史不阻止切换或后续输入。`--without-history` 不向目标附带源方历史。
 
 session prompt 的首版输入范围已确认：仅提供 --text TEXT，将文本构造为 SessionInput 中的一个 text ContentBlock；不提供 --input-file、--input-json、多模态内容输入或隐式 stdin 读取。此限制属于 CLI 首版范围，不缩减 Service/JSON-RPC 的 SessionInput 合同。answer 延后讨论，首版不暴露命令，不将先前建议的参数作为已确认合同。
 
