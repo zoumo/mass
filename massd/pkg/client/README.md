@@ -24,7 +24,7 @@ Use `ResumeSession` with a `*resource.Session` to reuse the current attachment o
 
 ## Switch the current Session target
 
-Run `massctl session handoff review -n demo --to claude`, then `massctl session prompt review -n demo --text 'Continue'`. Use a configured, trusted target Runtime, not a provider type unless that is its configured name. Use `--without-history` to avoid sharing conversation excerpts. Handoff sends no prompt and does not stop the source.
+Run `massctl session handoff review -n demo --to claude`, then `massctl session prompt review -n demo --text 'Continue'`. Use a configured, trusted target Runtime, not a provider type unless that is its configured name. Use `--without-history` to avoid sharing conversation excerpts. Handoff sends no prompt. After routing switches, it attempts to stop and release the original attachment without closing the shared Runtime. `sourceCleanup: "unconfirmed"` means the original may still be running, not that the switch failed.
 
 In Go, call `GetSession`, then `HandoffSession` by ID with `resource.SessionHandoff{RuntimeRef: target, Generation: session.Metadata.Generation}` and a `*resource.SessionHandedOff`. Inspect `History` and `Resumed`. After a lost response, read the Session again; do not silently retry under a newer generation. The existing Session ID, history and subscription remain valid.
 

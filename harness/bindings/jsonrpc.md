@@ -137,7 +137,7 @@ runtime/update 仍完整替换 spec；create/resume/load 使用 Runtime Session 
 
 `session/resume` 的 `input.credentialRotation` 仅适用于按 sessionId 发起的[离线凭据轮换](../modules/service/session.md#离线凭据轮换)，与 systemPrompt 和 initialInput 互斥。
 
-`session/handoff` 使用 `{session, input: {runtimeRef, generation, withoutHistory?}}`，不接受输入正文。返回同一 Session 的新目标及本次 `history`、`resumed` 提示；超时先查当前指向。参见[交接合同](../modules/service/session.md#session-handoff)。
+`session/handoff` 使用 `{session, input: {runtimeRef, generation, withoutHistory?}}`，不接受输入正文。返回同一 Session 的新目标及本次 `history`、`resumed`、`sourceCleanup` 提示；源端清理未确认不撤销切换，RPC 超时先查当前指向。参见[交接合同](../modules/service/session.md#session-handoff)。
 
 `session/archive` 和 `session/resume` 的请求参数及其嵌套固定字段区分大小写。字段名大小写有误时返回 `-32602`，即使同时提供了正确字段名。服务端在关闭会话、解档或派发输入之前拒绝请求。`session/archive` 的 `force` 可省略，默认值为 `false`，传入 `null` 或其他非布尔值返回 `-32602`。
 

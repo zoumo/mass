@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- [TypeSpec v0.3.53](typespec/README.md)：切换提交后有界中断并释放旧附着，不等待源端确认才开放目标输入；结果新增 `sourceCleanup`。保护排队关闭的原路由与保留目标引用，自动引文排除可识别的凭据和禁止外传标记。
+
 - [TypeSpec v0.3.52](typespec/README.md)：新增 [Session handoff](modules/service/session.md#session-handoff)，保留应用信封版本 5。目标打开或接回后才更换同一 Session 的原生路由。两个后端在现有 Session payload 中保存非当前目标及首问补充范围，不新增表或列。
 
 - [Session 输入](modules/service/session.md#输入身份与证据)在原生派发前为潜在补录保留正常交付容量；[交付过载](modules/service/history.md#容量与停止)有序保留诊断与原事件。不改变 v5 信封、事件结构或持久格式。

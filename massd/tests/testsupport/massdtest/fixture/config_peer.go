@@ -42,6 +42,8 @@ type ConfigNativePeer struct {
 	RejectArchive atomic.Bool
 	RejectOpen    atomic.Bool
 	RejectClose   atomic.Bool
+	HoldInterrupt atomic.Bool
+	ExtraThreads  atomic.Bool
 	Session       runtime.Session
 	Kind, CWD, ID string
 	Executable    string
@@ -141,15 +143,16 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			p.mu.Unlock()
 		}
 	}
-	thread := func() map[string]any {
+	thread := func(id string) map[string]any {
 		dir := "sessions"
 		if p.Archived.Load() {
 			dir = "archived_sessions"
 		}
-		return map[string]any{"path": "/synthetic/" + dir + "/main.jsonl", "id": p.ID, "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": p.CWD, "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
+		return map[string]any{"path": "/synthetic/" + dir + "/main.jsonl", "id": id, "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": p.CWD, "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
 	}
 	scan := bufio.NewScanner(conn)
 	startupSettings := p.Kind == "claude"
+	threadStarts := 0
 	for scan.Scan() {
 		raw := append([]byte(nil), scan.Bytes()...)
 		p.mu.Lock()
@@ -249,10 +252,21 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 				reject()
 				continue
 			}
-			respond(map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": p.CWD, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
-			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": p.ID, "status": map[string]any{"type": "idle"}}})
+			id := p.ID
+			if method == "thread/start" {
+				threadStarts++
+				if p.ExtraThreads.Load() && threadStarts > 1 {
+					id = fmt.Sprintf("%s-%d", p.ID, threadStarts)
+				}
+			}
+			respond(map[string]any{"thread": thread(id), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": p.CWD, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
+			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}}})
 		case "thread/read":
-			respond(map[string]any{"thread": thread()})
+			id, _ := params["threadId"].(string)
+			if !p.ExtraThreads.Load() || id == "" {
+				id = p.ID
+			}
+			respond(map[string]any{"thread": thread(id)})
 		case "thread/archive", "thread/unarchive":
 			if p.RejectArchive.Load() || params["threadId"] != p.ID {
 				reject()
@@ -260,12 +274,20 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			}
 			p.Archived.Store(method == "thread/archive")
 			if method == "thread/unarchive" {
-				respond(map[string]any{"thread": thread()})
+				respond(map[string]any{"thread": thread(p.ID)})
 			} else {
 				respond(map[string]any{})
 			}
-		case "turn/interrupt":
-			respond(map[string]any{})
+		case "turn/interrupt", "interrupt":
+			if !p.HoldInterrupt.Load() {
+				respond(map[string]any{})
+				continue
+			}
+			select {
+			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Reject: reject}:
+			case <-p.done:
+				return
+			}
 		case "thread/unsubscribe":
 			if p.RejectClose.Load() {
 				reject()
@@ -318,8 +340,6 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			case <-p.done:
 				return
 			}
-		case "interrupt":
-			respond(map[string]any{})
 		default:
 			panic(fmt.Sprintf("unexpected %s method %s", p.Kind, method))
 		}

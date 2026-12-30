@@ -102,6 +102,13 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 		return s.runs[l.session.Spec.RuntimeRef] == run && run.lanes[id] == l && l.source.SameRun(source)
 	}
 	s.mu.Lock()
+	if currentLocked() && l.parked {
+		l.processExited = true
+		old := handoffSource{run: run, lane: l, route: l.route}
+		s.mu.Unlock()
+		s.stopHandoffSource(ctx, old)
+		return
+	}
 	// Load cleanup can record the exit before the watcher claims release.
 	if !currentLocked() || l.processExited && l.releasing {
 		s.mu.Unlock()

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -14,7 +15,8 @@ func main() {
 	if clipeer.Version() {
 		return
 	}
-	conn, err := net.Dial("tcp", os.Getenv("CONFIG_PEER_ADDR"))
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(context.Background(), "tcp", os.Getenv("CONFIG_PEER_ADDR"))
 	if err != nil {
 		panic(err)
 	}
@@ -23,7 +25,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	if err := json.NewEncoder(conn).Encode(map[string]any{"peerOpen": true, "cwd": cwd, "args": os.Args[1:]}); err != nil {
+	if err := json.NewEncoder(conn).Encode(map[string]any{"peerOpen": true, "cwd": cwd, "args": os.Args[1:], "pid": os.Getpid()}); err != nil {
 		panic(err)
 	}
 	go func() { _, _ = io.Copy(conn, os.Stdin); _ = conn.(*net.TCPConn).CloseWrite() }()

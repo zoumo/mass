@@ -87,6 +87,7 @@ const (
 
 func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool, drainRetry *closeBinding, mode closeMode) (value resource.Session, resultErr error) {
 	id := r.Status.SessionID
+	original := r
 	ref := resource.SessionRef{SessionID: id}
 	ctx = closetrace.Bind(ctx, id, "")
 	var eligible func(queued bool) bool
@@ -117,6 +118,10 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 			return r, closeOperationError()
 		}
 		return r, s.failClose(ctx, ref, err)
+	}
+	if !sameSessionRoute(original, r) {
+		keepCloseFence = false
+		return r, runtime.FailedPrecondition("Session target changed before close")
 	}
 	if precondition != nil && (r.Status.SessionID != id || r.Metadata.ResourceVersion != precondition.ResourceVersion) {
 		keepCloseFence = false
