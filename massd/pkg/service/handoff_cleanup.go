@@ -82,6 +82,9 @@ func (s *Service) releaseHandoffSource(ctx context.Context, source handoffSource
 	if err != nil && !errors.Is(err, runtime.ErrResourcesReleased) {
 		return "unconfirmed"
 	}
+	if s.sealLane(ctx, old) != nil {
+		return "unconfirmed"
+	}
 	if s.drainLane(ctx, old) != nil {
 		return "unconfirmed"
 	}

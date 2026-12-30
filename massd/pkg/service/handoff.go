@@ -102,7 +102,7 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	if returning {
 		s.mu.Lock()
 		var exited handoffSource
-		if old := run.lanes[id]; old != nil && old.parked && old.processExited && old.session.Status.NativeID == saved.NativeID {
+		if old := run.lanes[id]; old != nil && old.parked && (old.processExited || old.releasing) && old.session.Status.NativeID == saved.NativeID {
 			exited = handoffSource{run: run, lane: old, route: old.route}
 		}
 		s.mu.Unlock()
@@ -115,8 +115,7 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	existing := run.lanes[id]
 	if s.closing || s.runs[options.RuntimeRef] != run || run.stopping || run.admissionError() != nil ||
 		run.pending[key] != nil || existing == nil && len(run.pending)+len(run.lanes) >= queueCapacity ||
-		existing != nil && (!returning || !existing.parked || existing.session.Status.NativeID != saved.NativeID ||
-			existing.err != nil || existing.releasing || existing.closing || existing.processExited) {
+		existing != nil && (!returning || !canReactivateHandoffLane(existing, saved.NativeID)) {
 		s.mu.Unlock()
 		return resource.SessionHandedOff{}, handoffConflict()
 	}
@@ -223,13 +222,17 @@ func handoffConflict() error {
 	return &runtime.OperationError{Code: "conflict", Reason: "handoff_target_conflict", Message: "Session generation or target ownership changed; inspect the Session before requesting another handoff"}
 }
 
+func canReactivateHandoffLane(l *lane, nativeID string) bool {
+	return l.parked && l.session.Status.NativeID == nativeID && l.err == nil && !l.releasing && !l.closing && !l.processExited
+}
+
 func (s *Service) commitHandoff(ref resource.SessionRef, original resource.Session, options resource.SessionHandoff, run *runBinding,
 	existing *lane, op *opening, native runtime.SessionInfo, spec runtime.SessionSpec, state events.SessionState,
 	window resource.HandoffHistory, tail uint64,
 ) (resource.Session, *lane, error) {
 	id := ref.SessionID
-	if s.closing || run.stopping || run.admissionError() != nil || run.lanes[id] != existing ||
-		existing != nil && (!existing.parked || existing.closing || existing.releasing || existing.err != nil) {
+	if s.closing || s.runs[options.RuntimeRef] != run || run.stopping || run.admissionError() != nil ||
+		run.lanes[id] != existing || existing != nil && !canReactivateHandoffLane(existing, native.SessionID) {
 		return resource.Session{}, nil, handoffConflict()
 	}
 	var buffered []events.StreamItem

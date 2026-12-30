@@ -113,11 +113,11 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 
 	r, err = s.readSession(ref)
 	if err != nil {
+		keepCloseFence = false
 		if drainRetry != nil {
-			keepCloseFence = false
 			return r, closeOperationError()
 		}
-		return r, s.failClose(ctx, ref, err)
+		return r, err
 	}
 	if !sameSessionRoute(original, r) {
 		keepCloseFence = false
