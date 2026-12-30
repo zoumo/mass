@@ -80,6 +80,10 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	r, err := s.meta.GetSession(resource.SessionRef{Namespace: address.Namespace, Name: address.SessionName})
 	if errors.Is(err, store.ErrNotFound) {
 		s.mu.Lock()
+		if op.restoring && op.hasPendingDelivery() {
+			s.mu.Unlock()
+			return resource.Session{}, unsettledRestoreDelivery()
+		}
 		delete(run.pending, key)
 		s.mu.Unlock()
 		return resource.Session{}, nil
@@ -87,7 +91,8 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	if err != nil {
 		return resource.Session{}, err
 	}
-	if r.Status.NativeID != native.SessionID || r.Status.SessionID != op.requested.Status.SessionID {
+	if r.Status.NativeID != native.SessionID || r.Status.SessionID != op.requested.Status.SessionID ||
+		op.restoring && r.Metadata.UID != op.requested.Metadata.UID {
 		return resource.Session{}, errors.New("identity write conflicts with original native owner")
 	}
 	a, err := json.Marshal(r.Spec)
@@ -243,14 +248,48 @@ func (s *Service) releaseOpening(ctx context.Context, op *opening) error {
 }
 
 func (o *opening) hasFailedResumeBinding() bool {
+	return o.operationErr != nil && o.hasVerifiedRestore()
+}
+
+func (o *opening) hasVerifiedRestore() bool {
 	native := o.native
-	return o.restoring && o.operationErr != nil && native.SessionID == o.requested.Status.NativeID &&
+	return o.restoring && native.SessionID == o.requested.Status.NativeID &&
 		resource.ValidateSessionID(native.SessionID) == nil && native.Source.SameRun(native.Source)
 }
 
 func (o *opening) hasInterruptedRestore() bool {
-	return o.streamInterrupted && o.native.SessionID != "" && o.native.SessionID == o.requested.Status.NativeID &&
-		o.native.Source.SameRun(o.native.Source)
+	return o.streamInterrupted && o.hasVerifiedRestore()
+}
+
+func (o *opening) retainedTail() *retainedDelivery {
+	if o.binding != nil && o.binding.blocked != nil && o.binding.blocked.opening == o {
+		return o.binding.blocked
+	}
+	return nil
+}
+
+func (o *opening) hasPendingDelivery() bool {
+	return len(o.events) != 0 || o.retainedTail() != nil || o.hasInterruptedRestore()
+}
+
+func (o *opening) failedRestoreDeliveryPending() bool {
+	if !o.hasPendingDelivery() {
+		return false
+	}
+	if o.native.SessionID == "" || o.native.SessionID == o.requested.Status.NativeID || o.retainedTail() != nil {
+		return true
+	}
+	for _, item := range o.events {
+		route := item.Route()
+		if !o.native.Source.SameRun(route.Source) || route.SessionID != o.native.SessionID {
+			return true
+		}
+	}
+	return false
+}
+
+func unsettledRestoreDelivery() error {
+	return unknownOutcome("restore_facts_unsettled", "Unpublished restore delivery remains with the original operation")
 }
 
 func (o *opening) closingFacts(r resource.Session, retained *retainedDelivery) ([]events.StreamItem, error) {
@@ -295,10 +334,7 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 			s.mu.Unlock()
 			return err
 		}
-		retained := op.binding.blocked
-		if retained != nil && retained.opening != op {
-			retained = nil
-		}
+		retained := op.retainedTail()
 		if len(op.events) == 0 && retained == nil {
 			interrupted := op.hasInterruptedRestore()
 			if interrupted {
@@ -382,11 +418,8 @@ func (s *Service) settleFailedRestore(run *runBinding, op *opening, key string) 
 	if err := run.admissionError(); err != nil {
 		return err
 	}
-	for _, item := range op.events {
-		route := item.Route()
-		if op.native.SessionID == "" || op.native.SessionID == op.requested.Status.NativeID || !op.native.Source.SameRun(route.Source) || route.SessionID != op.native.SessionID {
-			return unknownOutcome("restore_facts_unsettled", "Unpublished restore facts remain with the original operation")
-		}
+	if !op.released || op.failedRestoreDeliveryPending() {
+		return unsettledRestoreDelivery()
 	}
 	delete(run.pending, key)
 	return nil

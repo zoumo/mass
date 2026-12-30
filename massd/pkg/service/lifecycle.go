@@ -870,7 +870,10 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		recordSettlement("not_dispatched")
 		return resource.SessionResumed{Session: r}, err
 	}
-	settleFailure := func(released, deliveryPending bool) (resource.Session, error) {
+	settleFailure := func() (resource.Session, bool, error) {
+		s.mu.Lock()
+		released, deliveryPending := op.released, op.failedRestoreDeliveryPending()
+		s.mu.Unlock()
 		current, statusErr := s.sessionStatus(ref, func(r *resource.Session) {
 			if released && !deliveryPending {
 				r.Status = op.requested.Status
@@ -888,11 +891,11 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		default:
 			if err := s.settleFailedRestore(run, op, k); err != nil {
 				recordSettlement("delivery_unsettled")
-				return current, err
+				return current, true, err
 			}
 			recordSettlement("released")
 		}
-		return current, statusErr
+		return current, deliveryPending, statusErr
 	}
 	binding := s.bindOpening(nativeCtx, run, op)
 	native, err := binding.Open(nativeCtx, runtime.OpenRequest{
@@ -925,10 +928,9 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		op.released = released
 		op.processExited = exitKnown
 		op.operationErr = err
-		buffered := len(op.events) != 0
-		deliveryPending := buffered && op.hasFailedResumeBinding()
+		buffered := op.hasPendingDelivery()
 		s.mu.Unlock()
-		current, settlementErr := settleFailure(released, deliveryPending)
+		current, deliveryPending, settlementErr := settleFailure()
 		if watchExit && (!released || exitKnown && (deliveryPending || settlementErr != nil)) {
 			s.watchFailedResumeProcess(context.WithoutCancel(ctx), run, op, native, exitKnown)
 		}
@@ -979,7 +981,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		s.mu.Lock()
 		op.released = cleanup == nil
 		s.mu.Unlock()
-		_, settlementErr := settleFailure(cleanup == nil, false)
+		_, _, settlementErr := settleFailure()
 		if cleanup != nil {
 			return resource.SessionResumed{Session: r}, errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_identity_cleanup_unknown", Message: "Unexpected resume identity cleanup remains unsettled"}, cleanup, settlementErr)
 		}

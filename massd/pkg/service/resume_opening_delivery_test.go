@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
@@ -277,6 +278,18 @@ type resumeWithPeerDriver struct {
 	peer runtime.SessionInfo
 }
 
+type resumeOpeningLookupMeta struct {
+	metastore.MetaStore
+	notFound *atomic.Bool
+}
+
+func (s resumeOpeningLookupMeta) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if ref.Namespace == "one" && ref.Name == "original" && s.notFound.Load() {
+		return resource.Session{}, store.ErrNotFound
+	}
+	return s.MetaStore.GetSession(ref)
+}
+
 func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
 	for _, test := range []struct {
 		name      string
@@ -284,12 +297,24 @@ func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
 		after     bool
 		empty     bool
 		wrongTail bool
+		failed    bool
+		noSource  bool
+		wrongID   bool
+		stop      bool
+		notFound  bool
 	}{
 		{name: "before-installation", before: true},
 		{name: "before-installation-empty", before: true, empty: true},
 		{name: "after-handoff", after: true},
 		{name: "active-close"},
 		{name: "wrong-source-active-close", wrongTail: true},
+		{name: "failed-before-installation-empty", failed: true, before: true, empty: true},
+		{name: "failed-before-installation-prefix", failed: true, before: true, wrongTail: true},
+		{name: "failed-before-installation-stop", failed: true, before: true, empty: true, stop: true},
+		{name: "failed-before-installation-missing-reconcile-lookup", failed: true, before: true, empty: true, notFound: true},
+		{name: "failed-active-close", failed: true, empty: true},
+		{name: "failed-unverified-source", failed: true, before: true, empty: true, noSource: true},
+		{name: "failed-replacement-id", failed: true, before: true, empty: true, wrongID: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			const nativeID = "thread-original"
@@ -302,6 +327,15 @@ func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
 				sent:   make(chan struct{}), returnNative: make(chan struct{}),
 			}
 			close(driver.release)
+			if test.failed {
+				driver.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
+			}
+			if test.noSource {
+				driver.native.Source = events.Source{}
+			}
+			if test.wrongID {
+				driver.native.SessionID = "replacement"
+			}
 			var prefix []events.SessionEvent
 			if !test.empty {
 				for range 2 {
@@ -312,8 +346,12 @@ func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
 			if test.wrongTail {
 				driver.initial = append(driver.initial, acceptedExitFact(t, nativeID, "original", events.NewSource()))
 			}
+			t.Cleanup(func() { close(driver.exit) })
 			dir := t.TempDir()
-			svc, ctx := newProcessServiceIn(t, dir, driver, nil, nil)
+			var notFound atomic.Bool
+			svc, ctx := newProcessServiceIn(t, dir, driver, nil, func(meta metastore.MetaStore) metastore.MetaStore {
+				return resumeOpeningLookupMeta{MetaStore: meta, notFound: &notFound}
+			})
 			allowNative := sync.OnceFunc(func() { close(driver.returnNative) })
 			t.Cleanup(allowNative)
 			original, err := svc.meta.CreateSession(failedResumeSession(t, svc, nativeID))
@@ -358,6 +396,14 @@ func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			switch {
+			case test.failed:
+				var rejection *runtime.OperationError
+				require.ErrorAs(t, err, &rejection)
+				require.Equal(t, "outcome_unknown", rejection.Code)
+				require.EqualValues(t, 1, driver.closes.Load())
+				_, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}})
+				require.ErrorAs(t, err, &rejection)
+				require.Equal(t, "session_resume_required", rejection.Reason)
 			case test.before:
 				require.ErrorContains(t, err, "session_stream_unexpected_eof")
 			case test.wrongTail:
@@ -368,13 +414,30 @@ func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
 			if test.after {
 				end()
 			}
-			closed, err := svc.CloseSession(ctx, ref)
-			require.NoError(t, err)
-			require.Equal(t, original.Metadata.UID, closed.Metadata.UID)
-			require.Equal(t, events.SessionState("offline"), closed.Status.State)
+			if test.notFound {
+				notFound.Store(true)
+				err := svc.ReconcileOpening(ctx, "agent", runtime.Address{Namespace: "one", SessionName: "original"})
+				notFound.Store(false)
+				var unsettled *runtime.OperationError
+				require.ErrorAs(t, err, &unsettled)
+				require.Equal(t, "restore_facts_unsettled", unsettled.Reason)
+			}
+			if test.stop {
+				stopped, err := svc.StopRuntime(ctx, "agent")
+				require.NoError(t, err)
+				require.Equal(t, "stopped", stopped.Status.State)
+			}
+			for range 2 {
+				closed, err := svc.CloseSession(ctx, ref)
+				require.NoError(t, err)
+				require.Equal(t, original.Metadata.UID, closed.Metadata.UID)
+				require.Equal(t, ref.SessionID, closed.Status.SessionID)
+				require.Equal(t, nativeID, closed.Status.NativeID)
+				require.Equal(t, events.SessionState("offline"), closed.Status.State)
+			}
 			require.EqualValues(t, 1, driver.closes.Load())
 			expectedCount := len(prefix)
-			if test.before || test.after {
+			if (test.before || test.after) && !test.noSource && !test.wrongID {
 				expectedCount++
 			}
 			_, endPosition, err := svc.history.CommittedBounds(ref.SessionID, "")
@@ -393,6 +456,7 @@ func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
 				select {
 				case observed := <-sub.Events():
 					require.Equal(t, event.EventID, observed.EventID)
+					require.Equal(t, ref.SessionID, observed.SessionID)
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				}
@@ -407,7 +471,9 @@ func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
 			reopened, err := massdtest.OpenFileStores(dir, true)
 			require.NoError(t, err)
 			defer reopened.Close()
-			awaitServiceHistory(t, NewWithOptions(reopened.Meta, reopened.Events, nil, Options{}), ref, wal...)
+			reader := NewWithOptions(reopened.Meta, reopened.Events, nil, Options{})
+			defer func() { require.NoError(t, reader.Shutdown(context.Background())) }()
+			awaitServiceHistory(t, reader, ref, wal...)
 		})
 	}
 }
