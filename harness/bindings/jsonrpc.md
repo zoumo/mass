@@ -137,7 +137,7 @@ runtime/update 仍完整替换 spec；create/resume/load 使用 Runtime Session 
 
 `session/resume` 的 `input.credentialRotation` 仅适用于按 sessionId 发起的[离线凭据轮换](../modules/service/session.md#离线凭据轮换)，与 systemPrompt 和 initialInput 互斥。
 
-`session/handoff` 使用 `{session, input: {runtimeRef, generation, withoutHistory?, model?, effort?, initialInput?}}`。固定字段区分大小写；`model` 和 `effort` 是目标的非 null 字面字符串，`initialInput` 与 resume 使用相同输入格式。返回同一 Session 的目标快照及本次 `history`、`resumed`、`sourceCleanup` 提示。切换已成后的输入失败在成功的 RPC result 里返回 `initialInputError` 和可用回执，不撤销切换。源端清理未确认也不撤销切换。RPC 超时先查当前指向及输入证据。参见[交接合同](../modules/service/session.md#session-handoff)。
+`session/handoff` 使用 `{session, input: {runtimeRef, generation, withoutHistory?, model?, effort?, initialInput?}}`。固定字段区分大小写；`model` 和 `effort` 是目标的非 null 字面字符串，`initialInput` 与 resume 使用相同输入格式。返回同一 Session 的交接目标快照及本次 `history`、`resumed`、`sourceCleanup` 提示，不证明该路由仍是当前。切换已成后的输入失败在成功的 RPC result 里返回 `initialInputError` 和可用回执，不撤销切换。源端清理未确认也不撤销切换。RPC 超时或缺少可靠输入证据时先查当前指向及输入证据。参见[交接合同](../modules/service/session.md#session-handoff)。
 
 ```json
 {"jsonrpc":"2.0","id":"switch","method":"session/handoff","params":{"session":{"namespace":"demo","name":"review"},"input":{"runtimeRef":"codex","generation":2,"model":"MODEL_ID","effort":"high","initialInput":{"inputId":"continue-1","content":[{"type":"text","text":"继续"}]}}}}

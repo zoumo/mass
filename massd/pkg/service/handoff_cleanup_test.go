@@ -17,6 +17,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 func TestSessionHandoffRejectsQueuedOldCloseAndArchive(t *testing.T) {
@@ -128,6 +129,132 @@ func (handoffBlockedSubmission) Cancel(context.Context) (runtime.CancelReceipt, 
 type handoffTargetSubmission struct {
 	runtime.Session
 	inputs chan runtime.Input
+}
+
+type handoffConfigPeer struct {
+	runtime.Session
+	model    string
+	outbound chan string
+}
+
+func (peer *handoffConfigPeer) SetConfig(_ context.Context, change runtime.ConfigChange) (runtime.ConfigReceipt, error) {
+	peer.model = change.Value
+	return runtime.ConfigReceipt{Acceptance: runtime.Acceptance{Sent: new(true), NativeAccepted: new(true)}}, nil
+}
+
+func (peer *handoffConfigPeer) SendPrompt(context.Context, runtime.Input) (runtime.InputReceipt, error) {
+	peer.outbound <- peer.model
+	return runtime.InputReceipt{Submission: "synthetic", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: new(true)}}, nil
+}
+
+type handoffConfigWriteFault struct {
+	metastore.MetaStore
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (fault handoffConfigWriteFault) UpdateSession(next resource.Session) (resource.Session, error) {
+	if next.Spec.Config != nil && next.Spec.Config.Model == "competing-model" {
+		close(fault.entered)
+		<-fault.release
+		return resource.Session{}, errors.New("injected configuration write failure")
+	}
+	return fault.MetaStore.UpdateSession(next)
+}
+
+func TestSessionHandoffInputAfterNativeConfigWriteFailure(t *testing.T) {
+	svc, _, old, _ := exitFixture(t, &exitFixtureDriver{})
+	target := switchExitFixture(t, svc, old)
+	target.Spec.Config = &runtime.InitialSessionConfig{Model: "chosen-model"}
+	var err error
+	target, err = svc.meta.UpdateSession(target)
+	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: target.Status.SessionID}
+	peer := &handoffConfigPeer{model: target.Spec.Config.Model, outbound: make(chan string, 4)}
+	bound := (&sessionBinding{Session: peer}).openedLane(target, events.NewSource())
+	fault := handoffConfigWriteFault{MetaStore: svc.meta, entered: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(fault.release) })
+	defer release()
+	svc.mu.Lock()
+	svc.runs[target.Spec.RuntimeRef] = &runBinding{started: true, runtimeName: target.Spec.RuntimeRef, lanes: map[string]*lane{ref.SessionID: bound}}
+	svc.meta = fault
+	svc.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	type configResult struct {
+		out resource.ConfigUpdated
+		err error
+	}
+	configured := make(chan configResult, 1)
+	go func() {
+		out, err := svc.SetSessionConfig(ctx, ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: "competing-model"})
+		configured <- configResult{out, err}
+	}()
+	select {
+	case <-fault.entered:
+	case result := <-configured:
+		t.Fatalf("config did not reach persistence: %v", result.err)
+	case <-ctx.Done():
+		t.Fatal("config did not reach persistence")
+	}
+	require.Equal(t, "competing-model", peer.model)
+
+	input := runtime.Input{InputID: "handoff-config-race", Content: []events.ContentBlock{events.Text("Continue")}}
+	type inputResult struct {
+		receipt runtime.InputReceipt
+		err     error
+	}
+	sent := make(chan inputResult, 1)
+	go func() {
+		receipt, err := svc.sendPrompt(ctx, target, input, promptAttachment{lane: bound, requireConfirmedConfig: true})
+		sent <- inputResult{receipt, err}
+	}()
+	require.Eventually(t, func() bool {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return bound.inputInFlight
+	}, time.Second, time.Millisecond)
+	release()
+	config := <-configured
+	require.ErrorContains(t, config.err, "config_persistence_failed")
+	require.Equal(t, new(true), config.out.Receipt.Acceptance.NativeAccepted)
+	current, err := svc.meta.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, target.Metadata.Generation, current.Metadata.Generation)
+	require.Equal(t, "chosen-model", current.Spec.Config.Model)
+
+	result := <-sent
+	select {
+	case model := <-peer.outbound:
+		t.Fatalf("handoff input dispatched with native model %q, chosen model %q (error %v)", model, target.Spec.Config.Model, result.err)
+	default:
+	}
+	receipt, outcome := initialInputOutcome("handoff", result.receipt, result.err)
+	require.NotNil(t, outcome)
+	require.Equal(t, "handoff_input_config_unconfirmed", outcome.Reason)
+	require.Equal(t, new(false), receipt.Acceptance.Sent)
+	_, err = svc.InputEvidence(ref, input.InputID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+	retry, err := svc.HandoffSession(ctx, ref, resource.SessionHandoff{
+		RuntimeRef: target.Spec.RuntimeRef, Generation: target.Metadata.Generation, Model: "chosen-model", InitialInput: &input,
+	})
+	require.ErrorContains(t, err, "handoff_target_is_current")
+	require.Nil(t, retry.InitialInputReceipt)
+	require.Empty(t, peer.outbound)
+	t.Log("native competing-model accepted; store remains chosen-model at the same generation; no handoff input or retry dispatched")
+
+	restored, err := svc.SetSessionConfig(ctx, ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: "chosen-model"})
+	require.NoError(t, err)
+	require.Equal(t, runtime.ConfigPersistenceUnchanged, restored.Receipt.Persistence)
+	require.Equal(t, target.Metadata.Generation, restored.Session.Metadata.Generation)
+	input.InputID = "new-explicit-user-input"
+	applied, err := svc.sendPrompt(ctx, target, input, promptAttachment{lane: bound, requireConfirmedConfig: true})
+	require.NoError(t, err)
+	require.Equal(t, input.InputID, applied.InputID)
+	require.Len(t, peer.outbound, 1)
+	require.Equal(t, "chosen-model", <-peer.outbound)
+	t.Log("explicit correction restored chosen-model; one new explicitly requested input dispatched using chosen-model")
 }
 
 func (peer handoffTargetSubmission) SendPrompt(_ context.Context, input runtime.Input) (runtime.InputReceipt, error) {

@@ -86,7 +86,19 @@ func (s *Service) SetSessionConfig(ctx context.Context, ref resource.SessionRef,
 		if change.ID == runtime.ConfigTitle {
 			return s.setSessionTitle(owner, run, lane, current, change)
 		}
-		return s.setNativeConfig(owner, run, lane, current, change)
+		result, err := s.setNativeConfig(owner, run, lane, current, change)
+		acceptance := result.Receipt.Acceptance
+		switch {
+		case err == nil:
+			delete(lane.unconfirmedConfig, change.ID)
+		case acceptance.NativeAccepted != nil && *acceptance.NativeAccepted,
+			acceptance.NativeAccepted == nil && (acceptance.Sent == nil || *acceptance.Sent):
+			if lane.unconfirmedConfig == nil {
+				lane.unconfirmedConfig = make(map[agent.ConfigID]struct{})
+			}
+			lane.unconfirmedConfig[change.ID] = struct{}{}
+		}
+		return result, err
 	})
 	if result.Receipt.Change.ID == "" {
 		var public *runtime.OperationError

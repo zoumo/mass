@@ -32,6 +32,39 @@ func TestSessionHandoffContinuesTaskOnNativePeer(t *testing.T) {
 	t.Run("source-does-not-answer-interrupt", func(t *testing.T) { testSessionHandoffContinuation(t, false) })
 }
 
+func TestSessionHandoffCLIDiagnosticAfterSecondSwitch(t *testing.T) {
+	peerBinary := fixtureBinary(t, "live-config-peer")
+	source := fixture.NewConfigNativePeer(t, peerBinary, "codex")
+	firstTarget := fixture.NewConfigNativePeerWithID(t, peerBinary, "codex", source.CWD, "first-target")
+	lastTarget := fixture.NewConfigNativePeerAt(t, peerBinary, "claude", source.CWD)
+	daemon := ticket08Daemon(t)
+	rpc := fixture.NewRPCClient(t, daemon.url, "", 64)
+	ref := openConfigDaemonSession(t, rpc, source)
+	registerHandoffPeer(t, rpc, "first", firstTarget)
+	registerHandoffPeer(t, rpc, "last", lastTarget)
+
+	finish := startHandoffInputCLI(t, daemon.url, "", ref.SessionID, "--to", "first", "--text", "Only for first", "--input-id", "first-only")
+	pending := firstTarget.Next(t)
+	require.Equal(t, "turn/start", pending.Method)
+	require.Equal(t, firstTarget.ID, pending.Params["threadId"])
+	second := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "last")
+	require.Equal(t, "last", second.Spec.RuntimeRef)
+	pending.Reject()
+	first, diagnostic, err := finish()
+	require.Error(t, err)
+	require.Equal(t, "first", first.Spec.RuntimeRef)
+	require.Less(t, first.Metadata.Generation, second.Metadata.Generation)
+	require.NotNil(t, first.InitialInputError)
+	var current resource.Session
+	require.NoError(t, rpc.GetSession(fixture.Context(t), ref, &current))
+	require.Equal(t, "last", current.Spec.RuntimeRef)
+	require.Equal(t, 1, strings.Count(strings.Join(firstTarget.Trace(), "\n"), `"method":"turn/start"`))
+	require.NotContains(t, strings.Join(lastTarget.Trace(), "\n"), `"type":"user"`)
+	t.Logf("first response runtime=%s generation=%d; current runtime=%s generation=%d; stderr=%q", first.Spec.RuntimeRef, first.Metadata.Generation, current.Spec.RuntimeRef, current.Metadata.Generation, diagnostic)
+	require.NotContains(t, diagnostic, "The target Session is current")
+	require.Contains(t, diagnostic, "Check the current route and input evidence")
+}
+
 func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
 	peerBinary := fixtureBinary(t, "live-config-peer")
 	source := fixture.NewConfigNativePeer(t, peerBinary, "codex")
@@ -54,6 +87,7 @@ func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
 		error string
 	}{
 		{[]string{"--model", "missing", "--text", "must not send"}, "handoff_model_unlisted"},
+		{[]string{"--model", "claude-no-effort", "--effort", "high", "--text", "must not send"}, "handoff_effort_unsupported"},
 		{[]string{"--model", "claude-choice", "--effort", "medium", "--text", "must not send"}, "handoff_effort_unsupported"},
 		{[]string{"--effort", "high", "--text", "must not send"}, "handoff_effort_unsupported"},
 		{[]string{"--text", "must not send", "--input-id", "invalid id"}, "Invalid SessionInput"},
@@ -64,6 +98,9 @@ func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, diagnostic, example.error)
 		require.Empty(t, result.Status.SessionID)
+		trace := strings.Join(target.Trace(), "\n")
+		require.NotContains(t, trace, "--await-claim", "%v", example.flags)
+		require.NotContains(t, trace, `"type":"user"`, "%v", example.flags)
 	}
 	for _, invalid := range []string{`"model":null`, `"effort":42`, `"Model":"wrong-case"`, `"model":"\ud800"`, `"initialInput":null`, `"initialInput":{"content":[]}`} {
 		wire := fmt.Sprintf(`{"session":{"sessionId":%q},"input":{"runtimeRef":"next","generation":%d,%s}}`, ref.SessionID, original.Metadata.Generation, invalid)
@@ -98,7 +135,7 @@ func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
 	require.Equal(t, "claude-choice", first.Spec.Config.Model)
 	require.Equal(t, "high", first.Spec.Config.Effort)
 	require.Equal(t, ref.SessionID, first.Status.SessionID)
-	assertHandoffClaudeLaunch(t, target, "--await-claim")
+	assertHandoffClaudeLaunch(t, target, "--await-claim", "claude-choice", "high")
 	require.Contains(t, strings.Join(target.Trace(), "\n"), `"subtype":"claim_session"`)
 	emitHandoffClaudeReply(claudePrompt, first.Status.NativeID, "First prompt completed")
 	waitHandoffHistory(t, rpc, ref, "First prompt completed")
@@ -132,7 +169,7 @@ func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
 	require.Equal(t, first.Status.NativeID, returned.Status.NativeID)
 	require.Equal(t, first.Spec.Config, returned.Spec.Config)
 	require.Equal(t, "claude-return", returned.InitialInputReceipt.InputID)
-	assertHandoffClaudeLaunch(t, target, "--resume="+first.Status.NativeID)
+	assertHandoffClaudeLaunch(t, target, "--resume="+first.Status.NativeID, "claude-choice", "high")
 	emitHandoffClaudeReply(returnPrompt, returned.Status.NativeID, "Return completed")
 	waitHandoffHistory(t, rpc, ref, "Return completed")
 
@@ -145,14 +182,14 @@ func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
 	pendingRetry := startHandoffInputCLI(t, daemon.url, "", rejectFlags...)
 	pending, diagnostic, err := pendingRetry()
 	require.Error(t, err)
-	require.Contains(t, diagnostic, "The target Session is current")
+	require.Contains(t, diagnostic, "Check the current route and input evidence")
 	require.NotNil(t, pending.InitialInputError)
 	require.Equal(t, "input_unverified", pending.InitialInputError.Reason)
 	require.Equal(t, "codex-rejected", pending.InitialInputReceipt.InputID)
 	codexPrompt.Reject()
 	rejected, diagnostic, err := rejectInput()
 	require.Error(t, err)
-	require.Contains(t, diagnostic, "The target Session is current")
+	require.Contains(t, diagnostic, "Check the current route and input evidence")
 	require.NotNil(t, rejected.InitialInputError)
 	require.Equal(t, "agent", rejected.Spec.RuntimeRef)
 	require.Equal(t, "medium", rejected.Spec.Config.Effort)
@@ -162,7 +199,7 @@ func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
 	retryRejected := startHandoffInputCLI(t, daemon.url, "", rejectFlags...)
 	stillRejected, diagnostic, err := retryRejected()
 	require.Error(t, err)
-	require.Contains(t, diagnostic, "The target Session is current")
+	require.Contains(t, diagnostic, "Check the current route and input evidence")
 	require.Equal(t, rejected.InitialInputError.Code, stillRejected.InitialInputError.Code)
 	require.Equal(t, 1, strings.Count(strings.Join(source.Trace(), "\n"), `"method":"turn/start"`))
 	require.Equal(t, 2, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
@@ -180,23 +217,29 @@ func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
 	assertHandoffCodexLaunch(t, unknownCatalog, "thread/start", "literal-manual", "high")
 	require.Contains(t, strings.Join(unknownCatalog.Trace(), "\n"), `"method":"model/list"`)
 	require.NotContains(t, strings.Join(unknownCatalog.Trace(), "\n"), `"method":"turn/start"`)
+	unlisted := startHandoffInputCLI(t, daemon.url, "", ref.SessionID, "--to", "next", "--model", "claude-unlisted-efforts", "--effort", "high", "--text", "Continue with literal effort", "--input-id", "literal-effort")
+	literal, diagnostic, err := unlisted()
+	require.NoError(t, err, "%s", diagnostic)
+	require.Equal(t, "literal-effort", literal.InitialInputReceipt.InputID)
+	require.True(t, literal.Resumed)
+	assertHandoffClaudeLaunch(t, target, "--resume="+returned.Status.NativeID, "claude-unlisted-efforts", "high")
+	require.Equal(t, 3, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
+	t.Log("Claude: supportsEffort=false and known-list mismatch produced zero target opens/prompts; supportsEffort=true without levels launched with literal high and sent once")
 	t.Logf("Claude initial/resume launch: claude-choice/high; first and retry native user counts: 1 and 2 total after return; Codex thread/resume: codex-choice/high then codex-choice/medium; rejection=%s and retry stays at 1 turn/start; silent catalog: native thread/start literal-manual/high", rejected.InitialInputError.Code)
 }
 
-func assertHandoffClaudeLaunch(t *testing.T, peer *fixture.ConfigNativePeer, identity string) {
+func assertHandoffClaudeLaunch(t *testing.T, peer *fixture.ConfigNativePeer, identity, model, effort string) {
 	t.Helper()
 	for _, raw := range peer.Trace() {
 		var record struct {
 			Args []string
 		}
 		require.NoError(t, json.Unmarshal([]byte(raw), &record))
-		if slices.Contains(record.Args, identity) {
-			require.Contains(t, record.Args, "--model=claude-choice")
-			require.Contains(t, record.Args, "--effort=high")
+		if slices.Contains(record.Args, identity) && slices.Contains(record.Args, "--model="+model) && slices.Contains(record.Args, "--effort="+effort) {
 			return
 		}
 	}
-	t.Fatalf("configured Claude launch missing for %s", identity)
+	t.Fatalf("configured Claude launch missing for %s with %s/%s", identity, model, effort)
 }
 
 func assertHandoffCodexLaunch(t *testing.T, peer *fixture.ConfigNativePeer, method, model, effort string) {

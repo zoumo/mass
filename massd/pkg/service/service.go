@@ -188,6 +188,7 @@ type lane struct {
 	inputInFlight       bool // protected by Service.mu
 	pendingRequests     map[agent.InteractionRef]struct{}
 	configMu            sync.Mutex
+	unconfirmedConfig   map[agent.ConfigID]struct{}
 	load                *historyLoad
 	admission           sync.RWMutex
 	releasing           bool
@@ -873,10 +874,15 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err != nil {
 		return notSent, err
 	}
-	return s.sendPrompt(ctx, r, input, nil)
+	return s.sendPrompt(ctx, r, input, promptAttachment{})
 }
 
-func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input, expected *lane) (runtime.InputReceipt, error) {
+type promptAttachment struct {
+	lane                   *lane
+	requireConfirmedConfig bool
+}
+
+func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input, target promptAttachment) (runtime.InputReceipt, error) {
 	input = input.WithID()
 	if input.Purpose == "" {
 		input.Purpose = agent.UserInputPurposeUser
@@ -892,12 +898,15 @@ func (s *Service) sendPrompt(ctx context.Context, session resource.Session, inpu
 	}
 	opts := sessionWorkOptions{
 		operation: "mass.session.prompt", input: true,
-		expected: expected, allowObservedUnknown: expected != nil || session.Recovery.Route != 0, route: &session,
+		expected: target.lane, allowObservedUnknown: target.lane != nil || session.Recovery.Route != 0, route: &session,
 	}
 	return sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
-		if expected != nil {
+		if target.lane != nil {
 			lane.configMu.Lock()
 			defer lane.configMu.Unlock()
+		}
+		if target.requireConfirmedConfig && len(lane.unconfirmedConfig) != 0 {
+			return notSent, &runtime.OperationError{Code: "conflict", Reason: "handoff_input_config_unconfirmed", Message: "Target configuration could not be confirmed; initial input was not sent"}
 		}
 		current, err := s.readSession(resource.SessionRef{SessionID: id})
 		if err != nil {

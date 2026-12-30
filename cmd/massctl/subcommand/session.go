@@ -334,7 +334,7 @@ func (o *options) sessionCommands() *cobra.Command {
 					return err
 				}
 				if result.InitialInputError != nil {
-					fmt.Fprintln(cmd.ErrOrStderr(), "The target Session is current, but the input did not succeed or could not be confirmed.")
+					fmt.Fprintln(cmd.ErrOrStderr(), "Handoff returned a target snapshot, but the input failed or could not be confirmed. Check the current route and input evidence before sending again.")
 					return requestError(result.InitialInputError, "session.handoff.input")
 				}
 				return nil
