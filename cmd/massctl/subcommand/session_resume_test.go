@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/cmd/massctl/subcommand"
+	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
 func TestResumeCLIRequiresExplicitInputEvidence(t *testing.T) {
@@ -39,6 +40,39 @@ func TestResumeCLIRequiresExplicitInputEvidence(t *testing.T) {
 				require.Contains(t, out.String(), tc.reason)
 				require.Contains(t, stderr.String(), tc.reason)
 			}
+		})
+	}
+}
+
+func TestHandoffCLIRequiresExplicitInputEvidence(t *testing.T) {
+	for _, test := range []struct{ name, fields string }{
+		{"missing", ""},
+		{"pending", `,"initialInputReceipt":{"inputId":"once","acceptance":{"sent":true}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var handoffs atomic.Int32
+			endpoint := newRPCService(t, "", func(call *rpcTestCall) {
+				switch call.Method {
+				case "session/get":
+					call.respond(json.RawMessage(`{"metadata":{"generation":1},"status":{"sessionId":"original"}}`))
+				case "session/handoff":
+					handoffs.Add(1)
+					call.respond(json.RawMessage(`{"metadata":{"generation":2},"status":{"sessionId":"original"},"spec":{"runtimeRef":"target"}` + test.fields + `}`))
+				default:
+					t.Errorf("unexpected RPC: %s", call.Method)
+				}
+			})
+			var out, stderr bytes.Buffer
+			args := []string{"--url", endpoint, "-o", "json", "session", "handoff", "original", "--to", "target", "--text", "once", "--input-id", "once"}
+			code := subcommand.Run(t.Context(), args, strings.NewReader(""), &out, &stderr)
+			require.EqualValues(t, 1, handoffs.Load())
+			require.Equal(t, 1, code)
+			var result resource.SessionHandedOff
+			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			require.Equal(t, "target", result.Spec.RuntimeRef)
+			require.NotNil(t, result.InitialInputError)
+			require.Equal(t, "handoff_input_unverified", result.InitialInputError.Reason)
+			require.Contains(t, stderr.String(), "Check the current route and input evidence")
 		})
 	}
 }

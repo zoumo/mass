@@ -207,7 +207,44 @@ func (c *Client) HandoffSession(ctx context.Context, ref resource.SessionRef, op
 		Session resource.SessionRef     `json:"session"`
 		Input   resource.SessionHandoff `json:"input"`
 	}{Session: ref, Input: options}
-	return c.callWork(ctx, "session/handoff", params, out)
+	if options.InitialInput == nil || out == nil {
+		return c.callWork(ctx, "session/handoff", params, out)
+	}
+	var raw json.RawMessage
+	if err := c.callWork(ctx, "session/handoff", params, &raw); err != nil {
+		return err
+	}
+	var evidence struct {
+		InitialInputError   *runtime.OperationError `json:"initialInputError"`
+		InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt"`
+	}
+	if err := json.Unmarshal(raw, &evidence); err != nil {
+		return err
+	}
+	if evidence.InitialInputError == nil {
+		if evidence.InitialInputReceipt != nil && evidence.InitialInputReceipt.InputID != options.InitialInput.InputID {
+			evidence.InitialInputReceipt = nil
+		}
+		if problem := resource.InitialInputError("handoff", evidence.InitialInputReceipt); problem != nil {
+			var result map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &result); err != nil {
+				return err
+			}
+			if result == nil {
+				return problem
+			}
+			encoded, err := json.Marshal(problem)
+			if err != nil {
+				return err
+			}
+			result["initialInputError"] = encoded
+			raw, err = json.Marshal(result)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return decodeResult(raw, out)
 }
 
 // ResumeSession resumes without sending input.

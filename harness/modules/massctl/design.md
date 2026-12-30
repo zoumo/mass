@@ -100,7 +100,7 @@ Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建�
 
 `session resume --system-prompt` 仅在新建附着时覆盖追加指令，显式空字符串清空本次追加值。复用在线连接时沿用现有配置。服务端按[恢复合同](../service/session.md#恢复)处理保存的配置。
 
-`session handoff TARGET --to RUNTIME` 先读取当前 Session 代次，再请求[切换](../service/session.md#session-handoff)。`--model` 与 `--effort` 只配置目标。可用 `--text` 或 `--input-file`（`-` 读 stdin）和 `--input-id` 随切换提交新输入；省略时零提问，之后可正常使用 `session prompt`。切换成功但输入失败时仍输出目标 Session，并非零退出；JSON 中查看 `initialInputError` 和 `initialInputReceipt`。缺少历史或旧端中断与退出未确认不阻止目标输入。未确认时人类输出警告，JSON 保留 `sourceCleanup: "unconfirmed"`。`--without-history` 不向目标附带源方历史。
+`session handoff TARGET --to RUNTIME` 先读取当前 Session 代次，再请求[切换](../service/session.md#session-handoff)。`--model` 与 `--effort` 只配置目标。可用 `--text` 或 `--input-file`（`-` 读 stdin）和 `--input-id` 随切换提交新输入；省略时零提问，之后可正常使用 `session prompt`。切换成功但输入失败或证据不足时仍输出交接目标快照，并以非零状态退出；JSON 中查看 `initialInputError` 和 `initialInputReceipt`。重新发问前先检查当前路由与输入证据，不能把交接快照当作当前路由证明。缺少历史或旧端中断与退出未确认不阻止目标输入。未确认时人类输出警告，JSON 保留 `sourceCleanup: "unconfirmed"`。`--without-history` 不向目标附带源方历史。
 
 ```sh
 massctl -o json session handoff review -n demo --to codex --model MODEL_ID --effort high --text '继续' --input-id continue-1

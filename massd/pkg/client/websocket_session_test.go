@@ -605,6 +605,55 @@ func TestClientResumeInputResults(t *testing.T) {
 	require.Len(t, driver.resumeInputs, 4)
 }
 
+func TestClientHandoffInputRequiresResultEvidence(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		fields  string
+		noInput bool
+		reason  string
+	}{
+		{name: "missing", reason: "handoff_input_unverified"},
+		{name: "pending", fields: `,"initialInputReceipt":{"inputId":"continue","acceptance":{"sent":true}}`, reason: "handoff_input_unverified"},
+		{name: "wrong-id", fields: `,"initialInputReceipt":{"inputId":"different","result":"applied","submission":"target-user","acceptance":{"sent":true}}`, reason: "handoff_input_unverified"},
+		{name: "explicit", fields: `,"initialInputError":{"code":"conflict","reason":"input_not_sent","message":"Not sent"}`, reason: "input_not_sent"},
+		{name: "applied", fields: `,"initialInputReceipt":{"inputId":"continue","result":"applied","submission":"target-user","acceptance":{"sent":true}}`},
+		{name: "no-input", noInput: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
+				for _, result := range []string{
+					`{"protocolVersion":"` + rpcwire.Version + `","serverInfo":{"name":"` + rpcwire.ServerName + `","version":"test"}}`,
+					`{"status":{"sessionId":"same-session"},"history":"skipped","sourceCleanup":"released"` + test.fields + `}`,
+				} {
+					var request struct{ ID json.RawMessage }
+					if conn.ReadJSON(&request) != nil {
+						return
+					}
+					message := `{"jsonrpc":"2.0","id":` + string(request.ID) + `,"result":` + result + `}`
+					if conn.WriteMessage(websocket.TextMessage, []byte(message)) != nil {
+						return
+					}
+				}
+			})
+			ws := newTestClient(t, websocketURL(server), "")
+			t.Cleanup(func() { _ = ws.Close() })
+			options := resource.SessionHandoff{RuntimeRef: "target", Generation: 1}
+			if !test.noInput {
+				options.InitialInput = &runtime.Input{InputID: "continue", Content: []events.ContentBlock{events.Text("Continue")}}
+			}
+			var result resource.SessionHandedOff
+			require.NoError(t, ws.HandoffSession(t.Context(), resource.SessionRef{SessionID: "same-session"}, options, &result))
+			require.Equal(t, "same-session", result.Status.SessionID)
+			if test.reason == "" {
+				require.Nil(t, result.InitialInputError)
+			} else {
+				require.NotNil(t, result.InitialInputError)
+				require.Equal(t, test.reason, result.InitialInputError.Reason)
+			}
+		})
+	}
+}
+
 func TestClientSessionLastWorkStateReadback(t *testing.T) {
 	server, _, st := newTypedSessionServer(t)
 	ws := newTestClient(t, websocketURL(server), "test-token")

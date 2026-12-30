@@ -1416,7 +1416,7 @@ func (s *Service) submitResumeInput(ctx context.Context, result resource.Session
 	receipt := runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	if err = lockOperation(ctx, &l.resumeInput); err == nil {
 		defer l.resumeInput.Unlock()
-		receipt, err = s.sendPrompt(ctx, result.Session, input, l)
+		receipt, err = s.sendPrompt(ctx, result.Session, input, promptAttachment{lane: l})
 		if current, readErr := s.readSession(resource.SessionRef{SessionID: result.Status.SessionID}); readErr == nil {
 			result.Session = current
 		}

@@ -2,7 +2,7 @@
 
 ## 2026-12-31
 
-- [TypeSpec v0.3.54](typespec/README.md)：[Session handoff](modules/service/session.md#session-handoff)可选目标模型、effort 和一次显式首问。切换与输入结果分别结算，沿用应用信封版本 5 和原存储格式。
+- [TypeSpec v0.3.54](typespec/README.md)：[Session handoff](modules/service/session.md#session-handoff)可选目标模型、effort 和一次显式首问。切换与输入结果分别结算；拒绝明确不支持的 effort，不因空档位列表拒绝，并在不能确认目标配置时明确首问未发送。交接快照不证明返回时的当前路由。沿用应用信封版本 5 和原存储格式。
 
 ## 2026-12-30
 

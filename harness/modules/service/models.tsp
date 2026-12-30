@@ -231,14 +231,14 @@ model SessionHandoff {
   /** 目标原生模型字面值；省略或空值沿用目标自身配置。 */
   `model`?: string;
 
-  /** 目标原生 effort 字面值；省略或空值沿用目标自身配置。 */
+  /** 目标原生 effort 字面值；省略或空值沿用目标自身配置。拒绝明确不支持或与已知档位冲突的值。 */
   effort?: string;
 
-  /** 仅在目标提交后派发的新问题；省略不发问。 */
+  /** 仅在目标提交且派发时可确认预期附着与配置后发送的新问题；省略不发问。 */
   initialInput?: SessionInput;
 }
 
-/** 将当前目标的持久快照与本次交接提示一起返回。 */
+/** 返回本次交接的目标快照；不保证调用结束时该目标仍是当前路由。 */
 model SessionHandedOff extends Session {
   history: "pending" | "unavailable" | "skipped" | "unchanged";
   resumed: boolean;

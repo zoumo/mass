@@ -280,6 +280,8 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			respond(map[string]any{"models": []any{
 				map[string]any{"value": "claude-choice", "supportsEffort": true, "supportedEffortLevels": []string{"low", "high"}},
 				map[string]any{"value": "default", "supportsEffort": true, "supportedEffortLevels": []string{"low"}},
+				map[string]any{"value": "claude-no-effort", "supportsEffort": false},
+				map[string]any{"value": "claude-unlisted-efforts", "supportsEffort": true},
 			}})
 		case "thread/start", "thread/resume":
 			if p.RejectOpen.Load() {

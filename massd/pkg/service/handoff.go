@@ -72,7 +72,7 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 		}
 		cleanup := make(chan string, 1)
 		go func() { cleanup <- s.stopHandoffSource(ctx, retired) }()
-		receipt, err := s.sendPrompt(ctx, result.Session, *options.InitialInput, inputLane)
+		receipt, err := s.sendPrompt(ctx, result.Session, *options.InitialInput, promptAttachment{lane: inputLane, requireConfirmedConfig: true})
 		result.InitialInputReceipt, result.InitialInputError = initialInputOutcome("handoff", receipt, err)
 		result.SourceCleanup = <-cleanup
 	}()
@@ -307,6 +307,10 @@ func handoffConfigMatches(config *runtime.InitialSessionConfig, options resource
 	return (options.Model == "" || options.Model == saved.Model) && (options.Effort == "" || options.Effort == saved.Effort)
 }
 
+type modelEffortEvidence interface {
+	ModelEffortUnsupported(context.Context, string, string) bool
+}
+
 func validateHandoffConfig(ctx context.Context, run *runBinding, config runtime.InitialSessionConfig, returning, explicitModel bool) error {
 	query, cancel := context.WithTimeout(ctx, handoffCatalogBudget)
 	defer cancel()
@@ -322,6 +326,12 @@ func validateHandoffConfig(ctx context.Context, run *runBinding, config runtime.
 			if config.Effort == "" || config.Effort == model.DefaultReasoningEffort ||
 				slices.ContainsFunc(model.ReasoningEfforts, func(effort agent.ReasoningEffort) bool { return effort.ID == config.Effort }) {
 				return nil
+			}
+			if len(model.ReasoningEfforts) == 0 {
+				evidence, ok := run.core.(modelEffortEvidence)
+				if !ok || !evidence.ModelEffortUnsupported(query, model.ID, config.Effort) {
+					return ctx.Err()
+				}
 			}
 			return runtime.UnsupportedOption("handoff_effort_unsupported", "Effort is not supported by the target model")
 		}
