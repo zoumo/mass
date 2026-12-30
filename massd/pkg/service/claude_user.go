@@ -25,36 +25,82 @@ func projectClaudeUser(session resource.Session, history *dialogueHistory, event
 	meta, _ := event.Meta["claude"].(map[string]any)
 	isEcho := row.Origin == "live" && meta["type"] == "user" && meta["isReplay"] == true
 	recovered := row.Origin == "recovery" && event.Replay == nil
-	if !isEcho && !recovered {
-		return redactUnboundClaudeContext(row), nil
+	if row.Root != session.Status.NativeID || row.NativeDomain != session.Recovery.RuntimeUID {
+		return nil, nil
 	}
 
 	attempt, _ := meta["uuid"].(string)
-	entry := history.inputs[history.attempts[attempt]]
-	prior := history.rows[row.Key]
+	inputID, knownAttempt := history.attempts[attempt]
+	clientID, _ := meta["clientId"].(string)
+	nativeLink, _ := meta["userMessageUuid"].(string)
 	message, _ := event.Payload.(agent.UserMessage)
-	liveProof := isEcho && message.MessageID == attempt && (row.Link == "" || row.Link == attempt) &&
-		entry.Generation == session.Metadata.Generation
-	retainedProof := recovered && prior.InputID == entry.Request.InputID && prior.Link == attempt && prior.Evidence == "native"
-	notSent := entry.Result != nil && entry.Result.Acceptance.Sent != nil && !*entry.Result.Acceptance.Sent
-	safeRoot := row.Root == entry.NativeID && entry.NativeID == session.Status.NativeID &&
-		row.NativeDomain == session.Recovery.RuntimeUID && row.NativeItemID == attempt &&
-		entry.Request.AttemptID == attempt && !notSent &&
-		row.Source == agent.DialogueUserSourceNative && !row.Conflict && !row.Ambiguous &&
-		(row.Kind == agent.DialogueUserKindHuman || row.Kind == agent.DialogueUserKindUnverified)
-	if safeRoot && (liveProof || retainedProof) && entry.WireDigest != "" && entry.WireDigest == dialogueContentDigest(row.Content) {
-		known := agent.UserCorrelationMap{}
-		known.Record(agent.UserCorrelationEntry{
-			Key: row.Key, LinkedNativeKey: row.Key, Root: row.Root, Domain: row.NativeDomain,
-			InputID: entry.Request.InputID, AttemptID: attempt, Purpose: entry.Request.Purpose,
-			Original: entry.Request.Original, Source: agent.DialogueUserSourceLocal,
-		})
-		return agent.ProjectUser(agent.UserObservation{Event: event, NativeDomain: row.NativeDomain}, known)
+	prior := history.rows[row.Key]
+	_, knownNativeID := history.attempts[row.NativeItemID]
+	claimed := knownAttempt || knownNativeID || prior.InputID != ""
+	conflictingLink := false
+	hasLink := false
+	for _, link := range []string{row.Link, clientID, nativeLink} {
+		if link != "" {
+			hasLink = true
+			_, knownLink := history.attempts[link]
+			claimed = claimed || knownLink
+			conflictingLink = conflictingLink || link != attempt
+		}
 	}
 	if isEcho {
+		_, knownMessage := history.attempts[message.MessageID]
+		claimed = claimed || knownMessage
+	}
+	if row.Conflict || row.Ambiguous {
+		return nil, nil
+	}
+	if claimed {
+		if inputID == "" || attempt == "" || row.NativeItemID != attempt || conflictingLink ||
+			row.Source != agent.DialogueUserSourceNative ||
+			row.Kind != agent.DialogueUserKindHuman && row.Kind != agent.DialogueUserKindUnverified {
+			return nil, nil
+		}
+		entry := history.inputs[inputID]
+		if row.Root != entry.NativeID || entry.Request.InputID != inputID || entry.Request.AttemptID != attempt ||
+			entry.Result != nil && entry.Result.Acceptance.Sent != nil && !*entry.Result.Acceptance.Sent ||
+			entry.WireDigest == "" || entry.WireDigest != dialogueContentDigest(row.Content) {
+			return nil, nil
+		}
+		sameOwner := prior.InputID == inputID && prior.Link == attempt && prior.Evidence == "native" &&
+			prior.Source == agent.DialogueUserSourceNative && !prior.Conflict && !prior.Ambiguous
+		liveProof := isEcho && message.MessageID == attempt && entry.Generation == session.Metadata.Generation
+		retainedProof := recovered && sameOwner
+		if prior.InputID != "" && !sameOwner || !liveProof && !retainedProof {
+			return nil, nil
+		}
+		return bindClaudeUser(event, row, entry)
+	}
+	if isEcho && (hasLink || attempt == "" || row.NativeItemID != attempt || message.MessageID != attempt ||
+		row.Source != agent.DialogueUserSourceNative || row.Evidence != "native" || !row.CountsAsMainlineHuman()) {
 		return nil, nil
 	}
 	return redactUnboundClaudeContext(row), nil
+}
+
+func bindClaudeUser(event *agent.Event, row *agent.DialogueUser, entry events.InputJournal) (*agent.DialogueUser, error) {
+	request := entry.Request
+	known := agent.UserCorrelationMap{}
+	known.Record(agent.UserCorrelationEntry{
+		Key: row.Key, LinkedNativeKey: row.Key, Root: row.Root, Domain: row.NativeDomain,
+		InputID: request.InputID, AttemptID: request.AttemptID, Purpose: request.Purpose,
+		Original: request.Original, Source: agent.DialogueUserSourceLocal,
+	})
+	bound, err := agent.ProjectUser(agent.UserObservation{Event: event, NativeDomain: row.NativeDomain}, known)
+	if err != nil || bound == nil {
+		return nil, err
+	}
+	if bound.Key != row.Key || bound.Root != row.Root || bound.NativeDomain != row.NativeDomain ||
+		bound.NativeItemID != row.NativeItemID || bound.Source != row.Source || bound.Evidence != "native" ||
+		bound.InputID != request.InputID || bound.Link != request.AttemptID || bound.Conflict || bound.Ambiguous ||
+		!sameContent(bound.Content, request.Original) {
+		return nil, nil
+	}
+	return bound, nil
 }
 
 func redactUnboundClaudeContext(row *agent.DialogueUser) *agent.DialogueUser {

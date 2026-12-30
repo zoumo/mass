@@ -22,6 +22,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -582,11 +583,13 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	}
 	waitHandoffHistory(t, rpc, ref, result)
 	continuationEvents := 0
+	var continuationEventID string
 	for {
 		event, err := subscription.Next(ctx)
 		require.NoError(t, err)
 		if user, ok := event.Payload().(agent.DialogueUser); ok && user.InputID == continuation.InputID {
 			continuationEvents++
+			continuationEventID = event.EventID
 			require.Equal(t, ref.SessionID, event.SessionID)
 			require.Equal(t, switched.Status.NativeID, user.Root)
 			require.Equal(t, agent.DialogueUserSourceNative, user.Source)
@@ -674,7 +677,25 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	}, 3*time.Second, 10*time.Millisecond)
 
 	targetPID := handoffPeerPID(t, target)
-	writeHandoffClaudeHistory(t, targetConfig, target.CWD, switched.Status.NativeID)
+	savedLink := second.Params["uuid"]
+	if !acknowledge {
+		savedLink = uuid.NewString()
+	}
+	const recoveredReply = "recovered after the wrapped request"
+	const recoveredMessageID = "recovered-claude-reply"
+	writeHandoffClaudeHistory(t, targetConfig, target.CWD, switched.Status.NativeID,
+		map[string]any{
+			"type": "user", "uuid": second.Params["uuid"], "parentUuid": "last", "user_message_uuid": savedLink,
+			"message": map[string]any{"role": "user", "content": nativeText},
+		},
+		map[string]any{
+			"type": "assistant", "uuid": recoveredMessageID, "parentUuid": second.Params["uuid"],
+			"message": map[string]any{
+				"id": recoveredMessageID, "role": "assistant",
+				"content": []any{map[string]any{"type": "text", "text": recoveredReply, "apiBlockIndex": 0}},
+			},
+		},
+	)
 	back := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "agent")
 	require.Equal(t, original.Status.NativeID, back.Status.NativeID)
 	require.Contains(t, strings.Join(source.Trace(), "\n"), `"method":"thread/resume"`)
@@ -700,8 +721,50 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	again := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "next", "--without-history")
 	require.Equal(t, switched.Status.NativeID, again.Status.NativeID)
 	require.Empty(t, again.Warnings)
+	require.NoError(t, rpc.CloseSession(ctx, ref, nil))
+	recoveryRaw, err := rpc.Subscribe(ctx, ref)
+	require.NoError(t, err)
+	defer recoveryRaw.Close()
+	var reopened resource.Session
+	require.NoError(t, rpc.ResumeSession(ctx, ref, &reopened))
+	require.Equal(t, switched.Status.NativeID, reopened.Status.NativeID)
+	checkNoWrapper := func(event events.SessionEvent) {
+		t.Helper()
+		raw, err := json.Marshal(event)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "MASS continuation context", "recovered handoff background is private")
+	}
+	for _, stream := range []*client.Subscription{subscription, recoveryRaw} {
+		for {
+			event, err := stream.Next(ctx)
+			require.NoError(t, err)
+			checkNoWrapper(event)
+			if user, ok := event.Payload().(agent.DialogueUser); ok {
+				require.NotEqual(t, continuation.InputID, user.InputID, "recovery must not republish the original question")
+			}
+			if message, ok := event.Payload().(agent.AgentMessage); ok &&
+				len(message.Content) == 1 && message.Content[0].Text != nil && message.Content[0].Text.Text == recoveredReply {
+				break
+			}
+		}
+	}
+	checkOriginalQuestion := func(history []events.SessionEvent) {
+		t.Helper()
+		var matched []string
+		for _, event := range history {
+			checkNoWrapper(event)
+			if user, ok := event.Payload().(agent.DialogueUser); ok && user.InputID == continuation.InputID {
+				require.Equal(t, continuation.Content, user.Content)
+				matched = append(matched, event.EventID)
+			}
+		}
+		require.Equal(t, []string{continuationEventID}, matched)
+	}
+	var history store.HistoryPage
+	require.NoError(t, rpc.History(ctx, ref, store.HistoryQuery{Types: []string{events.DialogueUserType}, Limit: 100}, &history))
+	checkOriginalQuestion(history.Events)
 	noOp := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "next")
-	require.Equal(t, again.Metadata.Generation, noOp.Metadata.Generation)
+	require.Equal(t, reopened.Metadata.Generation, noOp.Metadata.Generation)
 	require.Empty(t, noOp.Warnings)
 	require.Error(t, rpc.SendPrompt(ctx, ref, continuation, nil))
 	require.Equal(t, 4, strings.Count(strings.Join(source.Trace(), "\n"), `"method":"turn/start"`))
@@ -714,6 +777,21 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.Equal(t, sibling.Status.NativeID, siblingPrompt.Params["threadId"])
 	siblingPrompt.Respond(map[string]any{"turn": map[string]any{"id": "sibling-turn", "status": "inProgress", "items": []any{}}})
 	require.NoError(t, <-sent)
+	require.True(t, daemon.daemon.stop(t, ""))
+	wal, err := eventfile.Open(daemon.data, false)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, wal.Close()) }()
+	_, tail, err := wal.CommittedBounds(ref.SessionID, "")
+	require.NoError(t, err)
+	var committed []events.SessionEvent
+	for position := uint64(1); position <= tail; position++ {
+		event, err := wal.ReadCommitted(ref.SessionID, position)
+		require.NoError(t, err)
+		if !event.Private() {
+			committed = append(committed, event)
+		}
+	}
+	checkOriginalQuestion(committed)
 }
 
 func handoffSyntheticCredential(marker string) string {
@@ -864,14 +942,14 @@ func registerHandoffPeerWithDir(t *testing.T, rpc *client.Client, name string, p
 	return config
 }
 
-func writeHandoffClaudeHistory(t *testing.T, config, cwd, id string) {
+func writeHandoffClaudeHistory(t *testing.T, config, cwd, id string, extra ...map[string]any) {
 	t.Helper()
 	dir := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	file, err := os.Create(filepath.Join(dir, id+".jsonl"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, file.Close()) }()
-	for _, row := range fixture.ClaudeLoadRows() {
+	for _, row := range append(fixture.ClaudeLoadRows(), extra...) {
 		row["sessionId"], row["cwd"] = id, cwd
 		require.NoError(t, json.NewEncoder(file).Encode(row))
 	}

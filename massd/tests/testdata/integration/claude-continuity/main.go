@@ -148,6 +148,16 @@ func main() {
 			echo(link, text)
 			echo(link, text)
 		}
+		if externalIDs := strings.Fields(os.Getenv("PEER_EXTERNAL_USER_IDS")); n <= len(externalIDs) {
+			external := map[string]any{
+				"type": "user", "session_id": nativeSessionID, "uuid": externalIDs[n-1],
+				"isReplay": os.Getenv("PEER_EXTERNAL_LIVE") != "1",
+				"origin":   map[string]any{"kind": "human"},
+				"message":  map[string]any{"role": "user", "content": "independent human review"},
+			}
+			send(external)
+			send(external)
+		}
 		if strings.HasPrefix(text, "linkage-") {
 			linkage(send, text, n, link, previous)
 			previous = link

@@ -93,7 +93,7 @@ func compareBehaviorClaudeHistory(history []events.SessionEvent, nativeID string
 	return assistants, nil
 }
 
-func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events.SessionEvent) []string {
+func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events.SessionEvent, externalIDs ...string) []string {
 	t := d.t
 	t.Helper()
 	history, err := eventfile.Open(filepath.Join(d.root, "original", "data"), false)
@@ -104,6 +104,7 @@ func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events
 	intents := make(map[string]events.InputJournal)
 	results := make(map[string]events.InputJournal)
 	rows := make(map[string]events.SessionEvent)
+	var external []events.SessionEvent
 	for position := uint64(1); position <= tail; position++ {
 		event, err := history.ReadCommitted(ref.SessionID, position)
 		require.NoError(t, err)
@@ -119,7 +120,16 @@ func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events
 			}
 		case agent.DialogueUser:
 			rows[event.EventID] = event
+			if slices.Contains(externalIDs, payload.NativeItemID) {
+				external = append(external, event)
+			}
 		}
+	}
+	checkIndependentClaudeUsers(t, external, d.facts.SessionID, externalIDs)
+	for _, event := range external {
+		require.True(t, slices.ContainsFunc(public, func(item events.SessionEvent) bool {
+			return item.EventID == event.EventID && reflect.DeepEqual(item.Payload(), event.Payload())
+		}), "committed independent human fact is missing from public history")
 	}
 	require.Len(t, intents, len(d.claudeInputs))
 	require.Len(t, results, len(d.claudeInputs))

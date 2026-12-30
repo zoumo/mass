@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
@@ -27,7 +29,9 @@ type behaviorClaudeWireInput struct {
 	Text     string `json:"text"`
 }
 
-func saveBehaviorClaudeTurns(t *testing.T, config, cwd, nativeID string, inputs []behaviorClaudeWireInput) {
+const independentClaudeText = "independent human review"
+
+func saveBehaviorClaudeTurns(t *testing.T, config, cwd, nativeID string, inputs []behaviorClaudeWireInput, externalIDs []string) {
 	t.Helper()
 	project := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
 	require.NoError(t, os.MkdirAll(project, 0o700))
@@ -39,9 +43,18 @@ func saveBehaviorClaudeTurns(t *testing.T, config, cwd, nativeID string, inputs 
 			"type": "user", "uuid": input.ID, "parentUuid": parent, "sessionId": nativeID, "cwd": cwd,
 			"message": map[string]any{"role": "user", "content": input.Text},
 		}))
+		replyParent := input.ID
+		if index < len(externalIDs) {
+			require.NoError(t, encoder.Encode(map[string]any{
+				"type": "user", "uuid": externalIDs[index], "parentUuid": replyParent, "sessionId": nativeID, "cwd": cwd,
+				"origin":  map[string]any{"kind": "human"},
+				"message": map[string]any{"role": "user", "content": independentClaudeText},
+			}))
+			replyParent = externalIDs[index]
+		}
 		replyID := fmt.Sprintf("saved-assistant-%d", index+1)
 		require.NoError(t, encoder.Encode(map[string]any{
-			"type": "assistant", "uuid": replyID, "parentUuid": input.ID, "sessionId": nativeID, "cwd": cwd,
+			"type": "assistant", "uuid": replyID, "parentUuid": replyParent, "sessionId": nativeID, "cwd": cwd,
 			"message": map[string]any{
 				"id": fmt.Sprintf("message-%d", index+1), "role": "assistant",
 				"content": []any{map[string]any{"type": "text", "text": input.Text, "apiBlockIndex": 0}},
@@ -79,14 +92,25 @@ func ordinaryClaudeFactIDs(facts []events.SessionEvent) []string {
 
 func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 	for _, profile := range []struct {
-		name    behaviorClaudeProfile
-		version string
+		name         behaviorClaudeProfile
+		version      string
+		external     bool
+		externalLive bool
 	}{
-		{claudeVerifiedNoEcho, nativeclaude.MinimumCLIVersion},
-		{claudeUnknownNoEcho, "2.1.358"},
-		{claudeNativeEcho, "2.1.358"},
+		{claudeVerifiedNoEcho, nativeclaude.MinimumCLIVersion, false, false},
+		{claudeUnknownNoEcho, "2.1.358", false, false},
+		{claudeNativeEcho, "2.1.358", false, false},
+		{claudeNativeEcho, "2.1.358", true, false},
+		{claudeNativeEcho, "2.1.358", true, true},
 	} {
-		t.Run(string(profile.name), func(t *testing.T) {
+		name := string(profile.name)
+		if profile.external {
+			name += "/independent-replay"
+			if profile.externalLive {
+				name = string(profile.name) + "/independent-live"
+			}
+		}
+		t.Run(name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
 			require.NoError(t, err)
 			config := filepath.Join(root, "config")
@@ -111,6 +135,14 @@ func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 			if profile.name == claudeNativeEcho {
 				driver.env["PEER_EMIT_REPLAY"] = "1"
 			}
+			var externalIDs []string
+			if profile.external {
+				externalIDs = []string{uuid.NewString(), uuid.NewString()}
+				driver.env["PEER_EXTERNAL_USER_IDS"] = strings.Join(externalIDs, " ")
+				if profile.externalLive {
+					driver.env["PEER_EXTERNAL_LIVE"] = "1"
+				}
+			}
 			driver.startDaemon("original")
 			ref := driver.create(driver.sessionSpec(), "")
 			subscription, err := driver.api.Subscribe(ctx, ref)
@@ -129,6 +161,7 @@ func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 			}
 			checkTurns := func(history []events.SessionEvent) {
 				t.Helper()
+				history = checkIndependentClaudeUsers(t, history, driver.facts.SessionID, externalIDs)
 				var timeline []string
 				if profile.name != claudeUnknownNoEcho {
 					timeline = prompts
@@ -162,7 +195,7 @@ func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 				require.Equal(t, prompts[index], input.Text)
 				inputs = append(inputs, input)
 			}
-			saveBehaviorClaudeTurns(t, config, project, driver.facts.SessionID, inputs)
+			saveBehaviorClaudeTurns(t, config, project, driver.facts.SessionID, inputs, externalIDs)
 			var reopened resource.Session
 			require.NoError(t, driver.api.ResumeSession(ctx, ref, &reopened))
 			require.Equal(t, ref.SessionID, reopened.Status.SessionID)
@@ -172,7 +205,7 @@ func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 			checkTurns(after)
 			require.Equal(t, ordinaryClaudeFactIDs(beforeFacts), ordinaryClaudeFactIDs(ordinaryClaudeFacts(after)))
 			driver.stop()
-			ids := driver.checkClaudeWAL(ref, after)
+			ids := driver.checkClaudeWAL(ref, after, externalIDs...)
 			afterEvidence, err := os.ReadFile(evidence)
 			require.NoError(t, err)
 			require.Equal(t, data, afterEvidence, "reopening must not send or regenerate any input")
@@ -181,4 +214,33 @@ func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkIndependentClaudeUsers(t *testing.T, history []events.SessionEvent, nativeID string, expected []string) []events.SessionEvent {
+	t.Helper()
+	if len(expected) == 0 {
+		return history
+	}
+	remaining := make([]events.SessionEvent, 0, len(history))
+	var ids, keys []string
+	for _, event := range history {
+		row, ok := event.Payload().(agent.DialogueUser)
+		if !ok || !slices.Contains(expected, row.NativeItemID) {
+			remaining = append(remaining, event)
+			continue
+		}
+		require.True(t, row.CountsAsMainlineHuman())
+		require.Equal(t, agent.DialogueUserSourceNative, row.Source)
+		require.Equal(t, "unknown", row.Author)
+		require.Equal(t, "native", row.Evidence)
+		require.Equal(t, nativeID, row.Root)
+		require.Empty(t, row.InputID)
+		require.Empty(t, row.Link)
+		require.Equal(t, independentClaudeText, contentText(row.Content))
+		require.NotEmpty(t, row.Key)
+		require.NotContains(t, keys, row.Key, "repeat delivery of the same native key")
+		ids, keys = append(ids, row.NativeItemID), append(keys, row.Key)
+	}
+	require.Equal(t, expected, ids, "different UUIDs with the same text are distinct native facts")
+	return remaining
 }
