@@ -178,10 +178,10 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, observer.Close()) })
 			originalWire, err := os.ReadFile(filepath.Join(native, "wire.jsonl"))
 			require.NoError(t, err)
-			for _, invalid := range []string{`{"initialInput":{"content":[]}}`, `{"initialInput":null}`, `{"initialInput":{"content":[{"type":"image","data":"aA==","mimeType":"image/png"}]}}`, `{"initialInput":{"content":[{"type":"text","text":"not sent","annotations":{"audience":["user"]}}]}}`} {
+			for _, invalid := range []string{`{"content":[]}`, `null`, `{"content":[{"type":"image","data":"aA==","mimeType":"image/png"}]}`, `{"content":[{"type":"text","text":"not sent","annotations":{"audience":["user"]}}]}`} {
 				params, e := json.Marshal(map[string]any{
 					"session": ref,
-					"input":   json.RawMessage(invalid),
+					"prompt":  json.RawMessage(invalid),
 				})
 				require.NoError(t, e)
 				response := fixture.CallRawRPC(t, fixture.RPCEndpoint(server.URL), "", "session/resume", params)
@@ -194,21 +194,21 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 				require.NoFileExists(t, filepath.Join(native, "release-receipt"))
 			}
 			close(resume)
-			var got resource.SessionResumed
-			require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}).WithID())}, &got))
+			var got resource.SessionTransition
+			require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}).WithID())}, &got))
 			require.Equal(t, ref.SessionID, got.Status.SessionID)
-			require.NotNil(t, got.InitialInputReceipt)
-			require.NotEmpty(t, got.InitialInputReceipt.Submission)
-			require.Equal(t, runtime.Bool(true), got.InitialInputReceipt.Acceptance.Sent)
+			require.NotNil(t, got.PromptReceipt)
+			require.NotEmpty(t, got.PromptReceipt.Submission)
+			require.Equal(t, runtime.Bool(true), got.PromptReceipt.Acceptance.Sent)
 			if kind == "claude" {
-				require.Nil(t, got.InitialInputReceipt.Acceptance.NativeAccepted)
+				require.Nil(t, got.PromptReceipt.Acceptance.NativeAccepted)
 			} else {
-				require.Equal(t, runtime.Bool(true), got.InitialInputReceipt.Acceptance.NativeAccepted)
+				require.Equal(t, runtime.Bool(true), got.PromptReceipt.Acceptance.NativeAccepted)
 			}
 			var runtimeMessage events.SessionEvent
 			if scenario.mode == "terminal-before-receipt" {
 				require.FileExists(t, filepath.Join(native, "receipt-gated"), "peer must hold the resume receipt until the public stream observes completion")
-				require.Equal(t, "turn-2", got.InitialInputReceipt.Submission)
+				require.Equal(t, "turn-2", got.PromptReceipt.Submission)
 				for _, typ := range []string{"agent.message", "session.state_update"} {
 					select {
 					case observed := <-seen:
@@ -393,14 +393,14 @@ func TestTicket20ResumeIdentityMismatchFailsBeforeInput(t *testing.T) {
 			subscription, err := f.svc.SubscribeEvents(f.ref)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, subscription.Close()) })
-			got, err := f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("already sent")}}})
+			got, err := f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("already sent")}}})
 			require.Error(t, err)
 			var op *runtime.OperationError
 			require.ErrorAs(t, err, &op)
 			require.Equal(t, "native_rejected", op.Code)
 			require.Equal(t, "resume_identity_conflict", op.Reason)
 			require.ErrorIs(t, err, runtime.ErrResourcesReleased)
-			require.Nil(t, got.InitialInputReceipt)
+			require.Nil(t, got.PromptReceipt)
 			state, err := f.svc.GetSession(f.ref)
 			require.NoError(t, err)
 			require.Equal(t, f.ref.SessionID, state.Status.SessionID)
@@ -453,11 +453,11 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			cmd.Stderr = &stderr
 			raw, err := cmd.Output()
 			require.NoError(t, err, "%s", stderr.String())
-			var resumed resource.SessionResumed
+			var resumed resource.SessionTransition
 			require.NoError(t, json.Unmarshal(raw, &resumed))
 			require.Equal(t, f.ref.SessionID, resumed.Status.SessionID)
-			require.NotNil(t, resumed.InitialInputReceipt)
-			requireCLIInputID(t, stderr.String(), resumed.InitialInputReceipt.InputID)
+			require.NotNil(t, resumed.PromptReceipt)
+			requireCLIInputID(t, stderr.String(), resumed.PromptReceipt.InputID)
 			before := ticket20Wait(t, f, 2)
 			require.Equal(t, events.Text("new explicit input"), before.Events[1].Payload().(events.AgentMessage).Content[0])
 			for _, call := range ticket20Wire(t, f) {
@@ -496,10 +496,10 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			require.NoError(t, err)
 			// The generated client carries explicit input by ID as well as CLI's name route.
 			c := fixture.NewRPCClient(t, server2.URL, "")
-			var result resource.SessionResumed
-			err = c.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}).WithID())}, &result)
+			var result resource.SessionTransition
+			err = c.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}).WithID())}, &result)
 			require.NoError(t, err)
-			require.NotNil(t, result.InitialInputReceipt)
+			require.NotNil(t, result.PromptReceipt)
 			ticket20Wait(t, f, 4)
 			_, err = f.svc.CloseSession(fixture.Context(t), f.ref)
 			require.NoError(t, err)
@@ -554,7 +554,7 @@ func TestTicket20ResumeCallerAbandonRetainsStopOwnership(t *testing.T) {
 			t.Cleanup(cancel)
 			result := make(chan error, 1)
 			go func() {
-				_, e := f.svc.ResumeSessionWithOptions(caller, f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new pending input")}}})
+				_, e := f.svc.ResumeSessionWithOptions(caller, f.ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new pending input")}}})
 				result <- e
 			}()
 			require.Eventually(t, func() bool {
@@ -627,7 +627,7 @@ func TestTicket20UnsupportedCapabilityHasNoNativeSideEffects(t *testing.T) {
 			require.NoError(t, err)
 			wire, err := os.ReadFile(filepath.Join(f.native, "wire.jsonl"))
 			require.NoError(t, err)
-			_, err = f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}}})
+			_, err = f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}}})
 			var op *runtime.OperationError
 			require.ErrorAs(t, err, &op)
 			require.Equal(t, "unsupported", op.Code)
@@ -725,12 +725,12 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 				require.NoError(t, err)
 				t.Cleanup(func() { assert.NoError(t, sub.Close()) })
 				type outcome struct {
-					value resource.SessionResumed
+					value resource.SessionTransition
 					err   error
 				}
 				done := make(chan outcome, 1)
 				go func() {
-					value, e := f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("before commit")}}})
+					value, e := f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("before commit")}}})
 					done <- outcome{value, e}
 				}()
 				select {
@@ -772,7 +772,7 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 						_ = f.svc.ReconcileOpening(cleanup, "agent", runtime.Address{Namespace: "default", SessionName: "original"})
 					})
 					require.ErrorContains(t, got.err, "injected resume identity commit failure")
-					require.Nil(t, got.value.InitialInputReceipt)
+					require.Nil(t, got.value.PromptReceipt)
 					stored, err := f.svc.GetSession(f.ref)
 					require.NoError(t, err)
 					require.True(t, stored.Spec.Archived)
@@ -787,7 +787,7 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 					require.Equal(t, f.ref.SessionID, resumed.Status.SessionID)
 				} else {
 					require.NoError(t, got.err)
-					require.NotNil(t, got.value.InitialInputReceipt)
+					require.NotNil(t, got.value.PromptReceipt)
 				}
 				wantMessages := 2
 				if fail {

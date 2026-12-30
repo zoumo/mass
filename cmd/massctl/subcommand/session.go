@@ -90,7 +90,7 @@ func (o *options) sessionCommands() *cobra.Command {
 			_ = cmd.MarkFlagRequired("to")
 		}
 		if action == "resume" {
-			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Inspect initialInputError and initialInputReceipt with -o json. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
+			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Inspect promptError and promptReceipt with -o json. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
 			cmd.Flags().StringVar(&systemPrompt, "system-prompt", "", "Additional instructions for this attachment (empty clears them)")
 		}
 
@@ -182,12 +182,15 @@ func (o *options) sessionCommands() *cobra.Command {
 					if inputID != "" {
 						initial.InputID = inputID
 					}
-					prepared := initial.WithID()
-					if err := runtime.ValidateInput(prepared); err != nil {
+					if action == "create" {
+						*initial = initial.WithID()
+					}
+					if err := runtime.ValidateInput(*initial); err != nil {
 						return invalid("Invalid SessionInput")
 					}
-					initial = &prepared
-					fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", initial.InputID)
+					if initial.InputID != "" {
+						fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", initial.InputID)
+					}
 				}
 			}
 			if action == "inject" && initial != nil {
@@ -310,55 +313,31 @@ func (o *options) sessionCommands() *cobra.Command {
 				call = func(ctx context.Context, out any) error { return o.client.UnarchiveSession(ctx, ref, out) }
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
-			case "handoff":
-				var result resource.SessionHandedOff
-				call = func(ctx context.Context, _ any) error {
-					var current resource.Session
-					if err := o.client.GetSession(ctx, ref, &current); err != nil {
-						return err
-					}
+			case "handoff", "resume":
+				var result resource.SessionTransition
+				if action == "handoff" {
 					options := resource.SessionHandoff{
-						RuntimeRef: runtimeRef, Generation: current.Metadata.Generation, WithoutHistory: withoutHistory,
-						Model: initialConfig.Model, Effort: initialConfig.Effort, InitialInput: initial,
+						Target:         resource.SessionHandoffTarget{RuntimeRef: runtimeRef, Model: initialConfig.Model, Effort: initialConfig.Effort},
+						WithoutHistory: withoutHistory, Prompt: initial,
 					}
-					return o.client.HandoffSession(ctx, resource.SessionRef{SessionID: current.Status.SessionID}, options, &result)
+					call = func(ctx context.Context, _ any) error {
+						return o.client.HandoffSession(ctx, ref, options, &result)
+					}
+				} else {
+					options := resource.SessionResume{Prompt: initial}
+					if cmd.Flags().Changed("system-prompt") {
+						options.SystemPrompt = &systemPrompt
+					}
+					call = func(ctx context.Context, _ any) error {
+						return o.client.ResumeSessionWithOptions(ctx, ref, options, &result)
+					}
 				}
-				if err := o.request(cmd, "session.handoff", call, nil); err != nil {
+				operation := "session." + action
+				if err := o.request(cmd, operation, call, nil); err != nil {
 					return err
 				}
-				raw, err := json.Marshal(result)
-				if err != nil {
-					return requestError(err, "session.handoff")
-				}
-				if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+				if err := o.printSessionTransition(cmd, result, initial, operation); err != nil {
 					return err
-				}
-				if result.InitialInputError != nil {
-					fmt.Fprintln(cmd.ErrOrStderr(), "Handoff returned a target snapshot, but the input failed or could not be confirmed. Check the current route and input evidence before sending again.")
-					return requestError(result.InitialInputError, "session.handoff.input")
-				}
-				return nil
-			case "resume":
-				options := resource.SessionResume{InitialInput: initial}
-				if cmd.Flags().Changed("system-prompt") {
-					options.SystemPrompt = &systemPrompt
-				}
-				var result resource.SessionResumed
-				call = func(ctx context.Context, _ any) error {
-					return o.client.ResumeSessionWithOptions(ctx, ref, options, &result)
-				}
-				if err := o.request(cmd, "session.resume", call, nil); err != nil {
-					return err
-				}
-				raw, err := json.Marshal(result)
-				if err != nil {
-					return requestError(err, "session.resume")
-				}
-				if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
-					return err
-				}
-				if result.InitialInputError != nil {
-					return requestError(result.InitialInputError, "session.resume")
 				}
 				return nil
 			case "cancel":
@@ -375,6 +354,31 @@ func (o *options) sessionCommands() *cobra.Command {
 		root.AddCommand(cmd)
 	}
 	return root
+}
+
+func (o *options) printSessionTransition(cmd *cobra.Command, result resource.SessionTransition, prompt *runtime.Input, operation string) error {
+	var output any = result.Session
+	if o.output == "json" {
+		output = result
+	}
+	raw, err := json.Marshal(output)
+	if err != nil {
+		return requestError(err, operation)
+	}
+	if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+		return err
+	}
+	if prompt != nil && prompt.InputID == "" && result.PromptReceipt != nil && result.PromptReceipt.InputID != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", result.PromptReceipt.InputID)
+	}
+	for _, warning := range result.Warnings {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s (%s)\n", warning.Message, warning.Code)
+	}
+	if result.PromptError != nil {
+		fmt.Fprintln(cmd.ErrOrStderr(), "The Session operation succeeded, but the prompt failed or could not be confirmed. Check the current route and input evidence before sending again.")
+		return requestError(result.PromptError, operation+".prompt")
+	}
+	return nil
 }
 
 //nolint:contextcheck // Cobra's command carries the execution context.

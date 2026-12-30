@@ -278,10 +278,10 @@ func TestClientResumeOutcomeEvidence(t *testing.T) {
 			driver.resumeErr = tc.failure
 			driver.mu.Unlock()
 			ref := resource.SessionRef{SessionID: clientTestSessionID(tc.name)}
-			var result resource.SessionResumed
+			var result resource.SessionTransition
 			if tc.input {
 				input := runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
-				err = ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: new(input.WithID())}, &result)
+				err = ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{Prompt: new(input.WithID())}, &result)
 			} else {
 				err = ws.ResumeSession(t.Context(), ref, &result.Session)
 			}
@@ -289,7 +289,7 @@ func TestClientResumeOutcomeEvidence(t *testing.T) {
 			require.ErrorAs(t, err, &public)
 			require.Equal(t, tc.code, public.Code)
 			require.Equal(t, tc.reason, public.Reason)
-			require.Nil(t, result.InitialInputReceipt)
+			require.Nil(t, result.PromptReceipt)
 		})
 	}
 }
@@ -383,15 +383,15 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 		if different {
 			input.Content = []events.ContentBlock{events.Text("different")}
 		}
-		var checked resource.SessionResumed
-		require.NoError(t, wsClient.ResumeSessionWithOptions(t.Context(), idRef, resource.SessionResume{InitialInput: &input}, &checked))
+		var checked resource.SessionTransition
+		require.NoError(t, wsClient.ResumeSessionWithOptions(t.Context(), idRef, resource.SessionResume{Prompt: &input}, &checked))
 		require.Equal(t, closed, checked.Session)
 		if different {
-			require.NotNil(t, checked.InitialInputError)
-			require.Equal(t, "input_identity_conflict", checked.InitialInputError.Reason)
+			require.NotNil(t, checked.PromptError)
+			require.Equal(t, "input_identity_conflict", checked.PromptError.Reason)
 		} else {
-			require.Nil(t, checked.InitialInputError)
-			require.Equal(t, created.InitialInputReceipt, checked.InitialInputReceipt)
+			require.Nil(t, checked.PromptError)
+			require.Equal(t, created.InitialInputReceipt, checked.PromptReceipt)
 		}
 	}
 	driver.mu.Lock()
@@ -400,15 +400,15 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	driver.mu.Unlock()
 
 	resumeInput := runtime.Input{Content: []events.ContentBlock{events.Text("resume input")}}
-	var resumed resource.SessionResumed
-	require.NoError(t, wsClient.ResumeSessionWithOptions(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, resource.SessionResume{InitialInput: new(resumeInput.WithID())}, &resumed))
+	var resumed resource.SessionTransition
+	require.NoError(t, wsClient.ResumeSessionWithOptions(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, resource.SessionResume{Prompt: new(resumeInput.WithID())}, &resumed))
 	require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
-	require.NotNil(t, resumed.InitialInputReceipt)
-	require.Equal(t, "typed-resume", resumed.InitialInputReceipt.Submission)
+	require.NotNil(t, resumed.PromptReceipt)
+	require.Equal(t, "typed-resume", resumed.PromptReceipt.Submission)
 	driver.mu.Lock()
 	require.Len(t, driver.resumeInputs, 2)
-	require.Equal(t, resumed.InitialInputReceipt.InputID, driver.resumeInputs[1].InputID)
-	require.NotEmpty(t, resumed.InitialInputReceipt.InputID)
+	require.Equal(t, resumed.PromptReceipt.InputID, driver.resumeInputs[1].InputID)
+	require.NotEmpty(t, resumed.PromptReceipt.InputID)
 	require.Equal(t, agent.UserInputPurposeUser, driver.resumeInputs[1].Purpose)
 	require.Equal(t, resumeInput.Content, driver.resumeInputs[1].Content)
 	driver.mu.Unlock()
@@ -531,13 +531,13 @@ func TestResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 		if index == 0 {
 			initial = &input
 		}
-		var resumed resource.SessionResumed
+		var resumed resource.SessionTransition
 		require.NoError(t, c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{
-			SystemPrompt: prompt, InitialInput: initial,
+			SystemPrompt: prompt, Prompt: initial,
 		}, &resumed))
 		require.Equal(t, ref.SessionID, resumed.Status.SessionID)
 		require.Equal(t, session.Spec, resumed.Spec)
-		require.Equal(t, index == 0, resumed.InitialInputReceipt != nil)
+		require.Equal(t, index == 0, resumed.PromptReceipt != nil)
 		var stored resource.Session
 		require.NoError(t, c.GetSession(ctx, ref, &stored))
 		require.Equal(t, session.Spec, stored.Spec)
@@ -573,31 +573,31 @@ func TestClientResumeInputResults(t *testing.T) {
 		Recovery: setClientFixtureOwner(t, st),
 	})
 	require.NoError(t, err)
-	var result resource.SessionResumed
-	mixed := resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("invalid")}}, CredentialRotation: &resource.CredentialRotation{}}
+	var result resource.SessionTransition
+	mixed := resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("invalid")}}, CredentialRotation: &resource.CredentialRotation{}}
 	require.Error(t, ws.ResumeSessionWithOptions(t.Context(), ref, mixed, &result))
-	require.Error(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: mixed.InitialInput}, nil))
+	require.Error(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{Prompt: mixed.Prompt}, nil))
 	for _, tc := range []struct{ text, reason string }{{"rejected", "refused"}, {"success", ""}, {"missing", "resume_input_unverified"}, {"timeout", "timeout"}} {
 		input := runtime.Input{Content: []events.ContentBlock{events.Text(tc.text)}}
-		require.NoError(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: new(input.WithID())}, &result))
+		require.NoError(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{Prompt: new(input.WithID())}, &result))
 		require.Equal(t, ref.SessionID, result.Status.SessionID)
 		if tc.reason == "" {
-			require.Nil(t, result.InitialInputError)
-			require.Equal(t, "typed-resume", result.InitialInputReceipt.Submission)
+			require.Nil(t, result.PromptError)
+			require.Equal(t, "typed-resume", result.PromptReceipt.Submission)
 		} else {
-			require.NotNil(t, result.InitialInputError)
-			require.Equal(t, tc.reason, result.InitialInputError.Reason)
+			require.NotNil(t, result.PromptError)
+			require.Equal(t, tc.reason, result.PromptError.Reason)
 		}
 		switch tc.text {
 		case "timeout":
-			require.Equal(t, "uncertain", result.InitialInputReceipt.Submission)
-			require.Nil(t, result.InitialInputReceipt.Acceptance.NativeAccepted)
+			require.Equal(t, "uncertain", result.PromptReceipt.Submission)
+			require.Nil(t, result.PromptReceipt.Acceptance.NativeAccepted)
 		case "rejected":
-			require.Equal(t, runtime.Bool(false), result.InitialInputReceipt.Acceptance.NativeAccepted)
+			require.Equal(t, runtime.Bool(false), result.PromptReceipt.Acceptance.NativeAccepted)
 		}
 		require.NoError(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{}, &result))
-		require.Nil(t, result.InitialInputReceipt)
-		require.Nil(t, result.InitialInputError)
+		require.Nil(t, result.PromptReceipt)
+		require.Nil(t, result.PromptError)
 	}
 	driver.mu.Lock()
 	defer driver.mu.Unlock()
@@ -611,19 +611,25 @@ func TestClientHandoffInputRequiresResultEvidence(t *testing.T) {
 		fields  string
 		noInput bool
 		reason  string
+		legacy  bool
 	}{
 		{name: "missing", reason: "handoff_input_unverified"},
-		{name: "pending", fields: `,"initialInputReceipt":{"inputId":"continue","acceptance":{"sent":true}}`, reason: "handoff_input_unverified"},
-		{name: "wrong-id", fields: `,"initialInputReceipt":{"inputId":"different","result":"applied","submission":"target-user","acceptance":{"sent":true}}`, reason: "handoff_input_unverified"},
-		{name: "explicit", fields: `,"initialInputError":{"code":"conflict","reason":"input_not_sent","message":"Not sent"}`, reason: "input_not_sent"},
-		{name: "applied", fields: `,"initialInputReceipt":{"inputId":"continue","result":"applied","submission":"target-user","acceptance":{"sent":true}}`},
+		{name: "pending", fields: `,"promptReceipt":{"inputId":"continue","acceptance":{"sent":true}}`, reason: "handoff_input_unverified"},
+		{name: "wrong-id", fields: `,"promptReceipt":{"inputId":"different","result":"applied","submission":"target-user","acceptance":{"sent":true}}`, reason: "handoff_input_unverified"},
+		{name: "explicit", fields: `,"promptError":{"code":"conflict","reason":"input_not_sent","message":"Not sent"}`, reason: "input_not_sent"},
+		{name: "applied", fields: `,"promptReceipt":{"inputId":"continue","result":"applied","submission":"target-user","acceptance":{"sent":true}}`},
 		{name: "no-input", noInput: true},
+		{name: "legacy-result", legacy: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
+				snapshot := `{"session":{"status":{"sessionId":"same-session"}}` + test.fields + `}`
+				if test.legacy {
+					snapshot = `{"status":{"sessionId":"same-session"}}`
+				}
 				for _, result := range []string{
 					`{"protocolVersion":"` + rpcwire.Version + `","serverInfo":{"name":"` + rpcwire.ServerName + `","version":"test"}}`,
-					`{"status":{"sessionId":"same-session"},"history":"skipped","sourceCleanup":"released"` + test.fields + `}`,
+					snapshot,
 				} {
 					var request struct{ ID json.RawMessage }
 					if conn.ReadJSON(&request) != nil {
@@ -637,18 +643,26 @@ func TestClientHandoffInputRequiresResultEvidence(t *testing.T) {
 			})
 			ws := newTestClient(t, websocketURL(server), "")
 			t.Cleanup(func() { _ = ws.Close() })
-			options := resource.SessionHandoff{RuntimeRef: "target", Generation: 1}
+			options := resource.SessionHandoff{Target: resource.SessionHandoffTarget{RuntimeRef: "target"}}
 			if !test.noInput {
-				options.InitialInput = &runtime.Input{InputID: "continue", Content: []events.ContentBlock{events.Text("Continue")}}
+				options.Prompt = &runtime.Input{InputID: "continue", Content: []events.ContentBlock{events.Text("Continue")}}
 			}
-			var result resource.SessionHandedOff
-			require.NoError(t, ws.HandoffSession(t.Context(), resource.SessionRef{SessionID: "same-session"}, options, &result))
+			var result resource.SessionTransition
+			err := ws.HandoffSession(t.Context(), resource.SessionRef{SessionID: "same-session"}, options, &result)
+			if test.legacy {
+				var failure *runtime.OperationError
+				require.ErrorAs(t, err, &failure)
+				require.Equal(t, "outcome_unknown", failure.Code)
+				require.Empty(t, result.Status.SessionID)
+				return
+			}
+			require.NoError(t, err)
 			require.Equal(t, "same-session", result.Status.SessionID)
 			if test.reason == "" {
-				require.Nil(t, result.InitialInputError)
+				require.Nil(t, result.PromptError)
 			} else {
-				require.NotNil(t, result.InitialInputError)
-				require.Equal(t, test.reason, result.InitialInputError.Reason)
+				require.NotNil(t, result.PromptError)
+				require.Equal(t, test.reason, result.PromptError.Reason)
 			}
 		})
 	}

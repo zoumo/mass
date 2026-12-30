@@ -110,9 +110,14 @@ preserves the old binding and its recovery receipts. Core rejects schemas throug
 Start the new binary with an empty directory. To roll back, stop the new writer
 and pair the original binary with its original directory.
 Upgrade massctl and RPC clients together with massd. Use the protocol version
-required by the target release at initialization. Clients that submit input
-with `session/resume` must check `initialInputError` and `initialInputReceipt`
-even when restoration succeeds.
+required by the target release at initialization. MASS protocol v6 rejects v5
+at initialization. In v6, migrate `session/resume` and `session/handoff` to a
+top-level `session` reference and optional `prompt`. Handoff takes `target`
+without a client generation; resume keeps `systemPrompt` and
+`credentialRotation` as top-level options. Read the nested `session` snapshot
+and inspect `promptError`, `promptReceipt`, and `warnings` separately. Do not
+retry automatically or fall back to the old request shape. This wire change
+does not require a storage migration.
 Use the [typed Go client](../massd/pkg/client/README.md#resume-a-session) for this result.
 Custom Runtime factories must implement `ValidateInitialInput` before startup.
 

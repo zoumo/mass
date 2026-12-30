@@ -48,14 +48,14 @@ func TestResumeWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
 	_, err = svc.sessionStatus(ref, func(current *resource.Session) { current.Recovery.InputJournalHead = head })
 	require.NoError(t, err)
 
-	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &input})
 	require.Zero(t, driver.opens.Load())
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), result.Status.State)
-	require.NotNil(t, result.InitialInputError)
-	require.Equal(t, "input_unverified", result.InitialInputError.Reason)
-	require.NotNil(t, result.InitialInputReceipt)
-	require.Equal(t, input.InputID, result.InitialInputReceipt.InputID)
+	require.NotNil(t, result.PromptError)
+	require.Equal(t, "input_unverified", result.PromptError.Reason)
+	require.NotNil(t, result.PromptReceipt)
+	require.Equal(t, input.InputID, result.PromptReceipt.InputID)
 }
 
 func TestInputJournalRejectsRestoredEventPrefix(t *testing.T) {

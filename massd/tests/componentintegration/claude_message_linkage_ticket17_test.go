@@ -226,14 +226,14 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
 				// Same native ID on a new owned process cannot inherit old proof.
 				sendWith("linkage-no-start", false, func(receipt *runtime.InputReceipt) error {
-					var resumed resource.SessionResumed
-					if err := c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("linkage-no-start")}}).WithID())}, &resumed); err != nil {
+					var resumed resource.SessionTransition
+					if err := c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("linkage-no-start")}}).WithID())}, &resumed); err != nil {
 						return err
 					}
-					if failure := resumed.InputError(); failure != nil {
+					if failure := resumed.PromptError; failure != nil {
 						return failure
 					}
-					*receipt = *resumed.InitialInputReceipt
+					*receipt = *resumed.PromptReceipt
 					return nil
 				})
 			}

@@ -287,16 +287,16 @@ func (d *behaviorDriver) setConfig(ref resource.SessionRef, id agent.ConfigID, v
 
 func (d *behaviorDriver) resume(ref resource.SessionRef, spec resource.SessionSpec, options resource.SessionResume) {
 	d.t.Helper()
-	if options.InitialInput != nil {
-		options.InitialInput = new(options.InitialInput.WithID())
+	if options.Prompt != nil {
+		options.Prompt = new(options.Prompt.WithID())
 	}
-	var resumed resource.SessionResumed
+	var resumed resource.SessionTransition
 	require.NoError(d.t, d.api.ResumeSessionWithOptions(d.ctx, ref, options, &resumed))
 	require.Equal(d.t, ref.SessionID, resumed.Status.SessionID)
 	require.Equal(d.t, spec.SystemPrompt, resumed.Spec.SystemPrompt)
-	require.Nil(d.t, resumed.InputError())
-	require.NotNil(d.t, resumed.InitialInputReceipt)
-	d.sent(*resumed.InitialInputReceipt)
+	require.Nil(d.t, resumed.PromptError)
+	require.NotNil(d.t, resumed.PromptReceipt)
+	d.sent(*resumed.PromptReceipt)
 }
 
 func (d *behaviorDriver) instructionReply(ref resource.SessionRef, prior []events.SessionEvent, expected string) []events.SessionEvent {
@@ -450,7 +450,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 		d.close(ref)
 		d.phase("resume")
 		initial := behaviorInput(second)
-		options := resource.SessionResume{InitialInput: &initial}
+		options := resource.SessionResume{Prompt: &initial}
 		if key == "config.replace-system-instruction-at-resume" {
 			prompt := behaviorInstruction(resumeInstructionReply)
 			options.SystemPrompt = &prompt
@@ -464,7 +464,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 			prompt := "Read this attachment’s current system instructions. What is the current instruction marker? Output only the marker from the current instructions. Do not reuse past answers."
 			require.NotContains(t, prompt, firstReply)
 			restore := behaviorInput(prompt)
-			d.resume(ref, spec, resource.SessionResume{InitialInput: &restore})
+			d.resume(ref, spec, resource.SessionResume{Prompt: &restore})
 			history = d.instructionReply(ref, history, firstReply)
 		} else {
 			history = d.turn(ref, secondReply)

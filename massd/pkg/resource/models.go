@@ -205,30 +205,16 @@ type HandoffHistory struct {
 	EndEventID string `json:"endEventId,omitempty"`
 }
 
+type SessionHandoffTarget struct {
+	RuntimeRef string `json:"runtimeRef"`
+	Model      string `json:"model,omitempty"`
+	Effort     string `json:"effort,omitempty"`
+}
+
 type SessionHandoff struct {
-	RuntimeRef     string         `json:"runtimeRef"`
-	Generation     uint64         `json:"generation"`
-	WithoutHistory bool           `json:"withoutHistory,omitempty"`
-	Model          string         `json:"model,omitempty"`
-	Effort         string         `json:"effort,omitempty"`
-	InitialInput   *runtime.Input `json:"initialInput,omitempty"`
-}
-
-type SessionHandedOff struct {
-	Session
-	History             string                  `json:"history" enum:"pending,unavailable,skipped,unchanged"`
-	Resumed             bool                    `json:"resumed"`
-	SourceCleanup       string                  `json:"sourceCleanup" enum:"notNeeded,released,unconfirmed"`
-	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
-	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
-}
-
-func (r SessionHandedOff) MarshalJSON() ([]byte, error) {
-	type response SessionHandedOff
-	return json.Marshal(struct {
-		response
-		Receipt any `json:"initialInputReceipt,omitempty"`
-	}{response(r), initialInputReceiptJSON(r.InitialInputReceipt)})
+	Target         SessionHandoffTarget `json:"target"`
+	WithoutHistory bool                 `json:"withoutHistory,omitempty"`
+	Prompt         *runtime.Input       `json:"prompt,omitempty"`
 }
 
 const ManagedBindingAnnotation = "superagent.mass/binding-id"
@@ -277,24 +263,35 @@ type SessionResume struct {
 	CredentialRotation *CredentialRotation `json:"credentialRotation,omitempty"`
 	// SystemPrompt overrides the saved additional instructions for this attachment.
 	SystemPrompt *string        `json:"systemPrompt,omitempty"`
-	InitialInput *runtime.Input `json:"initialInput,omitempty"`
+	Prompt       *runtime.Input `json:"prompt,omitempty"`
 }
 
-// SessionResumed is an operation result, not a durable Session resource.
-type SessionResumed struct {
-	Session
-	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
-	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
+type SessionWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+const (
+	SessionWarningHistoryUnavailable       = "history_unavailable"
+	SessionWarningSourceCleanupUnconfirmed = "source_cleanup_unconfirmed"
+)
+
+// SessionTransition is the resume or handoff outcome, not a durable resource.
+type SessionTransition struct {
+	Session       `json:"session"`
+	PromptReceipt *runtime.InputReceipt   `json:"promptReceipt,omitempty"`
+	PromptError   *runtime.OperationError `json:"promptError,omitempty"`
+	Warnings      []SessionWarning        `json:"warnings,omitempty"`
 }
 
 // MarshalJSON omits unknown fields on partial receipts. A definite
 // not_applied receipt retains the SDK's required empty submission.
-func (r SessionResumed) MarshalJSON() ([]byte, error) {
-	type response SessionResumed
+func (r SessionTransition) MarshalJSON() ([]byte, error) {
+	type response SessionTransition
 	return json.Marshal(struct {
 		response
-		Receipt any `json:"initialInputReceipt,omitempty"`
-	}{response(r), initialInputReceiptJSON(r.InitialInputReceipt)})
+		Receipt any `json:"promptReceipt,omitempty"`
+	}{response(r), initialInputReceiptJSON(r.PromptReceipt)})
 }
 
 func initialInputReceiptJSON(receipt *runtime.InputReceipt) any {
@@ -309,14 +306,6 @@ func initialInputReceiptJSON(receipt *runtime.InputReceipt) any {
 		Submission string             `json:"submission,omitempty"`
 		Acceptance runtime.Acceptance `json:"acceptance"`
 	}{receipt.InputID, receipt.Submission, receipt.Acceptance}
-}
-
-// InputError requires evidence of delivery for an explicit resume input.
-func (r SessionResumed) InputError() *runtime.OperationError {
-	if r.InitialInputError != nil {
-		return r.InitialInputError
-	}
-	return InitialInputError("resume", r.InitialInputReceipt)
 }
 
 func InitialInputError(operation string, receipt *runtime.InputReceipt) *runtime.OperationError {

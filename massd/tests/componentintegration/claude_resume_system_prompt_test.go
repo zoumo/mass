@@ -96,9 +96,9 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 		{initial: new(input.WithID()), want: saved},
 		{prompt: new("")},
 	} {
-		var resumed resource.SessionResumed
+		var resumed resource.SessionTransition
 		require.NoError(t, c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{
-			SystemPrompt: step.prompt, InitialInput: step.initial,
+			SystemPrompt: step.prompt, Prompt: step.initial,
 		}, &resumed))
 		require.Equal(t, ref.SessionID, resumed.Status.SessionID)
 		require.Equal(t, spec, resumed.Spec)
@@ -112,14 +112,14 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 			}, 5*time.Second, 10*time.Millisecond)
 		}
 		if step.initial == nil {
-			require.Nil(t, resumed.InitialInputReceipt)
+			require.Nil(t, resumed.PromptReceipt)
 			var receipt runtime.InputReceipt
 			require.NoError(t, c.SendPrompt(ctx, ref, input.WithID(), &receipt))
 			submissions = append(submissions, receipt.Submission)
 		} else {
-			require.NotNil(t, resumed.InitialInputReceipt)
-			require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)
-			submissions = append(submissions, resumed.InitialInputReceipt.Submission)
+			require.NotNil(t, resumed.PromptReceipt)
+			require.Equal(t, runtime.Bool(true), resumed.PromptReceipt.Acceptance.Sent)
+			submissions = append(submissions, resumed.PromptReceipt.Submission)
 		}
 		wantRecovered := 0
 		if i > 0 {

@@ -191,27 +191,38 @@ model CredentialRotation {
 }
 
 model SessionResume {
-  /** 仅离线且按 sessionId 调用。与 systemPrompt、initialInput 互斥，原子持久化授权文件引用。 */
+  /** 仅离线且按 sessionId 调用。与 systemPrompt、prompt 互斥，原子持久化授权文件引用。 */
   credentialRotation?: CredentialRotation;
 
   /** 省略为零输入，不持久或重放。 */
-  initialInput?: SessionInput;
+  prompt?: SessionInput;
 
   /** 仅实际打开者覆盖本次追加系统指令，复用在线运行时忽略。省略使用保存值，空字符串清空本次恢复的追加值。 */
   systemPrompt?: string;
 }
 
-/** 实际原生 ID/cwd 验证及绑定提交之后才公开；回执不是持久字段。 */
-model SessionResumed extends Session {
-  /** 显式输入的本次证据。未知字段省略，失败时也保留已知关联。 */
-  initialInputReceipt?: SessionInitialInputReceipt;
+model SessionHandoffTarget {
+  runtimeRef: ResourceName;
 
-  /** 已恢复后输入失败或结果未知。恢复本身失败走外层错误。 */
-  initialInputError?: OperationError;
+  /** 目标原生模型字面值；省略或空字符串沿用目标自身配置。 */
+  `model`?: string;
+
+  /** 目标原生 effort 字面值；省略或空字符串沿用目标自身配置。拒绝明确不支持或与已知档位冲突的值。 */
+  effort?: string;
+}
+
+model SessionHandoff {
+  target: SessionHandoffTarget;
+
+  /** 默认选择有权限的历史文本；true 表示不补入目标首问。 */
+  withoutHistory?: boolean;
+
+  /** 目标提交后仅向确认的附着和配置发送；省略不发问。 */
+  prompt?: SessionInput;
 }
 
 /** 已恢复或已切换后的输入证据；部分结果保留已知字段。 */
-model SessionInitialInputReceipt extends OmitProperties<
+model SessionPromptReceipt extends OmitProperties<
   InputReceipt,
   "submission" | "result"
 > {
@@ -219,34 +230,20 @@ model SessionInitialInputReceipt extends OmitProperties<
   result?: InputReceipt.result;
 }
 
-model SessionHandoff {
-  runtimeRef: ResourceName;
-
-  /** 调用者检查过的 Session metadata.generation；运行状态更新不影响准入。 */
-  generation: Generation;
-
-  /** 默认选择有权限的历史文本；true 表示不补入目标首问。 */
-  withoutHistory?: boolean;
-
-  /** 目标原生模型字面值；省略或空值沿用目标自身配置。 */
-  `model`?: string;
-
-  /** 目标原生 effort 字面值；省略或空值沿用目标自身配置。拒绝明确不支持或与已知档位冲突的值。 */
-  effort?: string;
-
-  /** 仅在目标提交且派发时可确认预期附着与配置后发送的新问题；省略不发问。 */
-  initialInput?: SessionInput;
+model SessionWarning {
+  code: "history_unavailable" | "source_cleanup_unconfirmed";
+  message: string;
 }
 
-/** 返回本次交接的目标快照；不保证调用结束时该目标仍是当前路由。 */
-model SessionHandedOff extends Session {
-  history: "pending" | "unavailable" | "skipped" | "unchanged";
-  resumed: boolean;
-  sourceCleanup: "notNeeded" | "released" | "unconfirmed";
-  initialInputReceipt?: SessionInitialInputReceipt;
+/** 实际原生身份验证和绑定提交后才公开；快照不证明返回时仍是当前路由。 */
+model SessionTransition {
+  session: Session;
+  promptReceipt?: SessionPromptReceipt;
 
-  /** 切换已成但输入失败或结果未知；切换失败走外层错误。 */
-  initialInputError?: OperationError;
+  /** 操作已成但输入失败或结果未知；操作失败走外层错误。 */
+  promptError?: OperationError;
+
+  warnings?: SessionWarning[];
 }
 
 /** 恢复已知原生会话并加载历史到新空目标；不发送业务输入。 */

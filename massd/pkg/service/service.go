@@ -63,7 +63,7 @@ type RuntimeService interface {
 	ListRuntimeModels(context.Context, string, bool) (resource.RuntimeModelCatalog, error)
 }
 type SessionService interface {
-	HandoffSession(context.Context, resource.SessionRef, resource.SessionHandoff) (resource.SessionHandedOff, error)
+	HandoffSession(context.Context, resource.SessionRef, resource.SessionHandoff) (resource.SessionTransition, error)
 	Inject(context.Context, resource.SessionRef, runtime.Input) (runtime.InjectReceipt, error)
 	SetSessionConfig(context.Context, resource.SessionRef, runtime.ConfigChange) (resource.ConfigUpdated, error)
 	ResolveSession(namespace, nameOrID string) (resource.SessionRef, error)
@@ -76,7 +76,7 @@ type SessionService interface {
 	UnarchiveSession(resource.SessionRef) (resource.Session, error)
 	CloseSession(context.Context, resource.SessionRef) (resource.Session, error)
 	CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error)
-	ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionResumed, error)
+	ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionTransition, error)
 	LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error)
 	CancelHistoryLoad(context.Context, resource.SessionRef, string) (resource.HistoryLoadStatus, error)
 	SendPrompt(context.Context, resource.SessionRef, runtime.Input) (runtime.InputReceipt, error)
@@ -771,9 +771,9 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		}()
 		created := resource.SessionCreated{Session: value}
 		if err == nil && initial != nil {
-			input := s.submitResumeInput(owner, resource.SessionResumed{Session: value}, lane, *initial)
+			input := s.submitResumeInput(owner, resource.SessionTransition{Session: value}, lane, *initial)
 			created.Session = input.Session
-			created.InitialInputReceipt, created.InitialInputError = input.InitialInputReceipt, input.InitialInputError
+			created.InitialInputReceipt, created.InitialInputError = input.PromptReceipt, input.PromptError
 		}
 		finishOperation(span, err, "")
 		resultCh <- result{created, err}

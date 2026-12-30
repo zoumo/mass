@@ -30,7 +30,7 @@ type sessionPromptRPCParams struct {
 }
 type sessionPromptRPCInput struct {
 	Content json.RawMessage        `json:"content"`
-	InputID string                 `json:"inputId,omitempty"`
+	InputID json.RawMessage        `json:"inputId,omitempty"`
 	Purpose agent.UserInputPurpose `json:"purpose,omitempty"`
 }
 
@@ -54,13 +54,10 @@ type objectCreateMetadataRPC struct {
 	Labels      json.RawMessage `json:"labels"`
 }
 type sessionResumeRPCParams struct {
-	Session json.RawMessage `json:"session"`
-	Input   json.RawMessage `json:"input"`
-}
-type sessionResumeRPCInput struct {
+	Session            json.RawMessage `json:"session"`
 	CredentialRotation json.RawMessage `json:"credentialRotation"`
 	SystemPrompt       json.RawMessage `json:"systemPrompt"`
-	InitialInput       json.RawMessage `json:"initialInput"`
+	Prompt             json.RawMessage `json:"prompt"`
 }
 type sessionListRPCParams struct {
 	Query json.RawMessage `json:"query"`
@@ -171,8 +168,10 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 
 	case "session/handoff":
 		var params struct {
-			Session json.RawMessage `json:"session"`
-			Input   json.RawMessage `json:"input"`
+			Session        json.RawMessage `json:"session"`
+			Target         json.RawMessage `json:"target"`
+			Prompt         json.RawMessage `json:"prompt"`
+			WithoutHistory json.RawMessage `json:"withoutHistory"`
 		}
 		if decodeFixedObject(raw, &params) != nil {
 			return nil, true, errInvalidRPCParams
@@ -182,17 +181,14 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return nil, true, err
 		}
 		var wire struct {
-			RuntimeRef     string          `json:"runtimeRef"`
-			Generation     uint64          `json:"generation"`
-			WithoutHistory json.RawMessage `json:"withoutHistory"`
-			Model          json.RawMessage `json:"model"`
-			Effort         json.RawMessage `json:"effort"`
-			InitialInput   json.RawMessage `json:"initialInput"`
+			RuntimeRef string          `json:"runtimeRef"`
+			Model      json.RawMessage `json:"model"`
+			Effort     json.RawMessage `json:"effort"`
 		}
-		if decodeFixedObject(&params.Input, &wire) != nil || wire.RuntimeRef == "" || wire.Generation == 0 {
+		if decodeFixedObject(&params.Target, &wire) != nil || wire.RuntimeRef == "" {
 			return nil, true, errInvalidRPCParams
 		}
-		withoutHistory, err := decodeOptionalValue[bool](wire.WithoutHistory)
+		withoutHistory, err := decodeOptionalValue[bool](params.WithoutHistory)
 		if err != nil {
 			return nil, true, err
 		}
@@ -208,14 +204,14 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		if err != nil {
 			return nil, true, err
 		}
-		initial, err := decodeOptionalSessionInput(wire.InitialInput)
+		prompt, err := decodeOptionalSessionInput(params.Prompt, true)
 		if err != nil {
 			return nil, true, err
 		}
 		input := resource.SessionHandoff{
-			RuntimeRef: wire.RuntimeRef, Generation: wire.Generation,
+			Target:         resource.SessionHandoffTarget{RuntimeRef: wire.RuntimeRef, Model: model, Effort: effort},
 			WithoutHistory: withoutHistory != nil && *withoutHistory,
-			Model:          model, Effort: effort, InitialInput: initial,
+			Prompt:         prompt,
 		}
 		return func(ctx context.Context) (any, error) {
 			return c.api.HandoffSession(ctx, ref, input)
@@ -344,17 +340,23 @@ func decodeSessionPrompt(raw *json.RawMessage) (resource.SessionRef, runtime.Inp
 	if err != nil {
 		return resource.SessionRef{}, runtime.Input{}, err
 	}
-	input, err := decodeSessionInput(params.Input)
+	input, err := decodeSessionInput(params.Input, false)
 	if err != nil {
 		return resource.SessionRef{}, runtime.Input{}, err
 	}
 	return ref, input, nil
 }
 
-func decodeSessionInput(raw json.RawMessage) (runtime.Input, error) {
+func decodeSessionInput(raw json.RawMessage, validateExplicitID bool) (runtime.Input, error) {
 	var wire sessionPromptRPCInput
 	if decodeFixedObject(&raw, &wire) != nil {
 		return runtime.Input{}, errInvalidRPCParams
+	}
+	var inputID string
+	if len(wire.InputID) != 0 {
+		if json.Unmarshal(wire.InputID, &inputID) != nil || validateExplicitID && !runtime.ValidInputID(inputID) {
+			return runtime.Input{}, errInvalidRPCParams
+		}
 	}
 	content := bytes.TrimSpace(wire.Content)
 	if len(content) == 0 || content[0] != '[' {
@@ -364,14 +366,14 @@ func decodeSessionInput(raw json.RawMessage) (runtime.Input, error) {
 	if json.Unmarshal(content, &blocks) != nil {
 		return runtime.Input{}, errInvalidRPCParams
 	}
-	return runtime.Input{Content: blocks, InputID: wire.InputID, Purpose: wire.Purpose}, nil
+	return runtime.Input{Content: blocks, InputID: inputID, Purpose: wire.Purpose}, nil
 }
 
-func decodeOptionalSessionInput(raw json.RawMessage) (*runtime.Input, error) {
+func decodeOptionalSessionInput(raw json.RawMessage, validateExplicitID bool) (*runtime.Input, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	input, err := decodeSessionInput(raw)
+	input, err := decodeSessionInput(raw, validateExplicitID)
 	if err != nil || input.Validate() != nil {
 		return nil, errInvalidRPCParams
 	}
@@ -460,7 +462,7 @@ func decodeSessionCreate(raw *json.RawMessage) (resource.SessionCreateInput, err
 	if err != nil {
 		return resource.SessionCreateInput{}, err
 	}
-	initial, err := decodeOptionalSessionInput(wire.InitialInput)
+	initial, err := decodeOptionalSessionInput(wire.InitialInput, false)
 	if err != nil {
 		return resource.SessionCreateInput{}, err
 	}
@@ -628,28 +630,21 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, resource.Se
 	if err != nil {
 		return resource.SessionRef{}, resource.SessionResume{}, err
 	}
-	if len(params.Input) == 0 {
-		return ref, resource.SessionResume{}, nil
-	}
-	var wire sessionResumeRPCInput
-	if decodeFixedObject(&params.Input, &wire) != nil {
-		return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
-	}
-	initial, err := decodeOptionalSessionInput(wire.InitialInput)
+	initial, err := decodeOptionalSessionInput(params.Prompt, true)
 	if err != nil {
 		return resource.SessionRef{}, resource.SessionResume{}, err
 	}
-	input := resource.SessionResume{InitialInput: initial}
-	if len(wire.CredentialRotation) != 0 {
+	input := resource.SessionResume{Prompt: initial}
+	if len(params.CredentialRotation) != 0 {
 		var rotation resource.CredentialRotation
-		if decodeFixedObject(&wire.CredentialRotation, &rotation) != nil || initial != nil || len(wire.SystemPrompt) != 0 {
+		if decodeFixedObject(&params.CredentialRotation, &rotation) != nil || initial != nil || len(params.SystemPrompt) != 0 {
 			return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
 		}
 		input.CredentialRotation = &rotation
 	}
-	if len(wire.SystemPrompt) != 0 {
-		prompt, err := decodeJSONString(wire.SystemPrompt)
-		if err != nil || !utf8.Valid(wire.SystemPrompt) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(wire.SystemPrompt)) {
+	if len(params.SystemPrompt) != 0 {
+		prompt, err := decodeJSONString(params.SystemPrompt)
+		if err != nil || !utf8.Valid(params.SystemPrompt) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(params.SystemPrompt)) {
 			return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
 		}
 		input.SystemPrompt = &prompt

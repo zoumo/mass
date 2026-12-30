@@ -58,8 +58,8 @@ interface SessionService {
     | OperationError;
 
   /** 保留 S；先配置并打开或接回目标，再提交路由并尽力释放原附着。仅在提交后派发可选输入。 */
-  handoffSession(session: SessionRef, input: SessionHandoff):
-    | SessionHandedOff
+  handoffSession(session: SessionRef, options: SessionHandoff):
+    | SessionTransition
     | OperationError;
 
   /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
@@ -80,8 +80,8 @@ interface SessionService {
    * session_recovery_material_missing。前两者要求未开始原生恢复且未派发输入。
    * 缺件要求结构化材料证据、本次尝试结算和未派发输入，不证明旧控制释放。
    * 保留已释放 offline 的 session_recovery_missing。结果不明时不重发。 */
-  resumeSession(session: SessionRef, input?: SessionResume):
-    | SessionResumed
+  resumeSession(session: SessionRef, options?: SessionResume):
+    | SessionTransition
     | OperationError;
 
   /**

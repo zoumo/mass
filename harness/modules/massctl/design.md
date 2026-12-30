@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T00:16:05+08:00"
+  at: "2026-12-31T01:41:19+08:00"
 ---
 
 # massctl 模块设计
@@ -100,7 +100,7 @@ Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建�
 
 `session resume --system-prompt` 仅在新建附着时覆盖追加指令，显式空字符串清空本次追加值。复用在线连接时沿用现有配置。服务端按[恢复合同](../service/session.md#恢复)处理保存的配置。
 
-`session handoff TARGET --to RUNTIME` 先读取当前 Session 代次，再请求[切换](../service/session.md#session-handoff)。`--model` 与 `--effort` 只配置目标。可用 `--text` 或 `--input-file`（`-` 读 stdin）和 `--input-id` 随切换提交新输入；省略时零提问，之后可正常使用 `session prompt`。切换成功但输入失败或证据不足时仍输出交接目标快照，并以非零状态退出；JSON 中查看 `initialInputError` 和 `initialInputReceipt`。重新发问前先检查当前路由与输入证据，不能把交接快照当作当前路由证明。缺少历史或旧端中断与退出未确认不阻止目标输入。未确认时人类输出警告，JSON 保留 `sourceCleanup: "unconfirmed"`。`--without-history` 不向目标附带源方历史。
+`session handoff TARGET --to RUNTIME` 按名称或 ID 直接请求[切换](../service/session.md#session-handoff)。`--model` 与 `--effort` 只配置目标。可用 `--text` 或 `--input-file`（`-` 读 stdin）和 `--input-id` 随切换提交新输入；省略时零提问，之后可正常使用 `session prompt`。切换成功但输入失败或证据不足时仍输出交接目标快照，并以非零状态退出；JSON 中查看 `session`、`promptError` 和 `promptReceipt`。重新发问前先检查当前路由与输入证据，不能把交接快照当作当前路由证明。缺少历史或旧端中断与退出未确认不阻止目标输入。警告向 stderr 输出，JSON 的 `warnings` 保留 code 和 message。`--without-history` 不向目标附带源方历史。
 
 ```sh
 massctl -o json session handoff review -n demo --to codex --model MODEL_ID --effort high --text '继续' --input-id continue-1
@@ -163,7 +163,7 @@ prompt 的 --text 值直接作为文本，不解释为文件路径或 JSON。缺
 
 stdout 只承载结果，stderr 承载错误、订阅 ready 和诊断。JSON 模式下错误以 OperationError 结构输出到 stderr，保留 code/reason/message；本地参数和文件错误也需有稳定分类，具体取值待定。错误不依赖解析 message 来分类。
 
-当 `session resume` 恢复成功而[显式输入](../service/session.md#恢复后的显式输入)失败或结果未知时，stdout 仍输出已恢复的 Session。`-o json` 保留 `initialInputError` 和已有的 `initialInputReceipt`。命令向 stderr 报告输入错误并以 1 退出。仅核对连接时省略输入。
+当 `session resume` 恢复成功而[显式输入](../service/session.md#恢复后的显式输入)失败或结果未知时，stdout 仍输出已恢复的 Session。`-o json` 保留 `session`、`promptError` 和已有的 `promptReceipt`。命令向 stderr 报告输入错误并以 1 退出。仅核对连接时省略输入。
 
 输入成功只表示回执定义的接受证据，保留 acceptance 中缺失、false、true 的区别；取消确认不表示工作已经结束。人类输出不能把这些回执显示为“任务完成”。
 

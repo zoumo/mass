@@ -52,16 +52,16 @@ func (api *routerMissingRecoveryMaterial) GetSession(ref resource.SessionRef) (r
 	return current, err
 }
 
-func (api *routerMissingRecoveryMaterial) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionResumed, error) {
+func (api *routerMissingRecoveryMaterial) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionTransition, error) {
 	if !api.targeted(ref) {
 		return api.API.ResumeSessionWithOptions(ctx, ref, options)
 	}
-	if options.InitialInput == nil {
+	if options.Prompt == nil {
 		api.withoutInput.Add(1)
 	} else {
 		api.withInput.Add(1)
 	}
-	return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing}
+	return resource.SessionTransition{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing}
 }
 
 func (api *routerMissingRecoveryMaterial) CloseSessionWithPrecondition(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (resource.Session, error) {
@@ -799,9 +799,9 @@ func (api routerRetryBoundary) InputEvidence(ref resource.SessionRef, id string)
 	return api.readEvidence(ref, id)
 }
 
-func (api routerRetryBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionResumed, error) {
+func (api routerRetryBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionTransition, error) {
 	resumed, err := api.API.ResumeSessionWithOptions(ctx, ref, options)
-	if err == nil && options.InitialInput == nil {
+	if err == nil && options.Prompt == nil {
 		api.observeIdle(resumed.Session)
 	}
 	return resumed, err
