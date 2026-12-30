@@ -185,6 +185,9 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			RuntimeRef     string          `json:"runtimeRef"`
 			Generation     uint64          `json:"generation"`
 			WithoutHistory json.RawMessage `json:"withoutHistory"`
+			Model          json.RawMessage `json:"model"`
+			Effort         json.RawMessage `json:"effort"`
+			InitialInput   json.RawMessage `json:"initialInput"`
 		}
 		if decodeFixedObject(&params.Input, &wire) != nil || wire.RuntimeRef == "" || wire.Generation == 0 {
 			return nil, true, errInvalidRPCParams
@@ -193,9 +196,26 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		if err != nil {
 			return nil, true, err
 		}
+		if !utf8.Valid(wire.Model) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(wire.Model)) ||
+			!utf8.Valid(wire.Effort) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(wire.Effort)) {
+			return nil, true, errInvalidRPCParams
+		}
+		model, err := decodeOptionalString(wire.Model, true)
+		if err != nil {
+			return nil, true, err
+		}
+		effort, err := decodeOptionalString(wire.Effort, true)
+		if err != nil {
+			return nil, true, err
+		}
+		initial, err := decodeOptionalSessionInput(wire.InitialInput)
+		if err != nil {
+			return nil, true, err
+		}
 		input := resource.SessionHandoff{
 			RuntimeRef: wire.RuntimeRef, Generation: wire.Generation,
 			WithoutHistory: withoutHistory != nil && *withoutHistory,
+			Model:          model, Effort: effort, InitialInput: initial,
 		}
 		return func(ctx context.Context) (any, error) {
 			return c.api.HandoffSession(ctx, ref, input)

@@ -3,10 +3,12 @@ package entrypoints_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -28,6 +30,187 @@ import (
 func TestSessionHandoffContinuesTaskOnNativePeer(t *testing.T) {
 	t.Run("source-stops", func(t *testing.T) { testSessionHandoffContinuation(t, true) })
 	t.Run("source-does-not-answer-interrupt", func(t *testing.T) { testSessionHandoffContinuation(t, false) })
+}
+
+func TestSessionHandoffConfigAndInputOnNativePeer(t *testing.T) {
+	peerBinary := fixtureBinary(t, "live-config-peer")
+	source := fixture.NewConfigNativePeer(t, peerBinary, "codex")
+	source.ModelCatalog.Store(true)
+	target := fixture.NewConfigNativePeerAt(t, peerBinary, "claude", source.CWD)
+	target.ModelCatalog.Store(true)
+	unknownCatalog := fixture.NewConfigNativePeerWithID(t, peerBinary, "codex", source.CWD, "manual-thread")
+	unknownCatalog.HoldModelList.Store(true)
+	daemon := ticket08Daemon(t)
+	rpc := fixture.NewRPCClient(t, daemon.url, "", 64)
+	ctx := fixture.Context(t)
+	ref := openConfigDaemonSession(t, rpc, source)
+	targetConfig := registerHandoffPeer(t, rpc, "next", target)
+	registerHandoffPeer(t, rpc, "manual", unknownCatalog)
+	var original resource.Session
+	require.NoError(t, rpc.GetSession(ctx, ref, &original))
+
+	for _, example := range []struct {
+		flags []string
+		error string
+	}{
+		{[]string{"--model", "missing", "--text", "must not send"}, "handoff_model_unlisted"},
+		{[]string{"--model", "claude-choice", "--effort", "medium", "--text", "must not send"}, "handoff_effort_unsupported"},
+		{[]string{"--effort", "high", "--text", "must not send"}, "handoff_effort_unsupported"},
+		{[]string{"--text", "must not send", "--input-id", "invalid id"}, "Invalid SessionInput"},
+		{[]string{"--input-id", "without-input"}, "--input-id requires input"},
+	} {
+		finish := startHandoffInputCLI(t, daemon.url, "", append([]string{ref.SessionID, "--to", "next"}, example.flags...)...)
+		result, diagnostic, err := finish()
+		require.Error(t, err)
+		require.Contains(t, diagnostic, example.error)
+		require.Empty(t, result.Status.SessionID)
+	}
+	for _, invalid := range []string{`"model":null`, `"effort":42`, `"Model":"wrong-case"`, `"model":"\ud800"`, `"initialInput":null`, `"initialInput":{"content":[]}`} {
+		wire := fmt.Sprintf(`{"session":{"sessionId":%q},"input":{"runtimeRef":"next","generation":%d,%s}}`, ref.SessionID, original.Metadata.Generation, invalid)
+		response := fixture.CallRawRPC(t, fixture.RPCEndpoint(daemon.url), "", "session/handoff", json.RawMessage(wire))
+		require.NotNil(t, response.Error, "%s", wire)
+		require.EqualValues(t, -32602, response.Error.Code, "%s", wire)
+	}
+	multiBlock := startHandoffInputCLI(t, daemon.url, `{"content":[{"type":"text","text":"One"},{"type":"text","text":"Two"}]}`,
+		ref.SessionID, "--to", "next", "--input-file", "-")
+	_, diagnostic, err := multiBlock()
+	require.Error(t, err)
+	require.Contains(t, diagnostic, "multiple_content_blocks_unsupported")
+	var unchanged resource.Session
+	require.NoError(t, rpc.GetSession(ctx, ref, &unchanged))
+	require.Equal(t, original.Metadata.Generation, unchanged.Metadata.Generation)
+	require.Equal(t, original.Status.NativeID, unchanged.Status.NativeID)
+	require.Equal(t, original.Spec.RuntimeRef, unchanged.Spec.RuntimeRef)
+	require.NotContains(t, strings.Join(source.Trace(), "\n"), `"method":"thread/unsubscribe"`)
+	require.Contains(t, strings.Join(target.Trace(), "\n"), `"subtype":"list_models"`)
+	require.NotContains(t, strings.Join(target.Trace(), "\n"), "--await-claim")
+	require.NotContains(t, strings.Join(target.Trace(), "\n"), `"type":"user"`)
+
+	combined := []string{ref.SessionID, "--to", "next", "--model", "claude-choice", "--effort", "high", "--text", "Continue on Claude", "--input-id", "claude-first"}
+	finish := startHandoffInputCLI(t, daemon.url, "", combined...)
+	claudePrompt := target.Next(t)
+	require.Equal(t, "user", claudePrompt.Method)
+	require.Equal(t, "Continue on Claude", claudePrompt.Params["message"].(map[string]any)["content"])
+	first, diagnostic, err := finish()
+	require.NoError(t, err, "%s", diagnostic)
+	require.Nil(t, first.InitialInputError)
+	require.Equal(t, "claude-first", first.InitialInputReceipt.InputID)
+	require.Equal(t, "claude-choice", first.Spec.Config.Model)
+	require.Equal(t, "high", first.Spec.Config.Effort)
+	require.Equal(t, ref.SessionID, first.Status.SessionID)
+	assertHandoffClaudeLaunch(t, target, "--await-claim")
+	require.Contains(t, strings.Join(target.Trace(), "\n"), `"subtype":"claim_session"`)
+	emitHandoffClaudeReply(claudePrompt, first.Status.NativeID, "First prompt completed")
+	waitHandoffHistory(t, rpc, ref, "First prompt completed")
+	writeHandoffClaudeHistory(t, targetConfig, target.CWD, first.Status.NativeID)
+
+	retry := startHandoffInputCLI(t, daemon.url, "", combined...)
+	known, retryDiagnostic, err := retry()
+	require.NoError(t, err, "%s", retryDiagnostic)
+	require.Equal(t, "unchanged", known.History)
+	require.Equal(t, first.Metadata.Generation, known.Metadata.Generation)
+	require.Equal(t, first.InitialInputReceipt, known.InitialInputReceipt)
+	require.Equal(t, 1, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
+
+	configOnly := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "agent", "--model", "codex-choice", "--effort", "high")
+	require.True(t, configOnly.Resumed)
+	require.Equal(t, original.Status.NativeID, configOnly.Status.NativeID)
+	require.Equal(t, "codex-choice", configOnly.Spec.Config.Model)
+	require.Equal(t, "high", configOnly.Spec.Config.Effort)
+	require.Nil(t, configOnly.InitialInputReceipt)
+	assertHandoffCodexLaunch(t, source, "thread/resume", "codex-choice", "high")
+	require.NotContains(t, strings.Join(source.Trace(), "\n"), `"method":"turn/start"`)
+
+	promptOnly := startHandoffInputCLI(t, daemon.url, `{"content":[{"type":"text","text":"Continue from stdin"}],"inputId":"claude-return"}`,
+		ref.SessionID, "--to", "next", "--input-file", "-", "--without-history")
+	returnPrompt := target.Next(t)
+	require.Equal(t, "user", returnPrompt.Method)
+	require.Equal(t, "Continue from stdin", returnPrompt.Params["message"].(map[string]any)["content"])
+	returned, diagnostic, err := promptOnly()
+	require.NoError(t, err, "%s", diagnostic)
+	require.True(t, returned.Resumed)
+	require.Equal(t, first.Status.NativeID, returned.Status.NativeID)
+	require.Equal(t, first.Spec.Config, returned.Spec.Config)
+	require.Equal(t, "claude-return", returned.InitialInputReceipt.InputID)
+	assertHandoffClaudeLaunch(t, target, "--resume="+first.Status.NativeID)
+	emitHandoffClaudeReply(returnPrompt, returned.Status.NativeID, "Return completed")
+	waitHandoffHistory(t, rpc, ref, "Return completed")
+
+	rejectFlags := []string{ref.SessionID, "--to", "agent", "--effort", "medium", "--text", "Reject this target prompt", "--input-id", "codex-rejected"}
+	rejectInput := startHandoffInputCLI(t, daemon.url, "", rejectFlags...)
+	codexPrompt := source.Next(t)
+	require.Equal(t, "turn/start", codexPrompt.Method)
+	require.Equal(t, original.Status.NativeID, codexPrompt.Params["threadId"])
+	assertHandoffCodexLaunch(t, source, "thread/resume", "codex-choice", "medium")
+	pendingRetry := startHandoffInputCLI(t, daemon.url, "", rejectFlags...)
+	pending, diagnostic, err := pendingRetry()
+	require.Error(t, err)
+	require.Contains(t, diagnostic, "The target Session is current")
+	require.NotNil(t, pending.InitialInputError)
+	require.Equal(t, "input_unverified", pending.InitialInputError.Reason)
+	require.Equal(t, "codex-rejected", pending.InitialInputReceipt.InputID)
+	codexPrompt.Reject()
+	rejected, diagnostic, err := rejectInput()
+	require.Error(t, err)
+	require.Contains(t, diagnostic, "The target Session is current")
+	require.NotNil(t, rejected.InitialInputError)
+	require.Equal(t, "agent", rejected.Spec.RuntimeRef)
+	require.Equal(t, "medium", rejected.Spec.Config.Effort)
+	var current resource.Session
+	require.NoError(t, rpc.GetSession(ctx, ref, &current))
+	require.Equal(t, rejected.Metadata.Generation, current.Metadata.Generation)
+	retryRejected := startHandoffInputCLI(t, daemon.url, "", rejectFlags...)
+	stillRejected, diagnostic, err := retryRejected()
+	require.Error(t, err)
+	require.Contains(t, diagnostic, "The target Session is current")
+	require.Equal(t, rejected.InitialInputError.Code, stillRejected.InitialInputError.Code)
+	require.Equal(t, 1, strings.Count(strings.Join(source.Trace(), "\n"), `"method":"turn/start"`))
+	require.Equal(t, 2, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
+	wrongTargetRetry := startHandoffInputCLI(t, daemon.url, "", ref.SessionID, "--to", "next", "--text", "Reject this target prompt", "--input-id", "codex-rejected")
+	_, diagnostic, err = wrongTargetRetry()
+	require.Error(t, err)
+	require.Contains(t, diagnostic, "input_identity_conflict")
+	require.NoError(t, rpc.GetSession(ctx, ref, &current))
+	require.Equal(t, "agent", current.Spec.RuntimeRef)
+	require.Equal(t, 2, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
+
+	manual := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "manual", "--model", "literal-manual", "--effort", "high")
+	require.False(t, manual.Resumed)
+	require.Nil(t, manual.InitialInputReceipt)
+	assertHandoffCodexLaunch(t, unknownCatalog, "thread/start", "literal-manual", "high")
+	require.Contains(t, strings.Join(unknownCatalog.Trace(), "\n"), `"method":"model/list"`)
+	require.NotContains(t, strings.Join(unknownCatalog.Trace(), "\n"), `"method":"turn/start"`)
+	t.Logf("Claude initial/resume launch: claude-choice/high; first and retry native user counts: 1 and 2 total after return; Codex thread/resume: codex-choice/high then codex-choice/medium; rejection=%s and retry stays at 1 turn/start; silent catalog: native thread/start literal-manual/high", rejected.InitialInputError.Code)
+}
+
+func assertHandoffClaudeLaunch(t *testing.T, peer *fixture.ConfigNativePeer, identity string) {
+	t.Helper()
+	for _, raw := range peer.Trace() {
+		var record struct {
+			Args []string
+		}
+		require.NoError(t, json.Unmarshal([]byte(raw), &record))
+		if slices.Contains(record.Args, identity) {
+			require.Contains(t, record.Args, "--model=claude-choice")
+			require.Contains(t, record.Args, "--effort=high")
+			return
+		}
+	}
+	t.Fatalf("configured Claude launch missing for %s", identity)
+}
+
+func assertHandoffCodexLaunch(t *testing.T, peer *fixture.ConfigNativePeer, method, model, effort string) {
+	t.Helper()
+	for _, raw := range peer.Trace() {
+		var call fixture.ConfigNativeCall
+		require.NoError(t, json.Unmarshal([]byte(raw), &call))
+		if call.Method == method && call.Params["model"] == model {
+			if config, ok := call.Params["config"].(map[string]any); ok && config["model_reasoning_effort"] == effort {
+				return
+			}
+		}
+	}
+	t.Fatalf("configured Codex %s missing for %s/%s", method, model, effort)
 }
 
 func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
@@ -117,8 +300,12 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	}, 3*time.Second, 10*time.Millisecond)
 
 	var failed resource.SessionHandedOff
-	require.Error(t, rpc.HandoffSession(ctx, ref, resource.SessionHandoff{RuntimeRef: "rejected", Generation: original.Metadata.Generation}, &failed))
+	failedInput := runtime.Input{InputID: "failed-handoff-open", Content: []events.ContentBlock{events.Text("must not send")}}
+	require.Error(t, rpc.HandoffSession(ctx, ref, resource.SessionHandoff{
+		RuntimeRef: "rejected", Generation: original.Metadata.Generation, InitialInput: &failedInput,
+	}, &failed))
 	require.Contains(t, strings.Join(failedTarget.Trace(), "\n"), `"method":"thread/start"`)
+	require.NotContains(t, strings.Join(failedTarget.Trace(), "\n"), `"method":"turn/start"`)
 	var stillSource resource.Session
 	require.NoError(t, rpc.GetSession(ctx, ref, &stillSource))
 	require.Equal(t, original.Status.NativeID, stillSource.Status.NativeID)
@@ -148,7 +335,11 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 		var current resource.Session
 		return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.RequiresAction
 	}, 3*time.Second, 10*time.Millisecond)
-	finishHandoff := startHandoffCLI(t, daemon.url, "-o", "json", "session", "handoff", "context", "-n", "one", "--to", "next")
+	handoffArgs := []string{"context", "-n", "one", "--to", "next"}
+	if !acknowledge {
+		handoffArgs = append(handoffArgs, "--text", "继续", "--input-id", "handoff-step-two")
+	}
+	finishHandoff := startHandoffInputCLI(t, daemon.url, "", handoffArgs...)
 	interrupt := source.Next(t)
 	require.Equal(t, "turn/interrupt", interrupt.Method)
 	require.Equal(t, original.Status.NativeID, interrupt.Params["threadId"])
@@ -159,7 +350,9 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.Equal(t, "next", switched.Spec.RuntimeRef)
 	require.NotEqual(t, original.Status.NativeID, switched.Status.NativeID)
 	require.Equal(t, original.Metadata.Generation+1, switched.Metadata.Generation)
-	require.NotContains(t, strings.Join(target.Trace(), "\n"), `"type":"user"`)
+	if acknowledge {
+		require.NotContains(t, strings.Join(target.Trace(), "\n"), `"type":"user"`)
+	}
 	require.Error(t, rpc.HandoffSession(ctx, ref, resource.SessionHandoff{RuntimeRef: "next", Generation: original.Metadata.Generation}, nil))
 	require.Error(t, rpc.SendPrompt(ctx, ref, oldInput, nil))
 	require.Error(t, rpc.Answer(ctx, ref, approval, map[string]any{"decision": "deny"}, nil))
@@ -176,7 +369,9 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	}
 
 	continuation := runtime.Input{InputID: "handoff-step-two", Content: []events.ContentBlock{events.Text("继续")}}
-	go func() { sent <- rpc.SendPrompt(ctx, ref, continuation, nil) }()
+	if acknowledge {
+		go func() { sent <- rpc.SendPrompt(ctx, ref, continuation, nil) }()
+	}
 	second := target.Next(t)
 	require.Equal(t, "user", second.Method)
 	nativeText, ok := second.Params["message"].(map[string]any)["content"].(string)
@@ -197,7 +392,9 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.NoError(t, os.WriteFile(targetPath, append(previous, []byte("step2="+targetProgress[2]+"\n")...), 0o600))
 	result := "Appended step2=" + targetProgress[2] + " to " + targetTask[1]
 	emitHandoffClaudeReply(second, switched.Status.NativeID, result)
-	require.NoError(t, <-sent)
+	if acknowledge {
+		require.NoError(t, <-sent)
+	}
 	waitHandoffHistory(t, rpc, ref, result)
 	for {
 		event, err := subscription.Next(ctx)
@@ -211,8 +408,13 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	finished, err := os.ReadFile(filepath.Join(source.CWD, taskFile))
 	require.NoError(t, err)
 	require.Equal(t, "step1="+nonce+"\nstep2="+nonce+"\n", string(finished))
-	var resultSwitch resource.SessionHandedOff
-	require.NoError(t, json.Unmarshal(finishHandoff(), &resultSwitch))
+	resultSwitch, diagnostic, err := finishHandoff()
+	require.NoError(t, err, "%s", diagnostic)
+	if !acknowledge {
+		require.Nil(t, resultSwitch.InitialInputError)
+		require.NotNil(t, resultSwitch.InitialInputReceipt)
+		require.Equal(t, continuation.InputID, resultSwitch.InitialInputReceipt.InputID)
+	}
 	require.Equal(t, "pending", resultSwitch.History)
 	require.False(t, resultSwitch.Resumed)
 	wantCleanup := "unconfirmed"
@@ -383,6 +585,25 @@ func startHandoffCLI(t *testing.T, url string, args ...string) func() []byte {
 		t.Helper()
 		require.NoError(t, <-done, "%s", out.Bytes())
 		return out.Bytes()
+	}
+}
+
+func startHandoffInputCLI(t *testing.T, url, stdin string, args ...string) func() (resource.SessionHandedOff, string, error) {
+	t.Helper()
+	command := exec.CommandContext(fixture.Context(t), ctl, append([]string{"--url", url, "-o", "json", "session", "handoff"}, args...)...)
+	var stdout, stderr bytes.Buffer
+	command.Stdout, command.Stderr, command.Stdin = &stdout, &stderr, strings.NewReader(stdin)
+	require.NoError(t, command.Start())
+	done := make(chan error, 1)
+	go func() { done <- command.Wait() }()
+	return func() (resource.SessionHandedOff, string, error) {
+		t.Helper()
+		var result resource.SessionHandedOff
+		err := <-done
+		if stdout.Len() != 0 {
+			require.NoError(t, json.Unmarshal(stdout.Bytes(), &result), "%s", stdout.Bytes())
+		}
+		return result, stderr.String(), err
 	}
 }
 

@@ -1387,19 +1387,27 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 
 func (s *Service) resumeKnownInput(session resource.Session, initial *runtime.Input) (resource.SessionResumed, bool, error) {
 	result := resource.SessionResumed{Session: session}
+	receipt, known, err := s.knownInitialInput(session, initial)
+	if !known {
+		return result, false, err
+	}
+	return resumeInputResult(result, receipt, err), true, nil
+}
+
+func (s *Service) knownInitialInput(session resource.Session, initial *runtime.Input) (runtime.InputReceipt, bool, error) {
 	if initial == nil || initial.InputID == "" {
-		return result, false, nil
+		return runtime.InputReceipt{}, false, nil
 	}
 	entry, found, err := s.findInput(session, initial.InputID)
 	if err != nil || !found {
-		return result, false, err
+		return runtime.InputReceipt{}, false, err
 	}
 	input := *initial
 	if input.Purpose == "" {
 		input.Purpose = agent.UserInputPurposeUser
 	}
 	receipt, resultErr := inputResult(entry, session, input)
-	return resumeInputResult(result, receipt, resultErr), true, nil
+	return receipt, true, resultErr
 }
 
 // Only the binding is shared. A delayed caller must never target a successor.
@@ -1417,19 +1425,25 @@ func (s *Service) submitResumeInput(ctx context.Context, result resource.Session
 }
 
 func resumeInputResult(result resource.SessionResumed, receipt runtime.InputReceipt, err error) resource.SessionResumed {
+	result.InitialInputReceipt, result.InitialInputError = initialInputOutcome("resume", receipt, err)
+	return result
+}
+
+func initialInputOutcome(operation string, receipt runtime.InputReceipt, err error) (*runtime.InputReceipt, *runtime.OperationError) {
+	var evidence *runtime.InputReceipt
 	if receipt != (runtime.InputReceipt{}) {
-		result.InitialInputReceipt = &receipt
+		evidence = &receipt
 	}
 	if public, ok := errors.AsType[*runtime.OperationError](err); ok {
-		result.InitialInputError = public
-	} else if err != nil && receipt.Acceptance.Sent != nil && !*receipt.Acceptance.Sent {
-		result.InitialInputError = &runtime.OperationError{Code: "conflict", Reason: "input_not_sent", Message: "Resume input was not sent"}
-	} else if err != nil {
-		result.InitialInputError = &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "Resume input result unconfirmed"}
-	} else {
-		result.InitialInputError = result.InputError()
+		return evidence, public
 	}
-	return result
+	if err != nil && receipt.Acceptance.Sent != nil && !*receipt.Acceptance.Sent {
+		return evidence, &runtime.OperationError{Code: "conflict", Reason: "input_not_sent", Message: "Initial input was not sent"}
+	}
+	if err != nil {
+		return evidence, &runtime.OperationError{Code: "outcome_unknown", Reason: operation + "_input_unverified", Message: "Initial input result unconfirmed"}
+	}
+	return evidence, resource.InitialInputError(operation, evidence)
 }
 
 func (s *Service) waitForResume(ctx context.Context, r resource.Session, current *resumeAttempt, initial *runtime.Input) (resource.SessionResumed, error) {

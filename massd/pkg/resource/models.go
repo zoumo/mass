@@ -206,16 +206,29 @@ type HandoffHistory struct {
 }
 
 type SessionHandoff struct {
-	RuntimeRef     string `json:"runtimeRef"`
-	Generation     uint64 `json:"generation"`
-	WithoutHistory bool   `json:"withoutHistory,omitempty"`
+	RuntimeRef     string         `json:"runtimeRef"`
+	Generation     uint64         `json:"generation"`
+	WithoutHistory bool           `json:"withoutHistory,omitempty"`
+	Model          string         `json:"model,omitempty"`
+	Effort         string         `json:"effort,omitempty"`
+	InitialInput   *runtime.Input `json:"initialInput,omitempty"`
 }
 
 type SessionHandedOff struct {
 	Session
-	History       string `json:"history" enum:"pending,unavailable,skipped,unchanged"`
-	Resumed       bool   `json:"resumed"`
-	SourceCleanup string `json:"sourceCleanup" enum:"notNeeded,released,unconfirmed"`
+	History             string                  `json:"history" enum:"pending,unavailable,skipped,unchanged"`
+	Resumed             bool                    `json:"resumed"`
+	SourceCleanup       string                  `json:"sourceCleanup" enum:"notNeeded,released,unconfirmed"`
+	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
+	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
+}
+
+func (r SessionHandedOff) MarshalJSON() ([]byte, error) {
+	type response SessionHandedOff
+	return json.Marshal(struct {
+		response
+		Receipt any `json:"initialInputReceipt,omitempty"`
+	}{response(r), initialInputReceiptJSON(r.InitialInputReceipt)})
 }
 
 const ManagedBindingAnnotation = "superagent.mass/binding-id"
@@ -278,18 +291,24 @@ type SessionResumed struct {
 // not_applied receipt retains the SDK's required empty submission.
 func (r SessionResumed) MarshalJSON() ([]byte, error) {
 	type response SessionResumed
-	receipt := r.InitialInputReceipt
-	if receipt == nil || receipt.Result != "" {
-		return json.Marshal(response(r))
-	}
-	type partial struct {
-		Submission string             `json:"submission,omitempty"`
-		Acceptance runtime.Acceptance `json:"acceptance"`
-	}
 	return json.Marshal(struct {
 		response
-		Receipt partial `json:"initialInputReceipt"`
-	}{response(r), partial{receipt.Submission, receipt.Acceptance}})
+		Receipt any `json:"initialInputReceipt,omitempty"`
+	}{response(r), initialInputReceiptJSON(r.InitialInputReceipt)})
+}
+
+func initialInputReceiptJSON(receipt *runtime.InputReceipt) any {
+	if receipt == nil {
+		return nil
+	}
+	if receipt.Result != "" {
+		return receipt
+	}
+	return struct {
+		InputID    string             `json:"inputId,omitempty"`
+		Submission string             `json:"submission,omitempty"`
+		Acceptance runtime.Acceptance `json:"acceptance"`
+	}{receipt.InputID, receipt.Submission, receipt.Acceptance}
 }
 
 // InputError requires evidence of delivery for an explicit resume input.
@@ -297,17 +316,21 @@ func (r SessionResumed) InputError() *runtime.OperationError {
 	if r.InitialInputError != nil {
 		return r.InitialInputError
 	}
-	if receipt := r.InitialInputReceipt; receipt != nil {
+	return InitialInputError("resume", r.InitialInputReceipt)
+}
+
+func InitialInputError(operation string, receipt *runtime.InputReceipt) *runtime.OperationError {
+	if receipt != nil {
 		switch receipt.Result {
 		case agent.InputNotApplied:
-			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Resume input was not applied"}
+			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Initial input was not applied"}
 		case agent.InputApplied:
 			if receipt.Submission != "" && (receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
 				return nil
 			}
 		}
 	}
-	return &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "Resume input result unconfirmed; inspect the event stream before sending again"}
+	return &runtime.OperationError{Code: "outcome_unknown", Reason: operation + "_input_unverified", Message: "Initial input result unconfirmed; inspect the event stream before sending again"}
 }
 
 type SessionRef struct {
