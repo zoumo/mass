@@ -760,6 +760,13 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	if r.Status.HistoryLoad != nil && r.Status.HistoryLoad.Phase != "completed" {
 		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("unresolved history load cannot be resumed or reimported")
 	}
+	runtimeRecord, err := s.GetRuntime(r.Spec.RuntimeRef)
+	if err != nil {
+		return resource.SessionResumed{Session: r}, err
+	}
+	if r.Recovery.RuntimeUID == "" || runtimeRecord.Metadata.UID != r.Recovery.RuntimeUID {
+		return reject("runtime_identity_changed")
+	}
 	if err := s.validateCommittedHistory(ctx, r); err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
@@ -777,7 +784,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
 	s.mu.Unlock()
-	if run == nil {
+	if run == nil || run.runtimeUID != r.Recovery.RuntimeUID {
 		return resource.SessionResumed{Session: r}, resumeRuntimeUnavailable()
 	}
 	span.SetAttributes(providerAttribute(run.provider))
@@ -886,15 +893,17 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	binding := s.bindOpening(nativeCtx, run, op)
 	native, err := binding.Open(nativeCtx, runtime.OpenRequest{
-		ResumeID:       r.Status.SessionID,
+		ResumeID:       r.Status.NativeID,
 		Spec:           resolvedSpec,
 		OverridePrompt: options.SystemPrompt != nil,
+		RecoverHistory: options.SystemPrompt == nil,
+		HistoryAnchor:  r.Recovery.Anchor,
 	})
 	if err != nil {
 		// A failed open can still return a verified native connection.
 		// Retain its source and settle only that original connection's resources.
 		released := errors.Is(err, runtime.ErrResourcesReleased)
-		watchExit := native.SessionID == r.Status.SessionID && native.Source.SameRun(native.Source)
+		watchExit := native.SessionID == r.Status.NativeID && native.Source.SameRun(native.Source)
 		exitKnown := watchExit && binding.terminal(ctx)
 		if native.SessionID != "" {
 			released = false
@@ -959,7 +968,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	op.native = native
 	s.mu.Unlock()
 	identityErr := resource.ValidateSessionID(native.SessionID)
-	if identityErr == nil && native.SessionID != r.Status.SessionID {
+	if identityErr == nil && native.SessionID != r.Status.NativeID {
 		identityErr = errors.New("resume returned a replacement identity")
 	}
 	if identityErr != nil {
@@ -983,7 +992,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 			lastWork = workState(r.Status.LastWorkState)
 		}
 		r.Status = resource.SessionStatus{
-			SessionID: r.Status.SessionID, State: openingState, LastWorkState: lastWork, AppliedGeneration: r.Metadata.Generation,
+			SessionID: r.Status.SessionID, NativeID: r.Status.NativeID, State: openingState, LastWorkState: lastWork, AppliedGeneration: r.Metadata.Generation,
 			RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()),
 			EffectiveTools: new(native.EffectiveTools), ContextUsage: contextUsageStale(r.Status.ContextUsage),
 			TokenUsage: r.Status.TokenUsage,
@@ -1009,8 +1018,17 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	run.lanes[r.Status.SessionID] = l
 	s.bindContextLocked(run, l)
 	s.mu.Unlock()
+	if report := native.HistoryCoverage; report != nil {
+		reason := report.GapReason
+		if reason == "" {
+			reason = "delivery_boundary_unverified"
+		}
+		if err := s.publishCoverageGap(l, reason); err != nil {
+			s.fail(l, err)
+		}
+	}
 	go s.process(context.WithoutCancel(ctx), run, l)
-	s.watchSession(context.WithoutCancel(ctx), run, l, native.SessionID, native.Source)
+	s.watchSession(context.WithoutCancel(ctx), run, l, r.Status.SessionID, native.Source)
 	if err := s.flushOpening(ctx, l, op); err != nil {
 		recordSettlement("delivery_unsettled")
 		return resource.SessionResumed{Session: r}, unconfirmedResume(err)

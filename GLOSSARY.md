@@ -59,10 +59,13 @@ _Avoid_: 将本地连接结束视为远端运行资源已经停止。
 **Session**：归属于一个稳定 Runtime 实例的持久会话对象，拥有原生会话身份、用户名称、配置与历史，是输入和交互的操作目标。
 _Avoid_: 将 Session 等同于当前连接，或将 close 等同于删除。
 
-**sessionId**：Agent 创建并返回、由 MASS 原样保存的全局唯一会话标识，在 close 和恢复间保持不变。
+**sessionId**：MASS 分配的全局唯一 Session 标识，与 `metadata.uid` 相等，用于寻址、订阅和历史查询。
 _Avoid_: 根据 ID 格式推断实例归属；归属由持久记录确定。
 
-**sessionName**：`metadata.name`，与 `namespace` 共同构成 Session 唯一键，独立于 Agent 返回的 `sessionId`。
+**nativeId**：Agent 分配并由 MASS 保存的原生会话标识。显式 load 通过该值导入原生会话，返回新的 MASS Session。
+_Avoid_: 用原生 ID 访问已登记的 MASS Session。
+
+**sessionName**：`metadata.name`，与 `namespace` 共同构成 Session 唯一键，和 `sessionId` 寻址同一 MASS Session。
 _Avoid_: 用名称相同证明实例归属或会话身份相同。
 
 **Runtime 名称归属**：Session 通过 `spec.runtimeRef` 按名称归属 Runtime，解析、路由和恢复均基于该名称。

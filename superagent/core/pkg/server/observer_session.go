@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/zoumo/agent-sdk-go/agent"
+
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -320,6 +322,8 @@ func previewIdentity(e events.SessionEvent) sessionPreviewEvent {
 		}
 	}
 	switch payload := e.Payload().(type) {
+	case agent.DialogueUser:
+		record.MessageID = e.ItemID
 	case events.UserMessage:
 		record.MessageID = payload.MessageID
 	case events.AgentMessage:
@@ -339,6 +343,15 @@ func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
 	// Select readable fields. Runtime metadata, raw tool values, errors and
 	// configuration payloads may contain material unrelated to observation.
 	switch payload := e.Payload().(type) {
+	case agent.DialogueUser:
+		record.Text = previewText(events.MessagePayload{Content: payload.Content})
+		if payload.Kind == agent.DialogueUserKindUnverified || payload.Conflict || payload.Ambiguous {
+			record.Text = "归属待核 · " + record.Text
+		}
+	case events.HistoryCoverage:
+		if payload.Status == agent.HistoryCoverageGap {
+			record.Text = "原生历史有缺口 · " + payload.Reason
+		}
 	case events.UserMessage:
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.AgentMessage:

@@ -2,6 +2,7 @@ package entrypoints_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	file "github.com/zoumo/mass/massd/pkg/eventstore/file"
@@ -162,8 +164,10 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 		}
 	}
 	cmd := exec.CommandContext(fixture.Context(s.T()), ctl, args...)
-	v, e := cmd.CombinedOutput()
-	s.Require().NoError(e, "%s: %s", op, v)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	v, e := cmd.Output()
+	s.Require().NoError(e, "%s: %s\n%s", op, v, stderr.String())
 	if out != nil {
 		s.Require().NoError(json.Unmarshal(v, out))
 	}
@@ -179,6 +183,9 @@ func (s *entrypointSuite) open(kind, mode string) (resource.SessionRef, resource
 
 func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.SessionRef, resource.Session, string) {
 	path, work := fixture.NativeScenario(s.T(), kind, mode)
+	if kind == "codex" && mode == "basic" {
+		path = fixture.ExpectCodexUserAttempts(s.T(), path, false)
+	}
 	if kind == "claude" && filepath.Base(bin) == "claude-linked-replay" {
 		path = fixture.ReplaceClaudeScenarioSessionID(s.T(), path, "55555555-5555-4555-8555-555555555555")
 	}
@@ -203,9 +210,12 @@ func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.S
 	create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "session"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}}
 	s.call("session.create", workflowParams{Create: &create}, &session)
 	s.NotEmpty(session.Status.SessionID)
+	s.Equal(session.Metadata.UID, session.Status.SessionID)
+	s.NotEmpty(session.Status.NativeID)
+	s.NotEqual(session.Status.NativeID, session.Status.SessionID)
 	ref := resource.SessionRef{SessionID: session.Status.SessionID}
 	if kind == "claude" {
-		fixture.PrepareClaudeSavedSession(s.T(), s.claudeConfig, work, ref.SessionID)
+		fixture.PrepareClaudeSavedSession(s.T(), s.claudeConfig, work, session.Status.NativeID)
 	}
 	s.Eventually(func() bool {
 		var v resource.Session
@@ -215,7 +225,7 @@ func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.S
 	var page store.HistoryPage
 	s.call("session.history", workflowParams{Session: ref}, &page)
 	for _, e := range page.Events {
-		s.NotEqual("user.message", e.Type(), "creation must not submit input")
+		s.NotEqual(events.DialogueUserType, e.Type(), "creation must not submit input")
 	}
 	return ref, session, work
 }
@@ -388,7 +398,9 @@ func (s *entrypointSuite) basic(kind string) {
 	resumePath, _ := fixture.NativeScenario(s.T(), kind, "lifecycle-resume")
 	resumePath = fixture.ReplaceWorkspace(s.T(), resumePath, work)
 	if kind == "claude" {
-		resumePath = fixture.ReplaceClaudeScenarioSessionID(s.T(), resumePath, ref.SessionID)
+		resumePath = fixture.ReplaceClaudeScenarioSessionID(s.T(), resumePath, original.Status.NativeID)
+	} else {
+		resumePath = fixture.ExpectCodexUserAttempts(s.T(), resumePath, true)
 	}
 	if s.coldRuntime {
 		resumePath = withPromptTraceScenario(s.T(), resumePath, kind)
@@ -415,23 +427,53 @@ func (s *entrypointSuite) basic(kind string) {
 		resumeInput.Content = []events.ContentBlock{events.Text("continue")}
 	}
 	var scan *bufio.Scanner
-	if len(resumeInput.Content) > 0 {
+	if len(resumeInput.Content) > 0 || kind == "codex" {
 		_, scan = s.observer(ref)
 	}
 	s.call("session.resume", workflowParams{Session: ref, Input: resumeInput}, &resumed)
 	s.Equal(original.Metadata.UID, resumed.Metadata.UID)
 	s.Equal(original.Status.SessionID, resumed.Status.SessionID)
+	s.Equal(original.Status.NativeID, resumed.Status.NativeID)
 	resumedHistory := s.history(ref)
 	s.GreaterOrEqual(len(resumedHistory.Events), len(before.Events))
 	s.Equal(before.Events, resumedHistory.Events[:len(before.Events)], "resume must not rewrite or replay prior facts")
-	if scan != nil {
-		s.readWork(ref, "continue", false, scan)
-	} else {
+	if scan == nil {
 		s.runWork(ref, "continue", false)
+	} else {
+		if kind == "codex" {
+			s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}}, nil)
+		}
+		live := s.readWork(ref, "continue", false, scan)
+		if kind == "codex" {
+			var recovered int
+			for _, event := range live {
+				if row, ok := event.Payload().(agent.DialogueUser); ok {
+					s.False(row.TurnID == "turn-1" && row.NativeItemID == "user-1", "a recovered overlap must not republish")
+					if row.NativeItemID == "user-remote" {
+						recovered++
+					}
+				}
+			}
+			s.Equal(1, recovered)
+		}
 	}
 	after := s.history(ref)
 	s.Greater(len(after.Events), len(before.Events))
 	s.Equal(before.Events, after.Events[:len(before.Events)])
+	if kind == "codex" {
+		var hello, recovered int
+		for _, event := range after.Events {
+			if row, ok := event.Payload().(agent.DialogueUser); ok && len(row.Content) == 1 && row.Content[0].Text != nil && row.Content[0].Text.Text == "hello" {
+				hello++
+				if row.NativeItemID == "user-remote" {
+					recovered++
+					s.Empty(row.InputID)
+				}
+			}
+		}
+		s.Equal(2, hello, "the old overlap is the same event; the external same-text item is separate")
+		s.Equal(1, recovered, "the missed observation is recovered without submitting another request")
+	}
 	s.call("session.close", workflowParams{Session: ref}, nil)
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
 	var byName resource.Session

@@ -65,7 +65,7 @@ func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent
 
 func batchContent(entry delivery, source events.Source) bool {
 	e := entry.item.Event
-	if entry.barrier != nil || entry.item.Control != nil || e.Replay != nil {
+	if entry.barrier != nil || entry.submitted != nil || entry.item.Control != nil || e.Replay != nil {
 		return false
 	}
 	if e.Type() == string(agent.EventSessionNativeEvent) {

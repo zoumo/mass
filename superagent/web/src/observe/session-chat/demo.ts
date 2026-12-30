@@ -68,7 +68,7 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   return {
     async connect() { return 'idle' },
     async history() { return { events: history, next: undefined, resumeAfter: undefined } },
-    async prompt(value: string) {
+    async prompt(value: string, _inputId?: string) {
       if (active) return { result: 'not_applied', acceptance: {} }
       active = true
       item = crypto.randomUUID()

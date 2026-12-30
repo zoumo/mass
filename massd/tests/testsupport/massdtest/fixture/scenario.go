@@ -76,6 +76,74 @@ func NativeScenario(t *testing.T, kind, mode string) (string, string) {
 	return WriteNativeScenario(t, scenario)
 }
 
+func ExpectCodexUserAttempts(t *testing.T, path string, recoverHistory bool) string {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var scenario map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	require.NoError(t, decoder.Decode(&scenario))
+	var expanded []any
+	var originalThread map[string]any
+	userTurn := func(turn, item, text string) map[string]any {
+		return map[string]any{"id": turn, "status": "completed", "itemsView": "full", "items": []any{
+			map[string]any{"type": "userMessage", "id": item, "content": []any{map[string]any{"type": "text", "text": text}}},
+		}}
+	}
+	for _, raw := range scenario["frames"].([]any) {
+		frame := raw.(map[string]any)
+		wire := frame["wire"].(map[string]any)
+		expanded = append(expanded, frame)
+		switch wire["method"] {
+		case "turn/start", "turn/steer":
+			wire["params"].(map[string]any)["clientUserMessageId"] = replay.GeneratedUserAttempt
+		case "thread/resume":
+			if recoverHistory {
+				wire["params"].(map[string]any)["initialTurnsPage"] = map[string]any{"itemsView": "full", "sortDirection": "desc"}
+			}
+		}
+		if !recoverHistory || wire["result"] == nil {
+			continue
+		}
+		result := wire["result"].(map[string]any)
+		if thread, ok := result["thread"].(map[string]any); ok {
+			thread["historyMode"] = "paginated"
+			if originalThread == nil {
+				originalThread = thread
+			}
+			if result["approvalPolicy"] != nil {
+				require.NotNil(t, originalThread)
+				thread["turns"] = []any{}
+				result["initialTurnsPage"] = map[string]any{
+					"data": []any{userTurn("turn-remote", "user-remote", "hello")}, "nextCursor": "older",
+				}
+				appendExchange := func(id int, method string, params, reply map[string]any) {
+					expanded = append(expanded,
+						map[string]any{"channel": "protocol", "direction": "c2s", "epoch": 1, "wire": map[string]any{"id": id, "method": method, "params": params}},
+						map[string]any{"channel": "protocol", "direction": "s2c", "epoch": 1, "wire": map[string]any{"id": id, "result": reply}})
+				}
+				id := originalThread["id"]
+				read := map[string]any{"threadId": id, "includeTurns": false}
+				reply := map[string]any{"thread": originalThread}
+				appendExchange(990, "thread/read", read, reply)
+				appendExchange(991, "thread/turns/list", map[string]any{"threadId": id, "cursor": "older", "sortDirection": "desc", "itemsView": "full"},
+					map[string]any{"data": []any{userTurn("turn-1", "user-1", "hello")}, "nextCursor": nil})
+				appendExchange(992, "thread/read", read, reply)
+			}
+		}
+	}
+	for index, frame := range expanded {
+		frame.(map[string]any)["ordinal"] = index + 1
+	}
+	scenario["frames"] = expanded
+	body, err = json.Marshal(scenario)
+	require.NoError(t, err)
+	result := filepath.Join(t.TempDir(), "codex-attempts.json")
+	require.NoError(t, os.WriteFile(result, body, 0o600))
+	return result
+}
+
 func NormalizeClaudeVersion(value any, kind string) {
 	if kind != "claude" {
 		return

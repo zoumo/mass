@@ -68,7 +68,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	// An illegal native identity was never eligible for persistence. Once the
 	// original resource is released, discard its unpublished facts and reservation;
 	// an existing persistent Session (on restore) remains untouched.
-	if resource.ValidateSessionID(native.SessionID) != nil || op.restoring && native.SessionID != op.requested.Status.SessionID {
+	if resource.ValidateSessionID(native.SessionID) != nil || op.restoring && native.SessionID != op.requested.Status.NativeID {
 		if op.restoring {
 			return s.restoreReleasedOpening(run, op, key)
 		}
@@ -87,7 +87,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	if err != nil {
 		return resource.Session{}, err
 	}
-	if r.Status.SessionID != native.SessionID || op.restoring && r.Metadata.UID != op.requested.Metadata.UID {
+	if r.Status.NativeID != native.SessionID || r.Status.SessionID != op.requested.Status.SessionID {
 		return resource.Session{}, errors.New("identity write conflicts with original native owner")
 	}
 	a, err := json.Marshal(r.Spec)
@@ -105,7 +105,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		return resource.Session{}, errors.New("identity spec differs from original create")
 	}
 	s.mu.Lock()
-	l := run.lanes[native.SessionID]
+	l := run.lanes[r.Status.SessionID]
 	if l == nil {
 		op.buffering = true
 		l = &lane{session: r, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
@@ -118,7 +118,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		l.closing = true
 		l.releasing = true
 		s.clearContextBindingLocked(l)
-		run.lanes[native.SessionID] = l
+		run.lanes[r.Status.SessionID] = l
 		go s.process(context.WithoutCancel(ctx), run, l)
 	} else if l.session.Metadata.UID != r.Metadata.UID || !l.source.SameRun(native.Source) {
 		s.mu.Unlock()
@@ -131,7 +131,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	s.mu.Lock()
 	captured := l.captureWorkStateLocked(r)
 	s.mu.Unlock()
-	if _, err = s.sessionStatus(resource.SessionRef{SessionID: native.SessionID}, func(r *resource.Session) {
+	if _, err = s.sessionStatus(resource.SessionRef{SessionID: r.Status.SessionID}, func(r *resource.Session) {
 		r.Status.State = "closing"
 		r.Status.LastWorkState = captured
 	}); err != nil {
@@ -185,7 +185,7 @@ func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *
 	}
 	s.mu.Lock()
 	op.released = true
-	if !op.restoring && op.requested.Status.SessionID == "" {
+	if !op.restoring && op.requested.Status.NativeID == "" {
 		delete(run.pending, key)
 		s.mu.Unlock()
 		return resource.Session{}, nil
@@ -244,7 +244,7 @@ func (s *Service) releaseOpening(ctx context.Context, op *opening) error {
 
 func (o *opening) hasFailedResumeBinding() bool {
 	native := o.native
-	return o.restoring && o.operationErr != nil && native.SessionID == o.requested.Status.SessionID &&
+	return o.restoring && o.operationErr != nil && native.SessionID == o.requested.Status.NativeID &&
 		resource.ValidateSessionID(native.SessionID) == nil && native.Source.SameRun(native.Source)
 }
 
@@ -276,7 +276,7 @@ func (o *opening) closingFacts(r resource.Session, retained *retainedDelivery) (
 }
 
 func sessionRouteMatches(route events.StreamRoute, r resource.Session) bool {
-	return route.SessionID == r.Status.SessionID && route.Namespace == r.Metadata.Namespace && route.SessionName == r.Metadata.Name
+	return route.SessionID == r.Status.NativeID && route.Namespace == r.Metadata.Namespace && route.SessionName == r.Metadata.Name
 }
 
 // A restoring Session keeps all arriving sources in its original bounded buffer
@@ -365,7 +365,7 @@ func (s *Service) settleFailedRestore(run *runBinding, op *opening, key string) 
 	}
 	for _, item := range op.events {
 		route := item.Route()
-		if op.native.SessionID == "" || op.native.SessionID == op.requested.Status.SessionID || !op.native.Source.SameRun(route.Source) || route.SessionID != op.native.SessionID {
+		if op.native.SessionID == "" || op.native.SessionID == op.requested.Status.NativeID || !op.native.Source.SameRun(route.Source) || route.SessionID != op.native.SessionID {
 			return unknownOutcome("restore_facts_unsettled", "Unpublished restore facts remain with the original operation")
 		}
 	}

@@ -112,6 +112,13 @@ func (sub *ChatSubscription) pending(expected events.Source) ([]events.SessionEv
 	if !sameRun || pendingInteractionRunGone(err) {
 		return nil, false, supported, nil
 	}
+	for index, event := range pending {
+		item := events.StreamItem{Event: event}
+		if !sessionRouteMatches(item.Route(), active.session) || !source.SameRun(event.Source()) {
+			return nil, false, supported, nil
+		}
+		pending[index] = mapSessionIdentity(item, active.session.Status.SessionID).Event
+	}
 	return pending, true, supported, err
 }
 

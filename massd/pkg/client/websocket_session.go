@@ -122,6 +122,7 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 		if err != nil {
 			return err
 		}
+		copied = copied.WithID()
 		initial = &copied
 	}
 	return c.callWork(ctx, "session/create", sessionCreateParams{Input: sessionCreateInput{
@@ -212,6 +213,7 @@ func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.Sess
 		if err != nil {
 			return err
 		}
+		input = input.WithID()
 		options.InitialInput = &input
 	}
 	params := sessionResumeParams{Session: ref}
@@ -261,7 +263,20 @@ func (c *Client) SendPrompt(ctx context.Context, ref resource.SessionRef, input 
 			return invalid()
 		}
 	}
-	return c.callWork(ctx, "session/prompt", sessionPromptParams{Session: ref, Input: input}, out)
+	return c.callWork(ctx, "session/prompt", sessionPromptParams{Session: ref, Input: input.WithID()}, out)
+}
+
+func (c *Client) InputEvidence(ctx context.Context, ref resource.SessionRef, id string, out *runtime.InputEvidence) error {
+	if out == nil || !runtime.ValidInputID(id) {
+		return invalid()
+	}
+	if err := validateSessionRef(ref); err != nil {
+		return err
+	}
+	return c.callWork(ctx, "session/inputEvidence", struct {
+		Session resource.SessionRef `json:"session"`
+		InputID string              `json:"inputId"`
+	}{ref, id}, out)
 }
 
 // Inject appends context without requesting a response. After the RPC attempt,

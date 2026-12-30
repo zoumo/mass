@@ -45,6 +45,8 @@ export type SessionWorkspaceEntry = Binding & BindingConfiguration & {
 
 export const eventLabels: Record<string, string> = {
   'user.message': '用户',
+  'dialogue.user': '用户侧输入',
+  'session.history_coverage': '原生历史覆盖',
   'agent.message': 'Agent',
   'agent.message_chunk': '回复片段',
   'agent.thinking': '思考',
@@ -68,8 +70,18 @@ export const text = (value: unknown) => typeof value === 'string' ? value : ''
 export const record = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {}
 export const list = (value: unknown) => Array.isArray(value) ? value.map(record) : []
 
-const persistentTypes = new Set(['user.message', 'agent.message', 'agent.thinking', 'agent.tool_call', 'agent.tool_result'])
+const persistentTypes = new Set(['user.message', 'dialogue.user', 'agent.message', 'agent.thinking', 'agent.tool_call', 'agent.tool_result', 'session.history_coverage'])
 export const isPersistentEvent = (event: SessionEvent) => persistentTypes.has(event.type)
+export const isUserEvent = (event: SessionEvent) => event.type === 'dialogue.user' || event.type === 'user.message'
+
+export function userEventLabel(event: SessionEvent) {
+  if (event.type !== 'dialogue.user') return '用户'
+  const { kind, conflict, ambiguous, source, evidence } = event.payload
+  if (kind === 'unverified' || conflict || ambiguous) return '原生输入 · 归属待核'
+  if (kind !== 'human') return '非用户主线输入'
+  if (source === 'local') return evidence === 'accepted' ? '用户 · 原生已接纳' : '用户 · 已写出'
+  return event.payload.author === 'unknown' ? '用户 · 作者未知' : '用户'
+}
 
 export function recordKey(event: SessionEvent) {
   return isPersistentEvent(event) && event.itemId
@@ -200,7 +212,7 @@ export class SessionHistory {
       if (!pending) continue
       if (!event) {
         pending.announced = true
-      } else if (event.type === 'user.message' && !eventSource(preview)) {
+      } else if (isUserEvent(event) && !eventSource(preview)) {
         this.targets.set(preview, JSON.stringify([event.eventId, correlationKey(preview)]))
         this.pendingPreviews.delete(preview)
       } else if (correlation && correlationKey(preview) === correlation) {
@@ -236,7 +248,7 @@ export class SessionHistory {
     if (delivery === 'live') return
     this.deliveries.set(event.eventId, 'live')
     const key = recordKey(event)
-    if (event.type === 'user.message') {
+    if (isUserEvent(event)) {
       for (const [correlation, chunks] of this.unattributed.chunks) {
         const target = JSON.stringify([event.eventId, correlation])
         for (const chunk of chunks) this.targets.set(chunk, target)
@@ -320,7 +332,7 @@ export function groupConversation(events: SessionEvent[], targets?: WeakMap<Sess
       linked.push(event)
       continue
     }
-    if (event.type === 'user.message') unattributed = rowCorrelations()
+    if (isUserEvent(event)) unattributed = rowCorrelations()
     const { groups, calls } = eventSource(event) ? sourced : unattributed
     const key = target ?? correlationKey(event)
     const callKey = key && event.itemId && JSON.stringify([key, event.itemId])
@@ -457,7 +469,7 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
       if (!page.events.every(matches)) throw new Error('历史包含其他 Session 的事件')
       return page
     },
-    prompt: (value: string) => control({ action: 'prompt', text: value }),
+    prompt: (value: string, inputId: string) => control({ action: 'prompt', text: value, inputId }),
     cancel: () => control({ action: 'cancel' }),
     answer: (interaction: string, answer: unknown) => control({ action: 'answer', interaction, answer }),
     close: () => controller.abort(),

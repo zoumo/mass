@@ -101,7 +101,7 @@ func normalized(types []string) ([]string, error) {
 		return nil, runtime.InvalidArgument("empty types filter")
 	}
 	for _, kind := range types {
-		if !events.ValidType(kind) {
+		if !events.PublicType(kind) {
 			return nil, runtime.InvalidArgument("unknown event type")
 		}
 	}

@@ -1,12 +1,39 @@
 package service
 
 import (
+	"encoding/base64"
 	"errors"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
+
+func mapSessionIdentity(item events.StreamItem, id string) events.StreamItem {
+	if item.Control != nil {
+		control := *item.Control
+		control.SessionID = id
+		if control.ResumedSession != nil {
+			resumed := *control.ResumedSession
+			resumed.SessionID = id
+			control.ResumedSession = &resumed
+		}
+		item.Control = &control
+		return item
+	}
+	event := &item.Event
+	if event.ItemID != "" {
+		event.ItemID = nativeItemKey(event.SessionID, event.ItemID)
+	}
+	event.SessionID = id
+	return item
+}
+
+func nativeItemKey(nativeID, itemID string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(nativeID)) + "." +
+		base64.RawURLEncoding.EncodeToString([]byte(itemID))
+}
 
 // ResolveSession maps an HTTP name-or-ID target to a fixed, exclusive ID
 // reference. Operations never repeat name resolution after this boundary.

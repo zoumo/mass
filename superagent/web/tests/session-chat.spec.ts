@@ -108,6 +108,31 @@ async function mockSavedHistory(page: Page, id: string, saved: { eventId: string
   })
 }
 
+test('SDK dialogue preserves separate observations and shows a coverage gap once', async ({ page }) => {
+  const id = 'sdk-dialogue'
+  const native = { ...message(id, 1), type: 'dialogue.user', payload: {
+    source: 'native', kind: 'unverified', author: 'unknown', content: [{ type: 'text', text: '同文' }],
+  } }
+  const local = { ...message(id, 2), type: 'dialogue.user', payload: {
+    source: 'local', kind: 'human', evidence: 'written', content: [{ type: 'text', text: '同文' }],
+  } }
+  const gap = { ...message(id, 3), type: 'session.history_coverage', payload: {
+    status: 'gap', reason: 'anchor_lost',
+  } }
+  await mockIssueBinding(page, id)
+  const emit = await mockSessionStream(page)
+  await mockSavedHistory(page, id, [native, local, gap])
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expect(page.locator('.sc-prompt').getByText('同文', { exact: true })).toHaveCount(2)
+  await emit(native)
+  await emit(local)
+  await emit(gap)
+  await expect(page.locator('.sc-prompt').getByText('同文', { exact: true })).toHaveCount(2)
+  await expect(page.getByText(/原生输入 · 归属待核/)).toHaveCount(1)
+  await expect(page.getByText(/用户 · 已写出/)).toHaveCount(1)
+  await expect(page.getByText(/原生历史有缺口 · anchor_lost/)).toHaveCount(1)
+})
+
 routingTest('Control chat recovers original pending approval and question across reloads', async ({ page, request }) => {
   const state = await request.get(`${audit}/state`)
   expect(state.ok()).toBeTruthy()
@@ -222,9 +247,18 @@ test('Session chat explains a pending Issue and opens the original chat after re
   await expect(page.getByText('original-session message 1')).toBeVisible({ timeout: 7000 })
   await page.getByRole('textbox', { name: '消息' }).fill('继续原会话')
   const sent = page.waitForRequest(request => request.url().endsWith('/original-binding/chat') && request.method() === 'POST')
-  await page.route('**/session-bindings/original-binding/chat', route => route.fulfill({ json: { result: 'applied' } }))
+  let requests = 0
+  await page.route('**/session-bindings/original-binding/chat', route => ++requests === 1
+    ? route.fulfill({ status: 503, json: { error: { code: 'outcome_unknown', message: '发送结果待核' } } })
+    : route.fulfill({ json: { result: 'applied' } }))
   await page.getByRole('button', { name: '发送' }).click()
-  expect((await sent).postDataJSON()).toEqual({ action: 'prompt', text: '继续原会话' })
+  const original = (await sent).postDataJSON()
+  expect(original).toEqual({ action: 'prompt', text: '继续原会话', inputId: expect.stringMatching(/^[a-f0-9]{32}$/) })
+  await expect(page.getByRole('status').filter({ hasText: '发送结果待核' })).toBeVisible()
+  const retried = page.waitForRequest(request => request.url().endsWith('/original-binding/chat') && request.method() === 'POST')
+  await page.getByRole('button', { name: '发送' }).click()
+  expect((await retried).postDataJSON()).toEqual(original)
+  await expect(page.getByRole('textbox', { name: '消息' })).toHaveValue('')
 })
 
 test('Session chat shows only the public Issue resume classification', async ({ page }) => {
@@ -809,7 +843,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
     } else {
       await composer.fill(draft)
       await send.click()
-      await expect.poll(() => commands.slice()).toEqual([{ action: 'prompt', text: draft }])
+      await expect.poll(() => commands.slice()).toEqual([{ action: 'prompt', text: draft, inputId: expect.any(String) }])
     }
     try {
       bindingStatus = 503
@@ -834,7 +868,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
         await page.getByLabel('Session 详情', { exact: true }).click()
         await page.getByText('最近回执 · 发送', { exact: true }).click()
         await expect(page.getByText('已提交', { exact: true })).toBeVisible()
-        expect(commands).toEqual([{ action: 'prompt', text: draft }])
+        expect(commands).toEqual([{ action: 'prompt', text: draft, inputId: expect.any(String) }])
       }
       expect(await streamCount(page)).toBe(1)
     } finally {

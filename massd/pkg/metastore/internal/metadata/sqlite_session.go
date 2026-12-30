@@ -22,10 +22,19 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 	if err != nil {
 		return r, err
 	}
-	saved, payload, err := encodeSQLRecord(r)
+	var occupied bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session WHERE payload->>'$.status.nativeId' = ?)`, r.Status.NativeID).Scan(&occupied)
 	if err != nil {
 		return resource.Session{}, err
 	}
+	if occupied {
+		return resource.Session{}, store.ErrConflict
+	}
+	record, payload, err := encodeSQLRecord(storedSession(r))
+	if err != nil {
+		return resource.Session{}, err
+	}
+	saved := resource.Session(record)
 	m := saved.Metadata
 	_, err = tx.ExecContext(ctx, `INSERT INTO session
 		(key, session_id, namespace, name, runtime_ref, state, archived, payload, resource_version)
@@ -63,10 +72,11 @@ func (s *Store) updateSessionSQL(r resource.Session) (resource.Session, error) {
 	if !changed {
 		return old, nil
 	}
-	saved, payload, err := encodeSQLRecord(r)
+	record, payload, err := encodeSQLRecord(storedSession(r))
 	if err != nil {
 		return resource.Session{}, err
 	}
+	saved := resource.Session(record)
 	err = execSQLVersioned(ctx, tx, `UPDATE session SET runtime_ref = ?, state = ?, archived = ?, payload = ?, resource_version = ?
 		WHERE key = ? AND resource_version = ?`,
 		saved.Spec.RuntimeRef, saved.Status.State, saved.Spec.Archived, payload, saved.Metadata.ResourceVersion,

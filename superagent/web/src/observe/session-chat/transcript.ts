@@ -1,4 +1,4 @@
-import { correlationKey, eventSource, groupConversation, recordKey, text, type SessionEvent } from './protocol'
+import { correlationKey, eventSource, groupConversation, isUserEvent, recordKey, text, type SessionEvent } from './protocol'
 
 type MessagePart = { kind: 'message'; key: string; group: SessionEvent[]; streaming: boolean }
 type TranscriptPart =
@@ -10,7 +10,7 @@ export type Turn = { key: string; prompt?: SessionEvent; promptPath?: string; pa
 function newTurn(first: SessionEvent, promptPath?: string): Turn {
   return {
     key: recordKey(first), parts: [], threadPath: promptPath,
-    ...(first.type === 'user.message' && { prompt: first, promptPath }),
+    ...(isUserEvent(first) && { prompt: first, promptPath }),
   }
 }
 
@@ -48,7 +48,7 @@ export function transcript(events: SessionEvent[], targets?: WeakMap<SessionEven
     const { type, payload } = first
     const source = eventSource(first)
     const key = JSON.stringify([first.sessionId, source])
-    const notice = type === 'session.error' || (type === 'session.state_update' &&
+    const notice = type === 'session.error' || (type === 'session.history_coverage' && payload.status === 'gap') || (type === 'session.state_update' &&
       (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))
     const stopped = type === 'session.state_update' && (payload.stopReason || payload.state === 'idle' || payload.state === 'offline')
     if (!first.replay && (notice || stopped)) {
@@ -59,7 +59,7 @@ export function transcript(events: SessionEvent[], targets?: WeakMap<SessionEven
         }
       }
     }
-    if (type === 'user.message') {
+    if (isUserEvent(first)) {
       if (source) current.delete(JSON.stringify([first.sessionId, null]))
       addTurn(first, key, threadPath(group))
       continue

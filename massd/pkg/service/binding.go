@@ -16,6 +16,7 @@ import (
 
 type sessionBinding struct {
 	runtime.Session
+	sessionID  string
 	readerDone chan struct{}
 	releasing  atomic.Bool
 	releaseMu  sync.Mutex
@@ -27,7 +28,7 @@ type sessionBinding struct {
 }
 
 func (s *Service) bindOpening(ctx context.Context, run *runBinding, op *opening) *sessionBinding {
-	binding := &sessionBinding{Session: run.core.NewSession(op.address), readerDone: make(chan struct{})}
+	binding := &sessionBinding{Session: run.core.NewSession(op.address), sessionID: op.requested.Status.SessionID, readerDone: make(chan struct{})}
 	s.mu.Lock()
 	op.binding = binding
 	s.mu.Unlock()
@@ -143,6 +144,11 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 		lane.err = errors.Join(lane.err, cause)
 		s.invalidateIdleLocked(lane)
 		flushUsage := s.detachUsageLocked(lane)
+		if s.runs[run.runtimeName] == run && !run.drained && (lane.load == nil || lane.load.complete.Load()) {
+			if event, err := coverageGap(lane, "observation_interrupted"); err == nil {
+				lane.offer(delivery{item: events.StreamItem{Event: event}})
+			}
+		}
 		native := runtime.SessionInfo{SessionID: lane.session.Status.SessionID, Source: lane.source}
 		s.mu.Unlock()
 		flushUsage()

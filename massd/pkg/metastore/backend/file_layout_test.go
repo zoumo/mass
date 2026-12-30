@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -28,7 +29,7 @@ func session(namespace, name, id string) resource.Session {
 	return resource.Session{
 		Metadata: resource.Metadata{Namespace: namespace, Name: name},
 		Spec:     resource.SessionSpec{RuntimeRef: "codex"},
-		Status:   resource.SessionStatus{SessionID: id, State: events.Unknown},
+		Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: id, State: events.Unknown},
 	}
 }
 
@@ -36,7 +37,7 @@ func TestJSONLIndexRebuildAndStatusUpdates(t *testing.T) {
 	st, dir := openLayout(t)
 	first, err := st.CreateSession(session("z", "demo", "native-z"))
 	require.NoError(t, err)
-	_, err = st.CreateSession(session("a", "demo", "native-a"))
+	second, err := st.CreateSession(session("a", "demo", "native-a"))
 	require.NoError(t, err)
 	index := filepath.Join(dir, "session_index.jsonl")
 	before, err := os.Stat(index)
@@ -57,12 +58,12 @@ func TestJSONLIndexRebuildAndStatusUpdates(t *testing.T) {
 	require.Len(t, lines, 2)
 	var row map[string]any
 	require.NoError(t, json.Unmarshal(lines[1], &row))
-	require.Equal(t, map[string]any{"namespace": "z", "name": "demo", "sessionId": "native-z", "runtimeRef": "codex"}, row)
-	require.NoError(t, st.DeleteSession(resource.SessionRef{SessionID: "native-z"}, first.Metadata.ResourceVersion))
+	require.Equal(t, map[string]any{"namespace": "z", "name": "demo", "sessionId": first.Status.SessionID, "runtimeRef": "codex"}, row)
+	require.NoError(t, st.DeleteSession(resource.SessionRef{SessionID: first.Status.SessionID}, first.Metadata.ResourceVersion))
 	b, err = os.ReadFile(index)
 	require.NoError(t, err)
 	require.Equal(t, 1, bytes.Count(b, []byte("\n")))
-	require.NotContains(t, string(b), "native-z")
+	require.NotContains(t, string(b), first.Status.SessionID)
 	require.NoError(t, st.Close())
 	for _, missing := range []bool{true, false} {
 		if missing {
@@ -88,7 +89,7 @@ func TestJSONLIndexRebuildAndStatusUpdates(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, bytes.Count(b, []byte("\n")))
 		require.NoError(t, json.Unmarshal(bytes.TrimSpace(b), &row))
-		require.Equal(t, "native-a", row["sessionId"])
+		require.Equal(t, second.Status.SessionID, row["sessionId"])
 	}
 }
 
@@ -113,10 +114,10 @@ func TestInterruptedMultiFileCommitRequiresRecovery(t *testing.T) {
 	defer reopened.Close()
 	r, err := reopened.GetSession(resource.SessionRef{Namespace: "default", Name: "demo"})
 	require.NoError(t, err)
-	require.Equal(t, "native", r.Status.SessionID)
+	require.Equal(t, "native", r.Status.NativeID)
 	existing, err := reopened.GetSession(resource.SessionRef{Namespace: "default", Name: "existing"})
 	require.NoError(t, err)
-	require.Equal(t, "native-existing", existing.Status.SessionID)
+	require.Equal(t, "native-existing", existing.Status.NativeID)
 	_, err = os.Stat(filepath.Join(dir, ".pending.json"))
 	require.True(t, os.IsNotExist(err))
 }

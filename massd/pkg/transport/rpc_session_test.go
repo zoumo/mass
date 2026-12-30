@@ -404,14 +404,18 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Equal(t, "demo", created.Metadata.Namespace)
 	require.Equal(t, "one", created.Metadata.Name)
 	require.NotEmpty(t, created.Status.SessionID)
+	require.Equal(t, created.Metadata.UID, created.Status.SessionID)
+	require.Equal(t, "native/1 ?#", created.Status.NativeID)
+	require.NotEqual(t, created.Status.NativeID, created.Status.SessionID)
 	require.Equal(t, &agent.EffectiveTools{}, created.Status.EffectiveTools)
 	require.NotNil(t, created.InitialInputReceipt)
-	require.Equal(t, "create-submission", created.InitialInputReceipt.Submission)
+	require.Equal(t, "resume-submission", created.InitialInputReceipt.Submission)
+	require.NotEmpty(t, created.InitialInputReceipt.InputID)
 	require.Equal(t, runtime.Bool(true), created.InitialInputReceipt.Acceptance.Sent)
 	fixture.driver.mu.Lock()
-	require.Len(t, fixture.driver.openInputs, 1)
-	require.NotNil(t, fixture.driver.openInputs[0].Content[0].Text)
-	require.Equal(t, "explicit create", fixture.driver.openInputs[0].Content[0].Text.Text)
+	require.Empty(t, fixture.driver.openInputs)
+	require.Len(t, fixture.driver.resumeInputs, 1)
+	require.Equal(t, "explicit create", fixture.driver.resumeInputs[0].Content[0].Text.Text)
 	fixture.driver.mu.Unlock()
 
 	sendCall(t, conn, "create-empty", "session/create", `{
@@ -419,7 +423,7 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	}`)
 	require.Nil(t, readRPC(t, conn).Error)
 	fixture.driver.mu.Lock()
-	require.Equal(t, 1, fixture.driver.plainOpens)
+	require.Equal(t, 2, fixture.driver.plainOpens)
 	fixture.driver.mu.Unlock()
 
 	sendCall(t, conn, "get-id", "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
@@ -473,13 +477,13 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.NoError(t, json.Unmarshal(resumedResponse.Result, &resumed))
 	require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
 	require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+	require.Equal(t, created.Status.NativeID, resumed.Status.NativeID)
 	require.False(t, resumed.Spec.Archived)
 	require.NotNil(t, resumed.InitialInputReceipt)
 	require.Equal(t, "resume-submission", resumed.InitialInputReceipt.Submission)
 	fixture.driver.mu.Lock()
-	require.Len(t, fixture.driver.resumeInputs, 1)
-	require.NotNil(t, fixture.driver.resumeInputs[0].Content[0].Text)
-	require.Equal(t, "explicit resume", fixture.driver.resumeInputs[0].Content[0].Text.Text)
+	require.Len(t, fixture.driver.resumeInputs, 2)
+	require.Equal(t, "explicit resume", fixture.driver.resumeInputs[1].Content[0].Text.Text)
 	fixture.driver.mu.Unlock()
 
 	event, err := events.NewEvent(events.EventBase{
@@ -877,7 +881,9 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	var receipt resource.SessionLoadAccepted
 	require.NoError(t, json.Unmarshal(accepted.Result, &receipt))
 	require.NotEmpty(t, receipt.LoadID)
-	require.Equal(t, "native/load ?#", receipt.Session.Status.SessionID)
+	require.Equal(t, "native/load ?#", receipt.Session.Status.NativeID)
+	require.Equal(t, receipt.Session.Metadata.UID, receipt.Session.Status.SessionID)
+	require.NotEqual(t, receipt.Session.Status.NativeID, receipt.Session.Status.SessionID)
 	require.Equal(t, map[string]string{"notes": "  imported\n"}, receipt.Session.Metadata.Annotations)
 	require.Equal(t, map[string]string{"example.org/source": "native"}, receipt.Session.Metadata.Labels)
 	require.Equal(t, events.SessionState("opening"), receipt.Session.Status.State)
@@ -898,8 +904,12 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	require.NoError(t, json.Unmarshal(duringLoad.Result, &loaded))
 	require.Equal(t, receipt.Session.Metadata.Annotations, loaded.Metadata.Annotations)
 	require.Equal(t, receipt.Session.Metadata.Labels, loaded.Metadata.Labels)
+	require.Equal(t, receipt.Session.Status.SessionID, loaded.Status.SessionID)
 
-	sendCall(t, conn, "cancel", "session/cancelLoad", fmt.Sprintf(`{"session":{"sessionId":"native/load ?#"},"loadId":%q}`, receipt.LoadID))
+	sendCall(t, conn, "duplicate-load", "session/load", `{"input":{"metadata":{"namespace":"demo","name":"elsewhere"},"runtimeRef":"agent","cwd":"/work","sessionId":"native/load ?#"}}`)
+	requireServiceRPCError(t, readRPC(t, conn), "conflict", "resource_conflict")
+
+	sendCall(t, conn, "cancel", "session/cancelLoad", fmt.Sprintf(`{"session":{"sessionId":%q},"loadId":%q}`, receipt.Session.Status.SessionID, receipt.LoadID))
 	canceled := readRPC(t, conn)
 	require.Nil(t, canceled.Error)
 	var status resource.HistoryLoadStatus

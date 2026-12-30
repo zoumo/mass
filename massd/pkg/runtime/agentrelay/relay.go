@@ -343,6 +343,12 @@ func mapEvent(address runtime.Address, source events.Source, event agent.Event, 
 			NativeRecordID: native.NativeRecordID,
 			NativeParentID: native.NativeParentID,
 		}
+	}
+	if event.Type() == agent.EventUserMessage {
+		base.Native = nil
+		return events.NewUserObservation(base, source, event), nil
+	}
+	if native := event.Replay; native != nil {
 		meta = make(map[string]any, len(event.Meta)+2)
 		maps.Copy(meta, event.Meta)
 		meta["native"] = native.Native

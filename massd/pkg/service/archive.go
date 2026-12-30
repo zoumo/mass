@@ -123,5 +123,5 @@ func (s *Service) syncNativeArchive(ctx context.Context, r resource.Session) err
 	if !ok {
 		return nil
 	}
-	return archiver.SetSessionArchived(ctx, r.Status.SessionID, r.Spec.Archived)
+	return archiver.SetSessionArchived(ctx, r.Status.NativeID, r.Spec.Archived)
 }

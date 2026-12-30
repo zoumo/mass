@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/wal"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -31,6 +33,51 @@ func appendFacts(t *testing.T, st *Store, id string, facts ...events.SessionEven
 	t.Helper()
 	_, err := st.Append(id, facts)
 	require.NoError(t, err)
+}
+
+func TestPrivateInputProgressSurvivesReadOnlyAndWritableReopen(t *testing.T) {
+	dir := t.TempDir()
+	writer, err := Open(dir, false)
+	require.NoError(t, err)
+	for _, test := range []struct {
+		id     string
+		public bool
+	}{{id: "private"}, {id: "mixed", public: true}} {
+		base := historyFact(t, test.id, 1, historyMessage())
+		if test.public {
+			appendFacts(t, writer, test.id, base)
+		}
+		privateBase := base.EventBase
+		privateBase.EventID, privateBase.ItemID = uuid.NewString(), "request"
+		private, err := events.NewEvent(privateBase, events.InputJournal{
+			Request: agent.UserSubmitRequest{InputID: "request", AttemptID: uuid.NewString(),
+				Purpose: agent.UserInputPurposeUser, Original: []agent.ContentBlock{events.Text("unpublished original")}},
+			NativeID: "native", Generation: 1,
+		}, events.Source{})
+		require.NoError(t, err)
+		appendFacts(t, writer, test.id, private)
+		require.Eventually(t, func() bool {
+			tx, err := writer.readProjection()
+			if err != nil {
+				return false
+			}
+			defer tx.Rollback()
+			last, _, err := historyProgress(tx, test.id)
+			return err == nil && last != nil && *last == private.EventID
+		}, 5*time.Second, 5*time.Millisecond)
+	}
+	require.NoError(t, writer.Close())
+	for _, readOnly := range []bool{true, false} {
+		reader, err := Open(dir, readOnly)
+		require.NoError(t, err)
+		hidden := readHistoryPage(t, reader, "private", store.HistoryQuery{})
+		require.Empty(t, hidden.Events)
+		require.Nil(t, hidden.SyncedEventID)
+		mixed := readHistoryPage(t, reader, "mixed", store.HistoryQuery{})
+		require.Len(t, mixed.Events, 1)
+		require.Equal(t, &mixed.Events[0].EventID, mixed.SyncedEventID)
+		require.NoError(t, reader.Close())
+	}
 }
 
 func holdProjectionWriter(t *testing.T, dir string) func() {

@@ -48,6 +48,9 @@ func (s *Service) Prepare(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			if err := s.recoverDialogue(r); err != nil {
+				return err
+			}
 			unresolved := unresolvedHistoryLoad(r)
 			if r.Status.State == "offline" && !unresolved || r.Status.State == events.Unknown {
 				continue

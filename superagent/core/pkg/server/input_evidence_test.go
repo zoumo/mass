@@ -1,0 +1,89 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+)
+
+func TestInternalEventInputEvidenceSettlesOnlyExactBatch(t *testing.T) {
+	ctx := t.Context()
+	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	defer store.Close()
+	tx, err := store.database().BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var binding sessionpkg.SessionBinding
+	require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
+	binding.State = "ready"
+	binding.SessionID, binding.SessionUID = "public-session", "public-session"
+	require.NoError(t, saveBinding(ctx, tx, binding))
+	batch := internalEventBatch{bindingID: binding.ID}
+	for _, item := range []struct{ id, attempt, method string }{
+		{"first", "target-batch", "start_or_steer"},
+		{"second", "target-batch", "start_or_steer"},
+		{"same-text", "other-batch", "start_or_steer"},
+		{"injected", "inject-batch", "inject"},
+		{"old-unowned", "old-history", ""},
+	} {
+		view := internalEvent{ID: item.id, Kind: "binding_recovered",
+			Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"}, InternalInfo: json.RawMessage(`{}`)}
+		require.NoError(t, enqueueInternalEvent(ctx, tx, view))
+		entry, err := json.Marshal([]eventAttempt{{
+			ID: item.attempt, BindingID: binding.ID, BindingGeneration: binding.Generation,
+			SessionID: binding.SessionID, SessionUID: binding.SessionUID, Method: item.method, InputHash: "identical-text",
+		}})
+		require.NoError(t, err)
+		view.attempts, view.deliveryStatus = string(entry), "dispatching"
+		_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status=?,attempts=? WHERE event_id=?", view.deliveryStatus, view.attempts, item.id)
+		require.NoError(t, err)
+		batch.items = append(batch.items, view)
+	}
+	require.NoError(t, tx.Commit())
+
+	session := resource.Session{Metadata: resource.Metadata{Generation: 7}, Status: resource.SessionStatus{NativeID: "native"}}
+	status := func(id string) string {
+		t.Helper()
+		var value string
+		require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id=?", id).Scan(&value))
+		return value
+	}
+	for _, purpose := range []agent.UserInputPurpose{agent.UserInputPurposeUser, agent.UserInputPurposeInternal} {
+		seen := make(map[string]bool)
+		reconciled, err := store.reconcileEventInput(ctx, func(_ context.Context, ref resource.SessionRef, id string, evidence *runtime.InputEvidence) error {
+			require.Equal(t, binding.SessionID, ref.SessionID)
+			seen[id] = true
+			if id != "target-batch" {
+				return model.Problem("not_found", "no matching durable input")
+			}
+			*evidence = runtime.InputEvidence{
+				Purpose: purpose, NativeID: "native", Generation: 7, Applied: true, InputHash: "identical-text",
+				Receipt: runtime.InputReceipt{InputID: id, Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: new(true)}},
+			}
+			return nil
+		}, binding, session, batch)
+		require.NoError(t, err)
+		require.NotContains(t, seen, "inject-batch")
+		require.NotContains(t, seen, "old-history")
+		if purpose == agent.UserInputPurposeUser {
+			require.False(t, reconciled)
+			require.Equal(t, "dispatching", status("first"))
+		} else {
+			require.True(t, reconciled)
+			require.Equal(t, "sent", status("first"))
+			require.Equal(t, "sent", status("second"))
+		}
+		require.Equal(t, "dispatching", status("same-text"))
+		require.Equal(t, "dispatching", status("injected"))
+		require.Equal(t, "dispatching", status("old-unowned"))
+	}
+}

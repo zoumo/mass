@@ -27,7 +27,7 @@ func (o *options) sessionCommands() *cobra.Command {
 		cmd.Long = "Use NAME -n NAMESPACE or a raw global Session ID without namespace. No default namespace or lookup fallback."
 		cmd.Example = "  massctl session " + action + " review -n demo\n  massctl session " + action + " SESSION_ID"
 		var namespace, runtimeRef, cwd, systemPrompt, systemFile, text, after, inputFile string
-		var nativeSessionID, loadID, configID, configValue string
+		var nativeSessionID, loadID, configID, configValue, inputID string
 		var state, archive string
 		var force bool
 		if action == "archive" {
@@ -73,6 +73,9 @@ func (o *options) sessionCommands() *cobra.Command {
 			cmd.Flags().StringVar(&text, "text", "", "New explicit user text for this operation only")
 			cmd.Flags().StringVar(&inputFile, "input-file", "", "UTF-8 SessionInput JSON file (- for stdin, never replayed)")
 			cmd.MarkFlagsMutuallyExclusive("text", "input-file")
+		}
+		if action == "create" || action == "resume" || action == "prompt" {
+			cmd.Flags().StringVar(&inputID, "input-id", "", "Stable ID for the same input request")
 		}
 		if action == "inject" {
 			cmd.Example = "  massctl session inject review -n demo --text 'Read-only review'\n  massctl session inject SESSION_ID --input-file context.json"
@@ -164,6 +167,27 @@ func (o *options) sessionCommands() *cobra.Command {
 				}
 				initial = &input
 			}
+			if action == "create" || action == "resume" {
+				if initial == nil && inputID != "" {
+					return invalid("--input-id requires input")
+				}
+				if initial != nil {
+					if inputID != "" {
+						initial.InputID = inputID
+					}
+					prepared := initial.WithID()
+					if err := runtime.ValidateInput(prepared); err != nil {
+						return invalid("Invalid SessionInput")
+					}
+					initial = &prepared
+					fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", initial.InputID)
+				}
+			}
+			if action == "inject" && initial != nil {
+				if err := runtime.ValidateInput(*initial); err != nil {
+					return invalid("Invalid SessionInput")
+				}
+			}
 			var config *runtime.InitialSessionConfig
 			if action == "create" || action == "load" {
 				if err := initialConfig.Validate(); err != nil {
@@ -221,7 +245,24 @@ func (o *options) sessionCommands() *cobra.Command {
 						return err
 					}
 					request := resource.SessionCreateInput{Metadata: v.Metadata, Spec: v.Spec, InitialInput: &copyInput}
-					call = func(ctx context.Context, out any) error { return o.client.CreateSessionWithInput(ctx, request, out) }
+					var result resource.SessionCreated
+					snapshot := func(ctx context.Context, _ any) error {
+						return o.client.CreateSessionWithInput(ctx, request, &result)
+					}
+					if err := o.request(cmd, "session.create", snapshot, nil); err != nil {
+						return err
+					}
+					raw, err := json.Marshal(result)
+					if err != nil {
+						return requestError(err, "session.create")
+					}
+					if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+						return err
+					}
+					if result.InitialInputError != nil {
+						return requestError(result.InitialInputError, "session.create")
+					}
+					return nil
 				} else {
 					call = func(ctx context.Context, out any) error { return o.client.CreateSession(ctx, v, out) }
 				}
@@ -244,8 +285,13 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "inject":
 				call = func(ctx context.Context, out any) error { return o.client.Inject(ctx, ref, *initial, out) }
 			case "prompt":
+				input := (runtime.Input{InputID: inputID, Content: []events.ContentBlock{events.Text(text)}}).WithID()
+				if err := runtime.ValidateInput(input); err != nil {
+					return invalid("Invalid SessionInput")
+				}
+				fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", input.InputID)
 				call = func(ctx context.Context, out any) error {
-					return o.client.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text(text)}}, out)
+					return o.client.SendPrompt(ctx, ref, input, out)
 				}
 			case "get":
 				call = func(ctx context.Context, out any) error { return o.client.GetSession(ctx, ref, out) }

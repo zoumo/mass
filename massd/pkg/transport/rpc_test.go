@@ -418,15 +418,20 @@ func TestRPCCloseExternalAdmission(t *testing.T) {
 	require.Equal(t, `"internal"`, string(response.ID))
 }
 
-func TestRPCV3InitializeClosesConnection(t *testing.T) {
-	_, httpServer := newRPCServer(t, transport.Options{Token: "test-token"})
-	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
+func TestRPCV4InitializeClosesConnectionWithoutBusiness(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 
-	sendText(t, conn, initializeMessage(`"init"`, "3"))
+	sendText(t, conn, initializeMessage(`"init"`, "4"))
+	_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"write","method":"session/create","params":{"input":{"metadata":{"namespace":"demo","name":"review"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}}`))
 	requireRPCError(t, readRPC(t, conn), rpcwire.CodeProtocolState, `"init"`, "unsupported_protocol_version")
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(3*time.Second)))
 	_, _, err := conn.ReadMessage()
 	require.True(t, websocket.IsCloseError(err, websocket.CloseNormalClosure), "%v", err)
+	fixture.driver.mu.Lock()
+	require.Zero(t, fixture.driver.plainOpens)
+	require.Zero(t, fixture.driver.prompts)
+	fixture.driver.mu.Unlock()
 }
 
 func TestRPCStrictEnvelopeErrors(t *testing.T) {

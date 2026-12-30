@@ -31,6 +31,8 @@ type OpenRequest struct {
 	LoadID         string
 	InitialInput   *Input
 	OverridePrompt bool
+	RecoverHistory bool
+	HistoryAnchor  *agent.HistoryCoverageAnchor
 }
 
 type Session interface {

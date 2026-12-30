@@ -8,7 +8,7 @@ type Item = PreviewItem & { settled?: boolean }
 type HistoryPage = { events: Item[]; nextCursor?: string; observedAt: string }
 type Frame = { kind: string; event?: Item }
 
-const messages = new Set(['user.message', 'agent.message', 'agent.thinking'])
+const messages = new Set(['user.message', 'dialogue.user', 'agent.message', 'agent.thinking'])
 const chunks = new Set(['agent.message_chunk', 'agent.thinking_chunk'])
 
 function messageKey(event: Item) {
@@ -19,7 +19,9 @@ function messageKey(event: Item) {
 function updatePreview(rows: Item[], event: Item, saved: boolean) {
   const key = messageKey(event)
   if (saved) {
-    if (event.type === 'user.message' && !eventSource(event)) return rows.filter(row => !chunks.has(row.type) || !!eventSource(row))
+    if ((event.type === 'dialogue.user' || event.type === 'user.message') && !eventSource(event)) {
+      return rows.filter(row => row.messageId !== event.messageId && (!chunks.has(row.type) || !!eventSource(row)))
+    }
     return key ? rows.filter(row => messageKey(row) !== key) : rows
   }
   if (event.type === 'session.state_update' && (event.text === 'idle' || event.text === 'offline')) {

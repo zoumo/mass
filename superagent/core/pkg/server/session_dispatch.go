@@ -6,6 +6,8 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/zoumo/agent-sdk-go/agent"
+
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -52,7 +54,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		a.Status, a.ErrorCode = "pending", "massd_session_read_unavailable"
 		return a, nil
 	}
-	reconciled, err := s.store.reconcileEventInput(ctx, c, b, batch)
+	reconciled, err := s.store.reconcileEventInput(ctx, c.InputEvidence, b, session, batch)
 	if err != nil {
 		a.Status, a.ErrorCode = "pending", "dispatch_history_unavailable"
 		return a, nil
@@ -61,7 +63,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		a.Status, a.ErrorCode = "delivered", ""
 		return a, nil
 	}
-	if batch.historyOnly {
+	if batch.historyOnly || slices.ContainsFunc(batch.items, func(item internalEvent) bool { return item.deliveryStatus == "dispatching" }) {
 		a.Status, a.ErrorCode = "pending", "dispatch_effect_unconfirmed"
 		return a, nil
 	}
@@ -102,6 +104,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		return a, nil
 	}
 	method, input := batch.method, batch.input
+	input.InputID, input.Purpose = a.ID, agent.UserInputPurposeInternal
 	var watch *ticketWatch
 	if b.Role == "ticket" {
 		for _, item := range slices.Backward(batch.items) {
@@ -190,6 +193,10 @@ func promptMayHaveApplied(receipt runtime.InputReceipt) bool {
 }
 
 func classifyPromptAttempt(a sessionpkg.Attempt, receipt runtime.InputReceipt, err error) sessionpkg.Attempt {
+	if a.ID != "" && promptMayHaveApplied(receipt) && receipt.InputID != a.ID {
+		receipt = runtime.InputReceipt{}
+		err = &runtime.OperationError{Code: "outcome_unknown", Reason: "dispatch_receipt_identity_mismatch", Message: "Input receipt did not match the dispatch request"}
+	}
 	a = sessionpkg.ClassifyAttempt(a, receipt.Acceptance, string(receipt.Result), true, err)
 	if a.ErrorCode == "conflict" && !promptRequiresResume(receipt, err) && a.ErrorReason != "input_in_flight" &&
 		a.ErrorReason != "session_delivery_overloaded" && receipt.Result != "not_applied" &&
