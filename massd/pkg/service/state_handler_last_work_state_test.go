@@ -435,7 +435,7 @@ func TestLastWorkStatePendingSettlementAndReconcileOpening(t *testing.T) {
 	svc.mu.Lock()
 	run.pending[addressKey(op2.address)] = op2
 	svc.mu.Unlock()
-	reconciled, err := svc.reconcileOpening(t.Context(), run, op2)
+	reconciled, err := svc.reconcileOpening(t.Context(), run, op2, false)
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), reconciled.Status.State)
 	require.Equal(t, events.Running, reconciled.Status.LastWorkState)
