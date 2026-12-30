@@ -49,6 +49,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if behavior {
 		args = args[1:]
 	}
+	if behavior && len(args) >= 3 && args[0] == "--init-version" {
+		binding.recordedVersion, binding.replayVersion = args[1], args[2]
+		if binding.recordedVersion == "" || binding.replayVersion == "" {
+			return errors.New("expected captured and simulated Claude init versions")
+		}
+		args = args[3:]
+	}
 	if behavior && len(args) > 0 && args[0] == "--pace-permission-request" {
 		if len(args) < 2 || !filepath.IsAbs(args[1]) {
 			return errors.New("expected an absolute recording path for output timing")
@@ -135,6 +142,8 @@ type replayBinding struct {
 	cwd               workspaceBinding
 	subscriptionReady string
 	outputDelays      []time.Duration
+	recordedVersion   string
+	replayVersion     string
 }
 
 type workspaceBinding struct {
@@ -430,7 +439,7 @@ func recordedPermissionDelays(source io.Reader) ([]time.Duration, error) {
 }
 
 func (b *replayBinding) forwardOutput(source io.Reader, destination io.Writer) error {
-	if b.outputDelays == nil && (len(b.captured) == 0 || len(b.captured) == 1 && b.captured[0] == "") && b.settings == nil && b.cwd.live == "" {
+	if b.outputDelays == nil && (len(b.captured) == 0 || len(b.captured) == 1 && b.captured[0] == "") && b.settings == nil && b.cwd.live == "" && b.replayVersion == "" {
 		_, err := io.Copy(destination, source)
 		return err
 	}
@@ -440,6 +449,15 @@ func (b *replayBinding) forwardOutput(source io.Reader, destination io.Writer) e
 		frame, err := parseFrame(output.Bytes())
 		if err != nil {
 			return err
+		}
+		if b.replayVersion != "" && memberString(frame, "type") == "system" && memberString(frame, "subtype") == "init" {
+			if memberString(frame, "claude_code_version") != b.recordedVersion {
+				return errors.New("system init version does not match the captured profile")
+			}
+			frame, err = replaceString(frame, []string{"claude_code_version"}, b.replayVersion)
+			if err != nil {
+				return err
+			}
 		}
 		if b.cwd.live != "" {
 			switch memberString(frame, "type") {

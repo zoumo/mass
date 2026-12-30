@@ -205,7 +205,7 @@ func storedDialogueSession(t *testing.T, session resource.Session) (metastore.Me
 }
 
 func commitTestObservation(svc *Service, active *lane, observed events.SessionEvent) (*events.SessionEvent, error) {
-	event, history, err := svc.prepareUserObservation(active, observed)
+	event, history, err := svc.prepareUserObservation(active, observed, false)
 	return commitTestProjection(svc, event, history, err)
 }
 

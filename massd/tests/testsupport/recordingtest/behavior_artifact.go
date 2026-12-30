@@ -517,15 +517,18 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	})
 	driver.permissionReceipt = permissionReceipt
 	driver.legacyCodexResume = legacyCodexResume
+	if plan.Provider == "claude" && index.SDKVersion != h.sdkVersion {
+		driver.claudeProfile = claudeCapturedInit
+	}
+	if plan.Provider == "claude" && plan.Case == "conversation.follow-up" {
+		driver.claudeProfile = claudeVerifiedNoEcho
+	}
 	observed := driver.run()
 	expected := index.Facts
-	if plan.Provider == "claude" && index.SDKVersion != h.sdkVersion && plan.Case != "history.read-main-messages" {
+	if driver.claudeProfile != "" && plan.Case != "history.read-main-messages" {
 		expected.Messages = slices.DeleteFunc(slices.Clone(expected.Messages), func(message behaviorMessage) bool {
 			return plan.Case == "session.interrupt-after-progress" && message.Role == "user" &&
 				message.Text == "[Request interrupted by user for tool use]"
-		})
-		observed.Messages = slices.DeleteFunc(observed.Messages, func(message behaviorMessage) bool {
-			return message.Role == "user"
 		})
 	}
 	require.Equal(t, expected, observed)
@@ -644,6 +647,28 @@ func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, ses
 	program := filepath.Join(session, "claude-adapter")
 	args := []string{
 		adapter, "--behavior",
+	}
+	if plan.Case == "conversation.follow-up" {
+		const recordedVersion = "2.1.293"
+		initFrames := 0
+		readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
+			var frame struct {
+				Type    string `json:"type"`
+				Subtype string `json:"subtype"`
+				Version string `json:"claude_code_version"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &frame))
+			if direction == "s2c" {
+				require.NotEqual(t, "user", frame.Type, "the simulated no-echo profile cannot use captured user frames")
+				if frame.Type == "system" && frame.Subtype == "init" {
+					require.Equal(t, recordedVersion, frame.Version)
+					initFrames++
+				}
+			}
+		})
+		require.Equal(t, 2, initFrames)
+		require.Len(t, capture.userUUIDs, 2)
+		args = append(args, "--init-version", recordedVersion, nativeclaude.MinimumCLIVersion)
 	}
 	if plan.Case == "decision.deny-command" {
 		// The native thinking stream takes seconds and can overflow the session

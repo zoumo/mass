@@ -162,13 +162,18 @@ func openNative(t *testing.T, svc *service.Service, kind, mode, name string) res
 	t.Helper()
 	path, work := fixture.NativeScenario(t, kind, mode)
 	bin := mock
+	launch := map[string]any{"scenario": path, "contextSampling": runtime.ContextSamplingDisabled}
 	switch kind {
 	case "claude":
 		bin = claudeMock
+		if mode == "block-item-identity" {
+			launch["args"] = []any{"--replay-user-messages=false"}
+		}
 	case "codex":
-		path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexNoCatchUp, nil)
+		launch["scenario"] = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexNoCatchUp, nil)
 	}
-	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
+	launch["executable"] = bin
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": launch}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), name)
 	require.NoError(t, err)

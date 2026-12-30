@@ -85,9 +85,12 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 			return nil, err
 		}
 	}
-	launch := &agentclaude.LaunchOptions{Executable: o.Executable, Args: o.Args, Dir: launchDir, Env: o.LaunchEnvironment(environment, "claude")}
+	args := slices.DeleteFunc(slices.Clone(o.Args), func(arg string) bool { return arg == "--replay-user-messages=false" })
+	replayUserMessages := len(args) == len(o.Args)
+	launch := &agentclaude.LaunchOptions{Executable: o.Executable, Args: args, Dir: launchDir, Env: o.LaunchEnvironment(environment, "claude")}
 	provider := agentclaude.New(agentclaude.Config{
 		Launch:                 launch,
+		ReplayUserMessages:     replayUserMessages,
 		DisableContextSampling: o.ContextSampling == runtime.ContextSamplingDisabled,
 		TracerProvider:         f.TracerProvider,
 		MeterProvider:          f.MeterProvider,

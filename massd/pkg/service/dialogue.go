@@ -39,9 +39,10 @@ func (s *Service) sessionDialogueLocked(id string) *dialogueState {
 }
 
 type dialogueHistory struct {
-	inputs  map[string]events.InputJournal
-	results []string
-	rows    map[string]agent.DialogueUser
+	inputs   map[string]events.InputJournal
+	attempts map[string]string
+	results  []string
+	rows     map[string]agent.DialogueUser
 }
 
 func (s *Service) InputEvidence(ref resource.SessionRef, id string) (runtime.InputEvidence, error) {
@@ -97,7 +98,7 @@ func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, erro
 	if err := s.validateInputJournalHead(session); err != nil {
 		return nil, err
 	}
-	history := &dialogueHistory{inputs: make(map[string]events.InputJournal), rows: make(map[string]agent.DialogueUser)}
+	history := &dialogueHistory{inputs: make(map[string]events.InputJournal), attempts: make(map[string]string), rows: make(map[string]agent.DialogueUser)}
 	id := session.Status.SessionID
 	_, end, err := s.history.CommittedBounds(id, "")
 	if err != nil {
@@ -113,12 +114,22 @@ func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, erro
 			if payload.Submitted != nil {
 				history.results = append(history.results, payload.Request.InputID)
 			}
-			history.inputs[payload.Request.InputID] = payload
+			history.recordInput(payload)
 		case agent.DialogueUser:
 			history.rows[payload.Key] = payload
 		}
 	}
 	return history, nil
+}
+
+func (history *dialogueHistory) recordInput(entry events.InputJournal) {
+	attempt, id := entry.Request.AttemptID, entry.Request.InputID
+	if previous, found := history.attempts[attempt]; found && previous != id {
+		history.attempts[attempt] = ""
+	} else {
+		history.attempts[attempt] = id
+	}
+	history.inputs[id] = entry
 }
 
 func (s *Service) laneDialogue(lane *lane) (*dialogueHistory, error) {
@@ -213,13 +224,20 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		return inputResult(entry, session, input)
 	}
 	sdk, projects := lane.binding.Session.(runtime.UserInputSession)
+	var claude bool
 	var submitted *events.InputJournal
 	if projects {
+		reporter, reports := sdk.(agent.UserCapabilityReporter)
+		noEcho := reports && input.Purpose == agent.UserInputPurposeUser &&
+			reporter.UserCapabilities(agent.UserInputOperationSubmit).Echo.Status == agent.UserCapabilityUnsupported
 		s.mu.Lock()
+		run := s.runs[session.Spec.RuntimeRef]
+		claude = run != nil && run.provider == "claude"
 		reserved := !lane.closing && !lane.submissionReserved && lane.binding.blocked == nil &&
 			lane.occupiedDelivery() < min(queueCapacity, cap(lane.queue.items))
 		if reserved {
 			lane.submissionReserved = true
+			lane.orderSubmitted = claude && noEcho
 		}
 		s.mu.Unlock()
 		if !reserved {
@@ -239,12 +257,18 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 	if useHistory {
 		prefix = s.handoffPrefix(session, window)
 	}
+	if claude {
+		encoded, err := agent.EncodeUserSubmitContent(entry.Request.Original, prefix)
+		if err == nil {
+			entry.WireDigest = dialogueContentDigest(encoded)
+		}
+	}
 	head, err := s.writeInputJournal(session, entry)
 	if err != nil {
 		lane.ledger.mu.Unlock()
 		return unsent, err
 	}
-	history.inputs[input.InputID] = entry
+	history.recordInput(entry)
 	updated, err := s.updateSession(resource.SessionRef{SessionID: session.Status.SessionID}, func(current *resource.Session) bool {
 		if !sameSessionRoute(session, *current) {
 			return false
@@ -300,7 +324,7 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		s.fail(lane, err)
 		return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_result_not_committed", "Input result was not durably committed; do not resend")
 	}
-	history.inputs[input.InputID] = entry
+	history.recordInput(entry)
 	if entry.Submitted != nil {
 		submitted = &entry
 	}
@@ -325,6 +349,7 @@ func (s *Service) finishDialogueReservation(ctx context.Context, lane *lane, sub
 		}
 	}
 	lane.submissionReserved = false
+	lane.orderSubmitted = false
 	retained := lane.binding.blocked
 	run := s.runs[lane.session.Spec.RuntimeRef]
 	if run == nil || retained == nil || !retained.ownedBy(run, lane) {
@@ -395,7 +420,7 @@ func (s *Service) projectDialogue(session resource.Session, history *dialogueHis
 	return &event, nil
 }
 
-func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent) (*events.SessionEvent, *dialogueHistory, error) {
+func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent, claude bool) (*events.SessionEvent, *dialogueHistory, error) {
 	lane.ledger.mu.Lock()
 	defer lane.ledger.mu.Unlock()
 	history, err := s.laneDialogue(lane)
@@ -413,6 +438,12 @@ func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent) 
 	row, err := agent.ProjectUser(agent.UserObservation{Event: native, NativeDomain: lane.session.Recovery.RuntimeUID}, nil)
 	if err != nil || row == nil {
 		return nil, nil, err
+	}
+	if claude {
+		row, err = projectClaudeUser(lane.session, history, native, row)
+		if err != nil || row == nil {
+			return nil, nil, err
+		}
 	}
 	projected, err := s.projectDialogue(lane.session, history, event.EventBase, event.Source(), *row)
 	return projected, history, err

@@ -52,6 +52,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 			"executable": peer.Executable,
+			"args":       []any{"--replay-user-messages=false"},
 			"env": testpeer.RuntimeEnv(map[string]string{
 				"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir(),
 			}),

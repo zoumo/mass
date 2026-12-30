@@ -204,6 +204,7 @@ type lane struct {
 	source              events.Source
 	queue               *deliveryQueue
 	submissionReserved  bool
+	orderSubmitted      bool
 	historyLookahead    int // dequeued lookahead still charged to the queue, under Service.mu
 	done                chan struct{}
 	err                 error
@@ -989,6 +990,12 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			s.streamEnded(ctx, run, binding, err)
 			return
 		}
+		if run.provider == "claude" && claudeNativeHandoffContext(e.Event) {
+			if e.Event.Type() == string(agent.EventSessionNativeEvent) {
+				continue
+			}
+			e.Event = e.Event.WithoutNative()
+		}
 		route := e.Route()
 		s.mu.Lock()
 		pending := run.pending[addressKey(runtime.Address{Namespace: route.Namespace, SessionName: route.SessionName})]
@@ -1046,7 +1053,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		// Standalone observations occupy the ordered queue without consuming
 		// its business overload budget. The incoming entry is already charged.
 		businessOverload, pendingDiagnostic := s.checkDeliveryBudgetLocked(ctx, run, l, entry)
-		if pendingDiagnostic != nil || !l.offer(entry) {
+		if pendingDiagnostic != nil || l.orderSubmitted || !l.offer(entry) {
 			retained := binding.pauseLocked(entry, l, nil)
 			retained.diagnostic = pendingDiagnostic
 			backpressure := !businessOverload && !l.overloaded
@@ -1268,7 +1275,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		}
 		if e.Type() == string(agent.EventUserMessage) {
 			projected, history, err := s.prepareDialogueDelivery(ctx, run, l, func() (*events.SessionEvent, *dialogueHistory, error) {
-				return s.prepareUserObservation(l, e)
+				return s.prepareUserObservation(l, e, run.provider == "claude")
 			})
 			if err != nil {
 				s.fail(l, err)

@@ -86,6 +86,17 @@ func (session *Session) SubmitUserInput(ctx context.Context, request agent.UserS
 	return result, MapError(err)
 }
 
+func (session *Session) UserCapabilities(operation agent.UserInputOperation) agent.UserCapabilities {
+	select {
+	case <-session.ready:
+		if reporter, ok := session.native.(agent.UserCapabilityReporter); ok {
+			return reporter.UserCapabilities(operation)
+		}
+	default:
+	}
+	return agent.UserCapabilities{}
+}
+
 // Force archive makes one best-effort interrupt even when observation failed.
 func (session *Session) InterruptForArchive(ctx context.Context) {
 	if session.ready != nil {

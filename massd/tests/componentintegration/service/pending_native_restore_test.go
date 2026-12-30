@@ -94,6 +94,9 @@ func TestPendingNativeRestorePeer(t *testing.T) {
 			os.Exit(2)
 		}
 	}
+	echo := func(input map[string]any) {
+		send(map[string]any{"type": "user", "session_id": sessionID, "uuid": input["uuid"], "isReplay": true, "message": input["message"]})
+	}
 	reply := func(id, body any) {
 		send(map[string]any{
 			"type":     "control_response",
@@ -228,6 +231,7 @@ func TestPendingNativeRestorePeer(t *testing.T) {
 				os.Exit(10)
 			}
 			mark("input", "one explicit resume input")
+			echo(v)
 			if _, err := os.Stat(filepath.Join(dir, "hold-resume-answer")); err == nil {
 				for {
 					if _, err := os.Stat(filepath.Join(dir, "release-resume-answer")); err == nil {
@@ -250,6 +254,7 @@ func TestPendingNativeRestorePeer(t *testing.T) {
 			os.Exit(7)
 		}
 		mark("input", "one explicit input")
+		echo(v)
 		send(map[string]any{"type": "assistant", "session_id": sessionID, "user_message_uuid": v["uuid"], "message": map[string]any{"id": "first-answer", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "durable original answer", "apiBlockIndex": 0}}}})
 		send(map[string]any{"type": "result", "subtype": "success", "session_id": sessionID, "user_message_uuid": v["uuid"], "uuid": "first-result"})
 		send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
@@ -444,6 +449,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 		for _, event := range followup {
 			switch payload := event.Payload().(type) {
 			case agent.DialogueUser:
+				require.Equal(t, agent.DialogueUserSourceNative, payload.Source)
 				require.Equal(t, []events.ContentBlock{events.Text("explicit resume input")}, payload.Content)
 			case events.AgentMessage:
 				require.Equal(t, []events.ContentBlock{events.Text("resume answer")}, payload.Content)

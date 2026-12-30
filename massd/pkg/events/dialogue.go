@@ -17,6 +17,7 @@ type InputJournal struct {
 	Request     agent.UserSubmitRequest   `json:"request"`
 	NativeID    string                    `json:"nativeId"`
 	Generation  uint64                    `json:"generation"`
+	WireDigest  string                    `json:"wireDigest,omitempty"`
 	Result      *agent.InputReceipt       `json:"result,omitempty"`
 	Submitted   *agent.InputSubmittedFact `json:"submitted,omitempty"`
 	ErrorCode   string                    `json:"errorCode,omitempty"`

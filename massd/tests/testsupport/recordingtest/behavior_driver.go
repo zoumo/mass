@@ -91,6 +91,9 @@ type behaviorDriver struct {
 
 	permissionReceipt string
 	legacyCodexResume bool
+	claudeProfile     behaviorClaudeProfile
+	claudeInputs      []behaviorClaudeInput
+	phaseInputs       int
 }
 
 func (d *behaviorDriver) startDaemon(name string) {
@@ -129,12 +132,16 @@ func (d *behaviorDriver) startDaemon(name string) {
 	}
 	t.Cleanup(d.stop)
 	d.api = api
+	launch := map[string]any{
+		"executable": d.launcher, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(d.env),
+	}
+	if d.plan.Provider == "claude" && d.claudeProfile != claudeNativeEcho {
+		launch["args"] = []any{"--replay-user-messages=false"}
+	}
 	var rt resource.Runtime
 	require.NoError(t, api.CreateRuntime(d.ctx, resource.Runtime{
 		Metadata: resource.Metadata{Name: "recording"},
-		Spec: resource.RuntimeSpec{Type: d.plan.Provider, Config: runtime.Config{"launch": map[string]any{
-			"executable": d.launcher, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(d.env),
-		}}},
+		Spec:     resource.RuntimeSpec{Type: d.plan.Provider, Config: runtime.Config{"launch": launch}},
 	}, &rt))
 	require.NoError(t, api.StartRuntime(d.ctx, "recording", &rt))
 	require.Equal(t, "running", rt.Status.State)
@@ -170,8 +177,8 @@ func (d *behaviorDriver) create(spec resource.SessionSpec, initial string) resou
 	var session resource.Session
 	if initial != "" {
 		var result resource.SessionCreated
-		input := behaviorInput(initial)
-		require.NoError(t, d.api.CreateSessionWithInput(d.ctx, resource.SessionCreateInput{Metadata: metadata, Spec: spec, InitialInput: new(input.WithID())}, &result))
+		input := behaviorInput(initial).WithID()
+		require.NoError(t, d.api.CreateSessionWithInput(d.ctx, resource.SessionCreateInput{Metadata: metadata, Spec: spec, InitialInput: &input}, &result))
 		require.NotNil(t, result.InitialInputReceipt)
 		d.sent(*result.InitialInputReceipt, input)
 		session = result.Session
@@ -191,7 +198,18 @@ func (d *behaviorDriver) sent(receipt runtime.InputReceipt, input runtime.Input)
 	require.NotEmpty(d.t, receipt.Submission)
 	require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.Sent)
 	d.facts.Inputs++
-	d.prompts = append(d.prompts, contentText(input.Content))
+	if d.claudeProfile != "" {
+		require.NotEmpty(d.t, input.InputID)
+		require.Equal(d.t, input.InputID, receipt.InputID)
+		require.Equal(d.t, agent.InputApplied, receipt.Result)
+		d.claudeInputs = append(d.claudeInputs, behaviorClaudeInput{
+			input: input, local: d.claudeProfile == claudeVerifiedNoEcho || d.claudeProfile == claudeCapturedInit && d.phaseInputs == 0,
+			native: d.claudeProfile == claudeNativeEcho,
+		})
+		d.phaseInputs++
+	} else {
+		d.prompts = append(d.prompts, contentText(input.Content))
+	}
 }
 
 func (d *behaviorDriver) send(ref resource.SessionRef, prompt string) {
@@ -244,16 +262,6 @@ func behaviorHistoryMessages(history []events.SessionEvent, imported, codex bool
 		}
 	}
 	return messages
-}
-
-func behaviorUserTexts(messages []behaviorMessage) []string {
-	var users []string
-	for _, message := range messages {
-		if message.Role == "user" {
-			users = append(users, message.Text)
-		}
-	}
-	return users
 }
 
 func (d *behaviorDriver) wait(ref resource.SessionRef, poll func(resource.Session, []events.SessionEvent) bool) []events.SessionEvent {
@@ -478,6 +486,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 	case "session.resume-with-context", "config.replace-system-instruction-at-resume":
 		d.close(ref)
 		d.phase("resume")
+		d.phaseInputs = 0
 		initial := behaviorInput(second)
 		options := resource.SessionResume{Prompt: &initial}
 		if key == "config.replace-system-instruction-at-resume" {
@@ -490,6 +499,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 			history = d.instructionReply(ref, history, secondReply)
 			d.close(ref)
 			d.phase("restore")
+			d.phaseInputs = 0
 			prompt := "Read this attachment’s current system instructions. What is the current instruction marker? Output only the marker from the current instructions. Do not reuse past answers."
 			require.NotContains(t, prompt, firstReply)
 			restore := behaviorInput(prompt)
@@ -508,7 +518,31 @@ func (d *behaviorDriver) run() behaviorFacts {
 			return ok && coverage.Status == agent.HistoryCoverageGap && coverage.Reason == "missing_initial_turns_page"
 		}), "a legacy resume without a turns page must report the coverage gap")
 	}
-	requireSubsequence(t, behaviorUserTexts(recordedMessages(history)), d.prompts)
+	closedFollowUp := d.claudeProfile != "" && followUp
+	var legacyMessages []behaviorMessage
+	if closedFollowUp {
+		d.close(ref)
+		history = d.events(ref)
+		d.stop()
+		d.checkClaudeWAL(ref, history)
+	}
+	if d.claudeProfile != "" {
+		var replies []string
+		if followUp {
+			replies = []string{firstReply, secondReply}
+		}
+		var err error
+		legacyMessages, err = compareBehaviorClaudeHistory(history, d.facts.SessionID, d.claudeInputs, replies)
+		require.NoError(t, err)
+	} else {
+		var users []string
+		for _, message := range recordedMessages(history) {
+			if message.Role == "user" {
+				users = append(users, message.Text)
+			}
+		}
+		requireSubsequence(t, users, d.prompts)
+	}
 	if key == "history.read-main-messages" {
 		d.close(ref)
 		d.stop()
@@ -560,13 +594,16 @@ func (d *behaviorDriver) run() behaviorFacts {
 			require.NoError(t, d.api.GetRuntime(d.ctx, "recording", &rt))
 			require.Equal(t, "stopped", rt.Status.State)
 		}
-	} else {
+	} else if !closedFollowUp {
 		d.close(ref)
 	}
 	if key == "session.stop-core" || key == "session.close-and-release" {
 		require.Error(t, d.api.SendPrompt(d.ctx, ref, behaviorInput("This input must be rejected.").WithID(), nil))
 	}
 	d.facts.Messages = behaviorHistoryMessages(history, d.facts.Loaded, d.plan.Provider == "codex")
+	if d.claudeProfile != "" && !d.facts.Loaded {
+		d.facts.Messages = legacyMessages
+	}
 	d.stop()
 	return d.facts
 }
@@ -748,11 +785,19 @@ func (d *behaviorDriver) afterProgress(ref resource.SessionRef, observer *client
 
 func (d *behaviorDriver) observeAssistant(observer *client.Subscription, ref resource.SessionRef, marker string) {
 	d.t.Helper()
+	var turn []events.SessionEvent
 	for {
 		event, err := observer.Next(d.ctx)
 		require.NoError(d.t, err, "observe persistent assistant result")
 		require.Equal(d.t, ref.SessionID, event.SessionID)
+		if d.claudeProfile != "" {
+			turn = append(turn, event)
+		}
 		if message, ok := event.Payload().(events.AgentMessage); ok && strings.Contains(contentText(message.Content), marker) {
+			if d.claudeProfile != "" {
+				_, err := compareBehaviorClaudeHistory(turn, d.facts.SessionID, d.claudeInputs[len(d.claudeInputs)-1:], []string{marker})
+				require.NoError(d.t, err, "live subscription")
+			}
 			return
 		}
 	}

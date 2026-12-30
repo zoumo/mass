@@ -84,6 +84,8 @@ Standalone and ordinary shared `massd` check for missing `codex` and `claude` Ru
 
 An empty `RuntimeConfig` launches the selected CLI on the daemon host. Codex defaults to `app-server` over stdio. Both Codex and Claude accept a `launch` object with an absolute `executable`, optional absolute `dir`, `args`, `env` and `envFrom`. Without `executable`, each cold start rechecks the first matching entry on the daemon's `PATH` for trust, without an extra discovery version probe. If a GUI or service did not inherit a new PATH directory, restart the daemon with the updated environment or configure a trusted absolute executable yourself. `--executable` selects launch mode and preserves other launch fields.
 
+MASS requests Claude's native user-message replay on new attachments. A confirmed replay of a MASS input displays the original question, not any handoff background. A successful send without a matching observation does not establish a native user message. To opt out, set `launch.args` to include `--replay-user-messages=false` and start a new Runtime run. Opting out can leave inputs absent from ordinary chat history when the SDK cannot verify that the CLI operates without echoes.
+
 Codex can also launch a listener or connect to an existing server. Use one mode per configuration. A listener accepts an absolute Unix socket URL or a loopback IP with a port and no path. Set `listen` directly and omit transport flags from `args`. Connections accept Unix sockets, loopback WS and verified WSS. Omit user information, queries and fragments. Stopping a connected Runtime closes its connection and leaves the external server running. Session paths refer to the Agent host.
 
 ```sh

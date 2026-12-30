@@ -570,20 +570,53 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.Equal(t, "step1="+targetProgress[1]+"\n", string(previous))
 	require.NoError(t, os.WriteFile(targetPath, append(previous, []byte("step2="+targetProgress[2]+"\n")...), 0o600))
 	result := "Appended step2=" + targetProgress[2] + " to " + targetTask[1]
+	rawSubscription, err := rpc.Subscribe(ctx, ref)
+	require.NoError(t, err)
+	defer rawSubscription.Close()
+	second.Emit(map[string]any{
+		"type": "user", "session_id": switched.Status.NativeID, "uuid": uuid.NewString(), "isReplay": true, "isSynthetic": true, "message": second.Params["message"],
+	})
 	emitHandoffClaudeReply(second, switched.Status.NativeID, result)
 	if acknowledge {
 		require.NoError(t, <-sent)
 	}
 	waitHandoffHistory(t, rpc, ref, result)
+	continuationEvents := 0
 	for {
 		event, err := subscription.Next(ctx)
 		require.NoError(t, err)
+		if user, ok := event.Payload().(agent.DialogueUser); ok && user.InputID == continuation.InputID {
+			continuationEvents++
+			require.Equal(t, ref.SessionID, event.SessionID)
+			require.Equal(t, switched.Status.NativeID, user.Root)
+			require.Equal(t, agent.DialogueUserSourceNative, user.Source)
+			require.Equal(t, continuation.Content, user.Content, "handoff background must not be displayed as user input")
+		}
 		message, ok := event.Payload().(agent.AgentMessage)
 		if ok && len(message.Content) == 1 && message.Content[0].Text != nil && message.Content[0].Text.Text == result {
 			require.Equal(t, ref.SessionID, event.SessionID)
 			break
 		}
 	}
+	require.Equal(t, 1, continuationEvents, "the native echo must appear once, before the target reply")
+	rawContinuationEvents := 0
+	for {
+		event, err := rawSubscription.Next(ctx)
+		require.NoError(t, err)
+		raw, err := json.Marshal(event)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "MASS continuation context", "raw subscriptions must not expose the handoff envelope")
+		if user, ok := event.Payload().(agent.DialogueUser); ok && user.InputID == continuation.InputID {
+			rawContinuationEvents++
+		}
+		if message, ok := event.Payload().(agent.AgentMessage); ok && len(message.Content) == 1 &&
+			message.Content[0].Text != nil && message.Content[0].Text.Text == result {
+			require.NotNil(t, event.Native, "ordinary assistant raw data remains available")
+			break
+		}
+	}
+	require.Equal(t, 1, rawContinuationEvents)
+	require.NoError(t, rawSubscription.Close())
 	finished, err := os.ReadFile(filepath.Join(source.CWD, taskFile))
 	require.NoError(t, err)
 	require.Equal(t, "step1="+nonce+"\nstep2="+nonce+"\n", string(finished))
@@ -895,6 +928,9 @@ func handoffCodexMessage(call fixture.ConfigNativeCall, id, key, message string)
 
 func emitHandoffClaudeReply(call fixture.ConfigNativeCall, id, message string) {
 	link := call.Params["uuid"]
+	call.Emit(map[string]any{
+		"type": "user", "session_id": id, "uuid": link, "isReplay": true, "message": call.Params["message"],
+	})
 	call.Emit(map[string]any{
 		"type": "assistant", "session_id": id, "user_message_uuid": link,
 		"message": map[string]any{"id": uuid.NewString(), "role": "assistant", "content": []any{map[string]any{"type": "text", "text": message, "apiBlockIndex": 0}}},

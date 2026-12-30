@@ -126,6 +126,7 @@ type flowCase struct {
 	project            string
 	initialInput       bool
 	legacyClaudeInput  bool
+	legacyClaudeNoEcho bool
 	legacyPermissions  bool
 	ignoreStreamKinds  bool
 	expectPermission   bool
@@ -496,7 +497,11 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			_ = h.diagnostic.save()
 		}
 	}()
-	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"launch": map[string]any{"executable": executable, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}}}}, &rt))
+	launch := map[string]any{"executable": executable, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}
+	if c.legacyClaudeNoEcho {
+		launch["args"] = []any{"--replay-user-messages=false"}
+	}
+	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"launch": launch}}}, &rt))
 	require.NoError(t, api.StartRuntime(h.ctx, "recording", &rt))
 	require.Equal(t, "running", rt.Status.State)
 	if h.diagnostic != nil {
@@ -889,6 +894,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 	require.NoError(h.t, os.WriteFile(peer, []byte(script), 0o700))
 	var executable string
 	if c.provider == "claude" {
+		c.legacyClaudeNoEcho = true
 		require.NotEmpty(h.t, plan.CLIVersion)
 		executable = filepath.Join(session, "claude-mock-launcher")
 		capture, err := readClaudeReplayCapture(material, plan.Project, c.legacyClaudeInput)

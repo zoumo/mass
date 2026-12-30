@@ -16,6 +16,14 @@ import (
 var nativeSessionID = "44444444-4444-4444-8444-444444444444"
 
 func main() {
+	version := clipeer.VersionNumber
+	if override := os.Getenv("PEER_CLI_VERSION"); override != "" {
+		version = override
+		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			fmt.Printf("%s (Claude Code)\n", version)
+			return
+		}
+	}
 	if clipeer.Version() {
 		return
 	}
@@ -33,9 +41,14 @@ func main() {
 	record := json.NewEncoder(log)
 	cwd, _ := os.Getwd()
 	explicit := os.Getenv("EXPLICIT_CREATE") == "1"
+	emitReplay := os.Getenv("PEER_EMIT_REPLAY") == "1"
+	replayEnabled := false
 	resumed := false
 	var appendPrompt, snapshotArg string
 	for _, arg := range os.Args[1:] {
+		if arg == "--replay-user-messages" {
+			replayEnabled = true
+		}
 		if arg == "--resume" || strings.HasPrefix(arg, "--resume=") {
 			resumed = true
 		}
@@ -52,6 +65,9 @@ func main() {
 			snapshotArg = value
 		}
 	}
+	if emitReplay && !replayEnabled {
+		panic("missing Claude replay switch")
+	}
 	if clipeer.AwaitingClaim() {
 		nativeSessionID = uuid.NewString()
 	}
@@ -61,7 +77,7 @@ func main() {
 		}
 	}
 	init := func() {
-		send(map[string]any{"type": "system", "subtype": "init", "session_id": nativeSessionID, "cwd": cwd, "claude_code_version": clipeer.VersionNumber})
+		send(map[string]any{"type": "system", "subtype": "init", "session_id": nativeSessionID, "cwd": cwd, "claude_code_version": version})
 		if !resumed {
 			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": nativeSessionID, "state": "idle"})
 		}
@@ -122,6 +138,16 @@ func main() {
 			panic(err)
 		}
 		send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": nativeSessionID, "state": "running"})
+		if emitReplay {
+			echo := func(id, content string) {
+				send(map[string]any{"type": "user", "session_id": nativeSessionID, "isReplay": true, "uuid": id,
+					"message": map[string]any{"role": "user", "content": content}})
+			}
+			echo(uuid.NewString(), text)
+			echo(link, "wrong content for this attempt")
+			echo(link, text)
+			echo(link, text)
+		}
 		if strings.HasPrefix(text, "linkage-") {
 			linkage(send, text, n, link, previous)
 			previous = link
