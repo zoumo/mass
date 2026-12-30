@@ -61,29 +61,30 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	instruction := "Two steps for " + taskFile + ": first save a new nonce as step1=<nonce>; next append step2=<same nonce>. Do only step 1 now."
 	oldInput := runtime.Input{InputID: "handoff-step-one", Content: []events.ContentBlock{events.Text(instruction)}}
 	sent := make(chan error, 1)
-	userMarker := "SYNTHETIC_USER_CREDENTIAL"
-	go func() {
-		sent <- rpc.SendPrompt(ctx, ref, runtime.Input{InputID: "handoff-private-user", Content: []events.ContentBlock{events.Text("Authorization: Bearer " + userMarker)}}, nil)
-	}()
-	credential := source.Next(t)
-	require.Equal(t, "turn/start", credential.Method)
-	credentialTurn := map[string]any{"id": "private-turn", "status": "inProgress", "items": []any{}}
-	credential.Respond(map[string]any{"turn": credentialTurn})
-	require.NoError(t, <-sent)
-	credential.Notify("turn/started", map[string]any{"threadId": source.ID, "turn": credentialTurn})
-	credential.Notify("thread/status/changed", map[string]any{"threadId": source.ID, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
-	require.Eventually(t, func() bool {
-		var current resource.Session
-		return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Running
-	}, 3*time.Second, 10*time.Millisecond)
-	credential.Notify("turn/completed", map[string]any{
-		"threadId": source.ID, "turn": map[string]any{"id": "private-turn", "status": "completed", "items": []any{}},
-	})
-	credential.Notify("thread/status/changed", map[string]any{"threadId": source.ID, "status": map[string]any{"type": "idle"}})
-	require.Eventually(t, func() bool {
-		var current resource.Session
-		return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
-	}, 3*time.Second, 10*time.Millisecond)
+	journalMarker, journalNoShare := "SYNTHETIC_JOURNAL_JSON", "SYNTHETIC_JOURNAL_NO_SHARE"
+	for _, text := range []string{handoffSyntheticCredential(journalMarker), "请不要外传：" + journalNoShare} {
+		input := runtime.Input{InputID: "handoff-private-" + uuid.NewString(), Content: []events.ContentBlock{events.Text(text)}}
+		go func() { sent <- rpc.SendPrompt(ctx, ref, input, nil) }()
+		privatePrompt := source.Next(t)
+		require.Equal(t, "turn/start", privatePrompt.Method)
+		privateTurn := map[string]any{"id": input.InputID, "status": "inProgress", "items": []any{}}
+		privatePrompt.Respond(map[string]any{"turn": privateTurn})
+		require.NoError(t, <-sent)
+		privatePrompt.Notify("turn/started", map[string]any{"threadId": source.ID, "turn": privateTurn})
+		privatePrompt.Notify("thread/status/changed", map[string]any{"threadId": source.ID, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
+		require.Eventually(t, func() bool {
+			var current resource.Session
+			return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Running
+		}, 3*time.Second, 10*time.Millisecond)
+		privatePrompt.Notify("turn/completed", map[string]any{
+			"threadId": source.ID, "turn": map[string]any{"id": input.InputID, "status": "completed", "items": []any{}},
+		})
+		privatePrompt.Notify("thread/status/changed", map[string]any{"threadId": source.ID, "status": map[string]any{"type": "idle"}})
+		require.Eventually(t, func() bool {
+			var current resource.Session
+			return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+		}, 3*time.Second, 10*time.Millisecond)
+	}
 
 	go func() { sent <- rpc.SendPrompt(ctx, ref, oldInput, nil) }()
 	first := source.Next(t)
@@ -104,12 +105,12 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	progress := "Step 1 finished with nonce " + nonce + ". Next append step2=" + nonce + " without replacing step1."
 	handoffCodexMessage(first, source.ID, "first-result", progress)
 	waitHandoffHistory(t, rpc, ref, progress)
-	privateMarker := "SYNTHETIC_PRIVATE_CREDENTIAL"
-	private := "SYNTHETIC_PRIVATE_BEGIN " + strings.Repeat("context ", 160) + "Authorization: Bearer " + privateMarker
+	privateMarker := "SYNTHETIC_ASSISTANT_JSON"
+	private := "SYNTHETIC_PRIVATE_BEGIN " + strings.Repeat("context ", 160) + handoffSyntheticCredential(privateMarker)
 	handoffCodexMessage(first, source.ID, "private-token", private)
 	waitHandoffHistory(t, rpc, ref, private)
-	handoffCodexMessage(first, source.ID, "private-note", "Do not forward: SYNTHETIC_PRIVATE_NOTE")
-	waitHandoffHistory(t, rpc, ref, "Do not forward: SYNTHETIC_PRIVATE_NOTE")
+	handoffCodexMessage(first, source.ID, "private-note", "禁止外传：SYNTHETIC_PRIVATE_NOTE")
+	waitHandoffHistory(t, rpc, ref, "禁止外传：SYNTHETIC_PRIVATE_NOTE")
 	require.Eventually(t, func() bool {
 		var current resource.Session
 		return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Running
@@ -181,8 +182,8 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	nativeText, ok := second.Params["message"].(map[string]any)["content"].(string)
 	require.True(t, ok, "%#v", second.Params["message"])
 	require.True(t, strings.HasSuffix(nativeText, "Current user request:\n继续"), nativeText)
-	for _, omitted := range []string{"Late source message during cleanup", "SYNTHETIC_PRIVATE_BEGIN", privateMarker, "SYNTHETIC_PRIVATE_NOTE", userMarker} {
-		require.NotContains(t, nativeText, omitted)
+	for _, omitted := range []string{"Late source message during cleanup", "SYNTHETIC_PRIVATE_BEGIN", privateMarker, "SYNTHETIC_PRIVATE_NOTE", journalMarker, journalNoShare} {
+		assertHandoffOmission(t, nativeText, omitted)
 	}
 	targetTask := regexp.MustCompile(`Two steps for (handoff-[a-f0-9-]+\.txt):.*next append step2=`).FindStringSubmatch(nativeText)
 	targetProgress := regexp.MustCompile(`Step 1 finished with nonce ([a-f0-9-]+)\. Next append step2=([a-f0-9-]+)`).FindStringSubmatch(nativeText)
@@ -225,6 +226,37 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.NoError(t, rpc.GetSession(ctx, ref, &current))
 	require.Equal(t, switched.Status.NativeID, current.Status.NativeID)
 
+	projectedMarker, projectedNoShare := "SYNTHETIC_PROJECTED_JSON", "SYNTHETIC_PROJECTED_NO_SHARE"
+	for _, example := range []struct{ text, reply string }{
+		{handoffSyntheticCredential(projectedMarker), "Noted confidential value"},
+		{"请不要外传：" + projectedNoShare, "Noted sharing restriction"},
+	} {
+		input := runtime.Input{InputID: "projected-" + uuid.NewString(), Content: []events.ContentBlock{events.Text(example.text)}}
+		require.NoError(t, rpc.SendPrompt(ctx, ref, input, nil))
+		outbound := target.Next(t)
+		require.Equal(t, "user", outbound.Method)
+		require.Equal(t, example.text, outbound.Params["message"].(map[string]any)["content"])
+		emitHandoffClaudeReply(outbound, switched.Status.NativeID, example.reply)
+		require.Eventually(t, func() bool {
+			var page store.HistoryPage
+			if rpc.History(ctx, ref, store.HistoryQuery{Types: []string{events.DialogueUserType}, Limit: 30}, &page) != nil {
+				return false
+			}
+			for _, event := range page.Events {
+				if user, ok := event.Payload().(agent.DialogueUser); ok && user.InputID == input.InputID &&
+					user.CountsAsMainlineHuman() && user.Root == switched.Status.NativeID &&
+					len(user.Content) == 1 && user.Content[0].Text != nil && user.Content[0].Text.Text == example.text {
+					return true
+				}
+			}
+			return false
+		}, 5*time.Second, 10*time.Millisecond)
+	}
+	require.Eventually(t, func() bool {
+		var current resource.Session
+		return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+	}, 3*time.Second, 10*time.Millisecond)
+
 	targetPID := handoffPeerPID(t, target)
 	writeHandoffClaudeHistory(t, targetConfig, target.CWD, switched.Status.NativeID)
 	back := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "agent")
@@ -234,6 +266,22 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.Equal(t, "released", back.SourceCleanup)
 	require.ErrorIs(t, syscall.Kill(targetPID, 0), syscall.ESRCH, "old dedicated Claude process must have exited and been reaped")
 	require.NoError(t, syscall.Kill(sourcePID, 0), "the shared Codex Core must remain alive")
+	go func() {
+		sent <- rpc.SendPrompt(ctx, ref, runtime.Input{InputID: "handoff-return-context", Content: []events.ContentBlock{events.Text("继续")}}, nil)
+	}()
+	returnPrompt := source.Next(t)
+	require.Equal(t, "turn/start", returnPrompt.Method)
+	returnText := returnPrompt.Params["input"].([]any)[0].(map[string]any)["text"].(string)
+	require.Contains(t, returnText, result)
+	assertHandoffOmission(t, returnText, projectedMarker)
+	assertHandoffOmission(t, returnText, projectedNoShare)
+	t.Logf("A return outbound: %q", returnText)
+	returnPrompt.Respond(map[string]any{"turn": map[string]any{"id": "handoff-return", "status": "inProgress", "items": []any{}}})
+	require.NoError(t, <-sent)
+	returnPrompt.Notify("turn/completed", map[string]any{
+		"threadId": source.ID, "turn": map[string]any{"id": "handoff-return", "status": "completed", "items": []any{}},
+	})
+	returnPrompt.Notify("thread/status/changed", map[string]any{"threadId": source.ID, "status": map[string]any{"type": "idle"}})
 
 	again := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "next", "--without-history")
 	require.True(t, again.Resumed)
@@ -244,8 +292,8 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.Equal(t, "unchanged", noOp.History)
 	require.Equal(t, "notNeeded", noOp.SourceCleanup)
 	require.Error(t, rpc.SendPrompt(ctx, ref, continuation, nil))
-	require.Equal(t, 2, strings.Count(strings.Join(source.Trace(), "\n"), `"method":"turn/start"`))
-	require.Equal(t, 1, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
+	require.Equal(t, 4, strings.Count(strings.Join(source.Trace(), "\n"), `"method":"turn/start"`))
+	require.Equal(t, 3, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
 	go func() {
 		sent <- rpc.SendPrompt(ctx, resource.SessionRef{SessionID: sibling.Status.SessionID}, runtime.Input{Content: []events.ContentBlock{events.Text("Sibling still works")}}.WithID(), nil)
 	}()
@@ -254,6 +302,17 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.Equal(t, sibling.Status.NativeID, siblingPrompt.Params["threadId"])
 	siblingPrompt.Respond(map[string]any{"turn": map[string]any{"id": "sibling-turn", "status": "inProgress", "items": []any{}}})
 	require.NoError(t, <-sent)
+}
+
+func handoffSyntheticCredential(marker string) string {
+	return `{"password":"` + marker + `"}`
+}
+
+func assertHandoffOmission(t *testing.T, outbound, marker string) {
+	t.Helper()
+	if strings.Contains(outbound, marker) {
+		t.Errorf("disallowed synthetic history marker reached the native outbound input: %s", marker)
+	}
 }
 
 func TestSessionHandoffWithoutHistoryStillSendsNewInput(t *testing.T) {

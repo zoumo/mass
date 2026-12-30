@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,21 +14,27 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 func TestSessionHandoffRejectsQueuedOldCloseAndArchive(t *testing.T) {
 	for _, test := range []struct {
-		name string
-		mode closeMode
+		name      string
+		mode      closeMode
+		readFault bool
 	}{
 		{name: "close", mode: closeOnly},
 		{name: "archiveForce", mode: archiveForce},
+		{name: "closeReadFailure", mode: closeOnly, readFault: true},
+		{name: "archiveForceReadFailure", mode: archiveForce, readFault: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			driver := &exitFixtureDriver{}
 			svc, _, old, _ := exitFixture(t, driver)
+			fault := &handoffCloseReadFault{MetaStore: svc.meta, err: errors.New("injected original-route read failure")}
+			svc.meta = fault
 			ref := resource.SessionRef{SessionID: old.session.Status.SessionID}
 			unlock, err := svc.sessionOperation(ref.SessionID)
 			require.NoError(t, err)
@@ -43,15 +51,167 @@ func TestSessionHandoffRejectsQueuedOldCloseAndArchive(t *testing.T) {
 				return svc.sessionOps[ref.SessionID].users == 2
 			}, time.Second, time.Millisecond)
 			target := switchExitFixture(t, svc, old)
+			fault.next.Store(test.readFault)
 			unlock()
-			require.ErrorIs(t, <-done, runtime.ErrFailedPrecondition)
+			operationErr := <-done
 			current, err := svc.meta.GetSession(ref)
 			require.NoError(t, err)
 			require.Equal(t, target, current)
+			if test.readFault {
+				require.ErrorIs(t, operationErr, fault.err)
+			} else {
+				require.ErrorIs(t, operationErr, runtime.ErrFailedPrecondition)
+			}
 			require.Zero(t, driver.closes.Load())
 			retry, err := svc.sessionOperation(ref.SessionID)
 			require.NoError(t, err, "rejected operation must release its admission fence")
 			retry()
+		})
+	}
+}
+
+type handoffCloseReadFault struct {
+	metastore.MetaStore
+	next atomic.Bool
+	err  error
+}
+
+func (fault *handoffCloseReadFault) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if fault.next.Swap(false) {
+		return resource.Session{}, fault.err
+	}
+	return fault.MetaStore.GetSession(ref)
+}
+
+func TestSessionHandoffRejectsExitBetweenReturnPrecheckAndCommit(t *testing.T) {
+	driver := &exitFixtureDriver{}
+	svc, run, old, native := exitFixture(t, driver)
+	run.runtimeName, run.runtimeUID, run.generation = old.session.Spec.RuntimeRef, "source-runtime", 1
+	target := switchExitFixture(t, svc, old)
+	ref := resource.SessionRef{SessionID: target.Status.SessionID}
+	options := resource.SessionHandoff{RuntimeRef: run.runtimeName, Generation: target.Metadata.Generation}
+	native.SessionID = old.session.Status.NativeID
+	svc.mu.Lock()
+	eligibleBeforeExit := canReactivateHandoffLane(old, native.SessionID)
+	old.processExited = true
+	_, _, err := svc.commitHandoff(ref, target, options, run, old, nil, native, old.session.Spec.SessionSpec, events.Idle, resource.HandoffHistory{}, 0)
+	svc.mu.Unlock()
+	require.True(t, eligibleBeforeExit)
+	require.ErrorContains(t, err, "handoff_target_conflict")
+	current, err := svc.meta.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, target, current)
+	require.Zero(t, driver.closes.Load())
+}
+
+type handoffBlockedSubmission struct {
+	runtime.Session
+	nativeID string
+	started  chan struct{}
+	finish   chan bool
+}
+
+func (peer handoffBlockedSubmission) SubmitUserInput(ctx context.Context, request agent.UserSubmitRequest) (agent.UserSubmitResult, error) {
+	close(peer.started)
+	if !<-peer.finish {
+		return agent.UserSubmitResult{}, errors.New("test canceled pending submission")
+	}
+	result, err := (dialogueSubmitter{sent: func(agent.UserSubmitRequest) {}}).SubmitUserInput(ctx, request)
+	result.Submitted.Root = peer.nativeID
+	return result, err
+}
+
+func (handoffBlockedSubmission) Cancel(context.Context) (runtime.CancelReceipt, error) {
+	return runtime.CancelReceipt{Result: "controlAcknowledged"}, nil
+}
+
+type handoffTargetSubmission struct {
+	runtime.Session
+	inputs chan runtime.Input
+}
+
+func (peer handoffTargetSubmission) SendPrompt(_ context.Context, input runtime.Input) (runtime.InputReceipt, error) {
+	peer.inputs <- input
+	return runtime.InputReceipt{Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: new(true)}}, nil
+}
+
+func TestSessionHandoffRetainsQueueWhileOldSubmissionIsAdmitted(t *testing.T) {
+	for _, exited := range []bool{false, true} {
+		name := "interrupt"
+		if exited {
+			name = "already-exited"
+		}
+		t.Run(name, func(t *testing.T) {
+			driver := &exitFixtureDriver{}
+			svc, run, old, native := exitFixture(t, driver)
+			run.runtimeName = old.session.Spec.RuntimeRef
+			old.ledger = &dialogueState{}
+			peer := handoffBlockedSubmission{Session: old.binding.Session, nativeID: old.session.Status.NativeID, started: make(chan struct{}), finish: make(chan bool, 1)}
+			old.binding.Session = peer
+			unblock := sync.OnceFunc(func() { peer.finish <- false })
+			defer unblock()
+			ref := resource.SessionRef{SessionID: native.SessionID}
+			work := make(chan error, 1)
+			go func() {
+				_, err := svc.SendPrompt(t.Context(), ref, runtime.Input{InputID: "old-admitted", Content: []events.ContentBlock{events.Text("Delayed old user message")}})
+				work <- err
+			}()
+			select {
+			case <-peer.started:
+			case err := <-work:
+				t.Fatalf("old submission rejected: %v", err)
+			case <-time.After(3 * time.Second):
+				t.Fatal("old submission never admitted")
+			}
+			target := switchExitFixture(t, svc, old)
+			targetPeer := handoffTargetSubmission{inputs: make(chan runtime.Input, 1)}
+			bound := (&sessionBinding{Session: targetPeer}).openedLane(target, events.NewSource())
+			bound.ledger = old.ledger
+			svc.mu.Lock()
+			old.processExited = exited
+			svc.runs[target.Spec.RuntimeRef] = &runBinding{started: true, lanes: map[string]*lane{ref.SessionID: bound}}
+			svc.mu.Unlock()
+			source := handoffSource{run: run, lane: old, route: old.route}
+			cleanup, cancel := context.WithTimeout(t.Context(), time.Second)
+			result := svc.releaseHandoffSource(cleanup, source)
+			cancel()
+			svc.mu.Lock()
+			owned := run.lanes[native.SessionID] == old
+			svc.mu.Unlock()
+			if !owned {
+				unblock()
+				<-work
+				<-old.done
+				t.Fatal("source cleanup retired the queue before the admitted user event could be enqueued")
+			}
+			require.Equal(t, "unconfirmed", result)
+			require.EqualValues(t, 1, driver.closes.Load())
+			current, err := svc.meta.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, target, current)
+
+			continuation, cancel := context.WithTimeout(t.Context(), time.Second)
+			_, err = svc.SendPrompt(continuation, ref, runtime.Input{InputID: "new-target-input", Content: []events.ContentBlock{events.Text("继续")}})
+			cancel()
+			require.NoError(t, err, "the old submission must not hold up work on the new target")
+			require.Equal(t, "继续", (<-targetPeer.inputs).Content[0].Text.Text)
+			peer.finish <- true
+			require.NoError(t, <-work)
+			svc.releaseExitedSession(t.Context(), run, old, native.SessionID, native.Source)
+			select {
+			case <-old.done:
+			case <-time.After(time.Second):
+				t.Fatal("process exit did not retire the original lane after its producer settled")
+			}
+			require.EqualValues(t, 1, driver.closes.Load())
+			_, tail, err := svc.history.CommittedBounds(native.SessionID, "")
+			require.NoError(t, err)
+			last, err := svc.history.ReadCommitted(native.SessionID, tail)
+			require.NoError(t, err)
+			user, ok := last.Payload().(agent.DialogueUser)
+			require.True(t, ok)
+			require.Equal(t, "old-admitted", user.InputID)
+			require.Equal(t, old.session.Status.NativeID, user.Root)
 		})
 	}
 }
