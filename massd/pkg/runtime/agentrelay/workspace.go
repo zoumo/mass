@@ -12,6 +12,7 @@ import (
 
 type LocalWorkspace struct {
 	LaunchDir             string
+	PinnedLaunchDir       string
 	NormalizeLegacyResume bool
 }
 
@@ -35,20 +36,24 @@ func (workspace *LocalWorkspace) prepare(request runtime.OpenRequest, options *a
 			Message: "Session has no verified local working directory",
 		}
 	}
-	if request.ResumeID != "" && request.LoadID == "" && expected == "" && !workspace.NormalizeLegacyResume {
+	unverifiedResume := request.ResumeID != "" && request.LoadID == "" && expected == "" && !workspace.NormalizeLegacyResume
+	if unverifiedResume && workspace.LaunchDir == "" {
 		return "", nil
 	}
-	cwd, err := ResolveLocalCwd(options.Cwd)
+	cwd, err := ResolveLocalCwd(cmp.Or(workspace.LaunchDir, options.Cwd))
 	if err != nil {
 		return "", err
 	}
-	actual := cmp.Or(workspace.LaunchDir, cwd)
-	if expected != "" && (cwd != expected || actual != expected) {
+	if (workspace.PinnedLaunchDir != "" && cwd != workspace.PinnedLaunchDir) ||
+		(expected != "" && cwd != expected) {
 		return "", &runtime.OperationError{
 			Code: "conflict", Reason: "local_workspace_mismatch",
-			Message: "Requested or configured working directory no longer matches the Session",
+			Message: "Effective working directory no longer matches the Session",
 		}
 	}
 	options.Cwd = cwd
-	return actual, nil
+	if unverifiedResume {
+		return "", nil
+	}
+	return cwd, nil
 }

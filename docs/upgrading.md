@@ -36,6 +36,13 @@ in-place upgrade of those MASS directories. The v5-to-v6 wire change alone
 does not require a storage cutover if the data already uses the new formats.
 See the [storage contract](../harness/bindings/storage.md).
 
+If you tested an earlier v6 candidate, preserve its original root or a full
+snapshot taken before the newer binary wrote to it. Earlier candidates that
+lack local working-directory recovery metadata reject Session records with
+that metadata on both backends, even when their format versions match. Run
+the earlier binary only against its untouched root or that pre-write snapshot,
+never against the newer writer's root.
+
 1. Pause intake from all clients and Triggers. Reconcile in-flight inputs and
    delivery effects, then stop the old writers, Core, and `massd`. If using
    the shared instance, stop its launching consumers first and confirm

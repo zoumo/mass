@@ -681,13 +681,22 @@ func TestSessionHandoffRPCRejectsExplicitInvalidPromptID(t *testing.T) {
 
 func registerHandoffPeer(t *testing.T, rpc *client.Client, name string, peer *fixture.ConfigNativePeer) string {
 	t.Helper()
+	return registerHandoffPeerWithDir(t, rpc, name, peer, "")
+}
+
+func registerHandoffPeerWithDir(t *testing.T, rpc *client.Client, name string, peer *fixture.ConfigNativePeer, dir string) string {
+	t.Helper()
 	config := t.TempDir()
+	launch := map[string]any{
+		"executable": peer.Executable,
+		"env":        testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": config}),
+	}
+	if dir != "" {
+		launch["dir"] = dir
+	}
 	value := resource.Runtime{
 		Metadata: resource.Metadata{Name: name},
-		Spec: resource.RuntimeSpec{Type: peer.Kind, Config: runtime.Config{"launch": map[string]any{
-			"executable": peer.Executable,
-			"env":        testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": config}),
-		}}},
+		Spec:     resource.RuntimeSpec{Type: peer.Kind, Config: runtime.Config{"launch": launch}},
 	}
 	require.NoError(t, rpc.CreateRuntime(fixture.Context(t), value, nil))
 	return config

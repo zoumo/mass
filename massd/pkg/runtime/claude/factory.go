@@ -94,7 +94,7 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 	})
 	core := agentrelay.NewCore(provider, agentrelay.Options{
 		Validate:       validateClaudeInput,
-		LocalWorkspace: &agentrelay.LocalWorkspace{LaunchDir: launchDir},
+		LocalWorkspace: &agentrelay.LocalWorkspace{LaunchDir: o.Dir, PinnedLaunchDir: launchDir},
 		Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
 			config, err := claudeMCPServers(spec.MCPServers, environment)
 			options.MCPServers = config.servers
