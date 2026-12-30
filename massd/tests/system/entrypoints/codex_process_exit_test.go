@@ -62,12 +62,12 @@ func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
 				require.NoError(t, client.CreateSession(ctx, session, &original))
 				ref := resource.SessionRef{SessionID: original.Status.SessionID}
 				require.NoError(t, client.CloseSession(ctx, ref, nil))
-				var resumed resource.SessionResumed
-				err := client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: new(input.WithID())}, &resumed)
+				var resumed resource.SessionTransition
+				err := client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: new(input.WithID())}, &resumed)
 				if test.operation == "resume-input" {
 					require.NoError(t, err)
 					require.Equal(t, ref.SessionID, resumed.Status.SessionID)
-					require.NotNil(t, resumed.InitialInputError)
+					require.NotNil(t, resumed.PromptError)
 				} else {
 					require.Error(t, err)
 				}

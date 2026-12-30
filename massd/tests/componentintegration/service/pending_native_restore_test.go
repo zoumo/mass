@@ -353,7 +353,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	defer abandon()
 	resumed := make(chan error, 1)
 	go func() {
-		_, e := svc.ResumeSessionWithOptions(caller, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("explicit resume input")}}})
+		_, e := svc.ResumeSessionWithOptions(caller, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("explicit resume input")}}})
 		resumed <- e
 	}()
 	require.Eventually(t, func() bool {

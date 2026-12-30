@@ -156,7 +156,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.Equal(t, "running", running.Status.State)
 			require.Equal(t, offline, waitSession(failedRef, "offline"))
 			require.Len(t, peerRecords(), 5, "runtime start does not reattach an offline Claude Session")
-			require.ErrorAs(t, client.ResumeSessionWithOptions(ctx, failedRef, resource.SessionResume{InitialInput: new(input("missing material must not send").WithID())}, &resource.SessionResumed{}), &public)
+			require.ErrorAs(t, client.ResumeSessionWithOptions(ctx, failedRef, resource.SessionResume{Prompt: new(input("missing material must not send").WithID())}, &resource.SessionTransition{}), &public)
 			require.Equal(t, "conflict", public.Code)
 			require.Equal(t, resource.SessionReasonRecoveryMissing, public.Reason)
 			missing := waitSession(failedRef, "offline")
@@ -167,7 +167,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.Len(t, peerRecords(), 5, "missing material must not start another Session")
 			fixture.PrepareClaudeSavedSession(t, config, cwd, original.Status.NativeID)
 
-			var resumed resource.SessionResumed
+			var resumed resource.SessionTransition
 			if oldInteraction == "" {
 				require.NoError(t, client.ResumeSession(ctx, failedRef, &resumed.Session))
 				afterResume := readHistory(failedRef, interrupted.facts+1)
@@ -176,8 +176,8 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 				require.Len(t, peerRecords(), 6, "resume without input must not send old work")
 				require.NoError(t, client.SendPrompt(ctx, failedRef, input("fresh input").WithID(), nil))
 			} else {
-				require.NoError(t, client.ResumeSessionWithOptions(ctx, failedRef, resource.SessionResume{InitialInput: new(input("fresh input").WithID())}, &resumed))
-				require.Nil(t, resumed.InitialInputError)
+				require.NoError(t, client.ResumeSessionWithOptions(ctx, failedRef, resource.SessionResume{Prompt: new(input("fresh input").WithID())}, &resumed))
+				require.Nil(t, resumed.PromptError)
 			}
 			require.Equal(t, failedRef.SessionID, resumed.Status.SessionID)
 			require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)

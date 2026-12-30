@@ -743,7 +743,7 @@ func testStopRuntimeSettlesExitedFailedResume(t *testing.T, watcherOnly bool) {
 	subscription, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, subscription.Close()) })
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	select {
 	case <-driver.watcherEntered:
@@ -901,7 +901,7 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	svc.mu.Lock()
 	run := svc.runs["agent"]
@@ -983,11 +983,11 @@ func TestFailedResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 			if !late {
 				exit()
 			}
-			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one new input")}}})
+			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one new input")}}})
 			var public *runtime.OperationError
 			require.ErrorAs(t, err, &public)
 			require.Equal(t, "outcome_unknown", public.Code)
-			require.Nil(t, resumed.InitialInputReceipt)
+			require.Nil(t, resumed.PromptReceipt)
 			if late {
 				_, err = svc.ResumeSession(ctx, ref)
 				require.ErrorIs(t, err, runtime.ErrFailedPrecondition)

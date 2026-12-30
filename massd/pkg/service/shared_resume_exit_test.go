@@ -127,7 +127,7 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 		defer cancel()
 		_ = svc.ReconcileHistory(cleanup, ref)
 	})
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	if bindingWriteFails {
 		require.ErrorIs(t, err, bindingErr)

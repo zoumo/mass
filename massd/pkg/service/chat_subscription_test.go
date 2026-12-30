@@ -177,9 +177,9 @@ func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
 	require.NoError(t, err)
 	defer offline.Close()
 	require.Empty(t, offline.TakeInitial())
-	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
+	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
 	require.NoError(t, err)
-	require.Nil(t, resumed.InputError())
+	require.Nil(t, resumed.PromptError)
 	unblock()
 	select {
 	case completed := <-queried:
@@ -409,9 +409,9 @@ func TestChatSubscriptionDropsRequestsFromRunThatBecomesUnavailable(t *testing.T
 			require.False(t, delivered)
 			_, err = svc.CloseSession(ctx, ref)
 			require.NoError(t, err)
-			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
+			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
 			require.NoError(t, err)
-			require.Nil(t, resumed.InputError())
+			require.Nil(t, resumed.PromptError)
 			svc.mu.Lock()
 			source := svc.runs["agent"].lanes[ref.SessionID].source
 			svc.mu.Unlock()

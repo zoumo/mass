@@ -637,8 +637,8 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 	s.Require().NoError(err)
 	s.Equal(ref.SessionID, resumed.Status.SessionID)
 	s.Equal(original.Metadata.UID, resumed.Metadata.UID)
-	s.Nil(resumed.InitialInputReceipt)
-	s.Nil(resumed.InitialInputError)
+	s.Nil(resumed.PromptReceipt)
+	s.Nil(resumed.PromptError)
 
 	_, err = s.svc.CloseSession(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)

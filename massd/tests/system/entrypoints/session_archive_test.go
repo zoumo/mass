@@ -169,12 +169,12 @@ func (s *entrypointSuite) TestClaudeArchiveResume() {
 	s.call("session.archive", workflowParams{Session: ref}, &session)
 	s.True(session.Spec.Archived)
 	s.EqualValues("offline", session.Status.State)
-	var resumed resource.SessionResumed
+	var resumed resource.SessionTransition
 	s.call("session.resume", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("first")}}}, &resumed)
-	s.Require().NotNil(resumed.InitialInputReceipt)
+	s.Require().NotNil(resumed.PromptReceipt)
 	s.Require().Eventually(func() bool {
 		data, err := os.ReadFile(evidence)
-		return err == nil && strings.Count(string(data), "\n") == 1 && strings.Contains(string(data), resumed.InitialInputReceipt.Submission)
+		return err == nil && strings.Count(string(data), "\n") == 1 && strings.Contains(string(data), resumed.PromptReceipt.Submission)
 	}, time.Second, time.Millisecond)
 	s.call("session.get", workflowParams{Session: ref}, &session)
 	s.False(session.Spec.Archived)

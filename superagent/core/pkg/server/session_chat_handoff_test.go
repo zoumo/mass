@@ -94,17 +94,17 @@ func newChatHandoffSession(t *testing.T, pause string, offline bool, configure f
 			case "session/resume":
 				peer.controls.Add(1)
 				var params struct {
-					Input resource.SessionResume `json:"input"`
+					Prompt *runtime.Input `json:"prompt"`
 				}
-				if json.Unmarshal(req.Params, &params) != nil || params.Input.InitialInput == nil || len(params.Input.InitialInput.Content) != 1 {
+				if json.Unmarshal(req.Params, &params) != nil || params.Prompt == nil || len(params.Prompt.Content) != 1 {
 					return
 				}
 				resumed := session
 				resumed.Status.State = "idle"
 				resumed.Metadata.Generation = 1
 				resumed.Status.AppliedGeneration = 1
-				result = resource.SessionResumed{Session: resumed, InitialInputReceipt: &runtime.InputReceipt{
-					Submission: "chat", Result: "applied", Acceptance: runtime.Acceptance{Sent: new(true)},
+				result = resource.SessionTransition{Session: resumed, PromptReceipt: &runtime.InputReceipt{
+					InputID: params.Prompt.InputID, Submission: "chat", Result: "applied", Acceptance: runtime.Acceptance{Sent: new(true)},
 				}}
 			case "session/prompt", "session/cancel", "session/answer":
 				peer.controls.Add(1)

@@ -60,17 +60,6 @@ func (o *options) printHuman(w io.Writer, raw json.RawMessage, runtimeResource b
 			if _, err := fmt.Fprintf(w, "Generation: %v  Applied generation: %v\n", field(metadata, "generation"), field(status, "appliedGeneration")); err != nil {
 				return err
 			}
-			if history, ok := v["history"].(string); ok {
-				if _, err := fmt.Fprintf(w, "Native ID: %v  Resumed: %v  Continuation context: %s\n", field(status, "nativeId"), field(v, "resumed"), history); err != nil {
-					return err
-				}
-				if v["sourceCleanup"] == "unconfirmed" {
-					_, err := fmt.Fprintln(w, "Warning: source cleanup could not be confirmed; the source may still be running.")
-					return err
-				}
-				_, err := fmt.Fprintf(w, "Source cleanup: %v\n", field(v, "sourceCleanup"))
-				return err
-			}
 			return nil
 		}
 	}

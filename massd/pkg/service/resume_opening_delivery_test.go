@@ -171,7 +171,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			require.NoError(t, broadcast.AddHandler(delivered))
 			result := make(chan error, 1)
 			go func() {
-				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 				result <- err
 			}()
 			select {
@@ -809,7 +809,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 			resumed := make(chan error, 1)
 			go func() {
-				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 				resumed <- err
 			}()
 			awaitPeerResumeStep(t, ctx, d.sent, "native resume did not start")
@@ -956,7 +956,7 @@ func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}
 	result := make(chan error, 1)
 	go func() {
-		_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+		_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &input})
 		result <- err
 	}()
 	awaitPeerResumeStep(t, ctx, d.sent, "native resume did not start")
@@ -976,7 +976,7 @@ func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
 	require.NotZero(t, current.Status.AppliedGeneration)
 	awaitServiceHistory(t, svc, ref, fact)
 
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &input})
 	var rejection *runtime.OperationError
 	require.ErrorAs(t, err, &rejection)
 	require.Equal(t, runtime.ResumeReasonOwnerConflict, rejection.Reason)

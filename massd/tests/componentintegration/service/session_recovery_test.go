@@ -521,7 +521,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			s.meta.failRestoration.Store(tc.status)
 			var options resource.SessionResume
 			if tc.input {
-				options.InitialInput = &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
+				options.Prompt = &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
 			}
 			result, err := s.svc.ResumeSessionWithOptions(ctx, ref, options)
 			s.d.closeErr = nil
@@ -530,8 +530,8 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			public := transport.PublicError(err)
 			s.Equal(tc.code, public.Code)
 			s.Equal(tc.reason, public.Reason)
-			s.Nil(result.InitialInputReceipt)
-			s.Nil(result.InitialInputError)
+			s.Nil(result.PromptReceipt)
+			s.Nil(result.PromptError)
 			current, err := s.svc.GetSession(ref)
 			s.Require().NoError(err)
 			s.Equal(original.Metadata.UID, current.Metadata.UID)

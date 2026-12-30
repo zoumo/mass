@@ -77,9 +77,9 @@ func (api *ticketResumeBoundary) UnarchiveSession(ref resource.SessionRef) (reso
 	return found, err
 }
 
-func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionResumed, error) {
+func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionTransition, error) {
 	if api.targeted(ref) {
-		if input.InitialInput != nil || api.unarchives.Load() > 0 && !api.unarchiveRead.Load() {
+		if input.Prompt != nil || api.unarchives.Load() > 0 && !api.unarchiveRead.Load() {
 			api.unsafeResume.Store(true)
 		}
 		attempt := api.resumes.Add(1)
@@ -88,15 +88,15 @@ func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, r
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
-				return resource.SessionResumed{}, ctx.Err()
+				return resource.SessionTransition{}, ctx.Err()
 			case <-timer.C:
 			}
 		}
 		if api.mode == "retry" && attempt == 1 || api.mode == "slow-retry" && attempt <= 2 {
-			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
+			return resource.SessionTransition{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
 		}
 		if api.mode == "missing-material" {
-			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
+			return resource.SessionTransition{}, &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
 		}
 	}
 	return api.API.ResumeSessionWithOptions(ctx, ref, input)

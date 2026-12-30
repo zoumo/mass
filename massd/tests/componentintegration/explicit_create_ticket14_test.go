@@ -365,11 +365,11 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, got.Status.NativeID+".jsonl"), append(row, '\n'), 0o600))
-	var resumed resource.SessionResumed
-	require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}).WithID())}, &resumed))
-	require.Nil(t, resumed.InputError())
-	require.NotNil(t, resumed.InitialInputReceipt)
-	require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)
+	var resumed resource.SessionTransition
+	require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}).WithID())}, &resumed))
+	require.Nil(t, resumed.PromptError)
+	require.NotNil(t, resumed.PromptReceipt)
+	require.Equal(t, runtime.Bool(true), resumed.PromptReceipt.Acceptance.Sent)
 	var resumedMessage bool
 	for {
 		e, err := observer.Next(fixture.Context(t))

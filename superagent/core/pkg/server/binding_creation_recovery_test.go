@@ -235,7 +235,7 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 				}
 				observed.Status.State, observed.Status.Reason = "idle", ""
 				peer.sessions[key] = observed
-				result = resource.SessionResumed{Session: observed}
+				result = resource.SessionTransition{Session: observed}
 			case "session/prompt":
 				peer.inputs++
 				if peer.acceptPrompts {

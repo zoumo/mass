@@ -471,7 +471,7 @@ func TestTicket03ColdRestartStartsUnknownRuntimeAndResumesSession(t *testing.T) 
 
 	ref := resource.SessionRef{SessionID: original.Status.SessionID}
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("unsupported")}}
-	_, err = svc.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: &input})
+	_, err = svc.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{Prompt: &input})
 	var failure *runtime.OperationError
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, "unsupported", failure.Code)

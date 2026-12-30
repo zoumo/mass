@@ -206,7 +206,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.NoError(t, client.GetSession(ctx, ref, &afterRejection))
 			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
 			require.Equal(t, historyBefore, historyAfter, "a rejected resume must not mutate the original history")
-			var second resource.SessionResumed
+			var second resource.SessionTransition
 			if tc.admission == "" {
 				require.Equal(t, "native_rejected", public.Code)
 				if kind == "claude" {
@@ -222,7 +222,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 				require.Equal(t, offline.Status.SessionID, second.Session.Status.SessionID)
 				require.Equal(t, offline.Metadata.UID, second.Session.Metadata.UID)
 				require.Equal(t, offline.Spec, second.Session.Spec)
-				require.Nil(t, second.InitialInputReceipt)
+				require.Nil(t, second.PromptReceipt)
 			} else {
 				require.Equal(t, "outcome_unknown", public.Code)
 				switch tc.mode {

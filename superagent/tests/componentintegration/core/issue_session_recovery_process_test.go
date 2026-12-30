@@ -66,14 +66,14 @@ func (api *coldPromptDelivery) SendPrompt(ctx context.Context, ref resource.Sess
 	return receipt, err
 }
 
-func (api *coldPromptDelivery) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionResumed, error) {
+func (api *coldPromptDelivery) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionTransition, error) {
 	if api.targeted(ref) {
 		attempt := api.resumes.Add(1)
-		if input.InitialInput != nil {
+		if input.Prompt != nil {
 			api.withInput.Add(1)
 		}
 		if api.reject == "capacity" && attempt == 1 {
-			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
+			return resource.SessionTransition{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
 		}
 	}
 	return api.API.ResumeSessionWithOptions(ctx, ref, input)

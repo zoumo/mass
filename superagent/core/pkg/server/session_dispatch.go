@@ -206,13 +206,13 @@ func classifyPromptAttempt(a sessionpkg.Attempt, receipt runtime.InputReceipt, e
 	return a
 }
 
-func resumeInput(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, input runtime.Input) (resource.SessionResumed, error) {
-	var resumed resource.SessionResumed
-	if err := c.ResumeSessionWithOptions(ctx, bindingSessionRef(b), resource.SessionResume{InitialInput: &input}, &resumed); err != nil {
-		return resource.SessionResumed{}, err
+func resumeInput(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, input runtime.Input) (resource.SessionTransition, error) {
+	var resumed resource.SessionTransition
+	if err := c.ResumeSessionWithOptions(ctx, bindingSessionRef(b), resource.SessionResume{Prompt: &input}, &resumed); err != nil {
+		return resource.SessionTransition{}, err
 	}
 	if !sessionpkg.BindingMatches(b, resumed.Session) {
-		return resource.SessionResumed{}, &runtime.OperationError{
+		return resource.SessionTransition{}, &runtime.OperationError{
 			Code: "outcome_unknown", Reason: "resume_session_mismatch",
 			Message: "Resume did not confirm the Session binding; inspect the event stream before sending again",
 		}
@@ -220,13 +220,13 @@ func resumeInput(ctx context.Context, c *client.Client, b sessionpkg.SessionBind
 	return resumed, nil
 }
 
-func resumeInputOutcome(resumed resource.SessionResumed) (runtime.InputReceipt, error) {
+func resumeInputOutcome(resumed resource.SessionTransition) (runtime.InputReceipt, error) {
 	var receipt runtime.InputReceipt
-	if resumed.InitialInputReceipt != nil {
-		receipt = *resumed.InitialInputReceipt
+	if resumed.PromptReceipt != nil {
+		receipt = *resumed.PromptReceipt
 	}
-	if failure := resumed.InputError(); failure != nil {
-		if resumed.InitialInputReceipt == nil && failure.Code != "outcome_unknown" {
+	if failure := resumed.PromptError; failure != nil {
+		if resumed.PromptReceipt == nil && failure.Code != "outcome_unknown" {
 			return receipt, &runtime.OperationError{Code: "outcome_unknown", Reason: failure.Reason, Message: failure.Message}
 		}
 		return receipt, failure

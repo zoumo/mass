@@ -3,7 +3,7 @@ import "../modules/service/main.tsp";
 namespace MASS.Design.RPC;
 
 /** MASS 应用协议版本；与信封中的 JSON-RPC 2.0 分开表达。 */
-alias ProtocolVersion = "5";
+alias ProtocolVersion = "6";
 
 @minValue(0)
 @maxValue(9007199254740991)
@@ -67,7 +67,7 @@ model Subscribed {
   subscriptionId: string;
 }
 
-/** v5 必选方法。命名参数映射为 params 对象；RPC 错误由 Failure 表达。 */
+/** v6 必选方法。命名参数映射为 params 对象；RPC 错误由 Failure 表达。 */
 interface Methods {
   initialize(
     protocolVersion: ProtocolVersion,
@@ -89,15 +89,9 @@ interface Methods {
   `session/list`(query?: SessionQuery): Page<Session>;
   `session/archive`(session: SessionRef, force?: boolean): Session;
   `session/unarchive`(session: SessionRef): Session;
-  /** SessionResumed 可先于首个在线观察。Service 错误仍用 -32000，error.data 为 OperationError。
-   * 恢复后的输入失败在 result.initialInputError 返回，保留 initialInputReceipt 中的证据。
-   * 透传 SessionService 的 code 和 reason，不把材料缺失解释为旧控制释放。
-   * 请求可能发出但没有可靠响应时，调用方按结果未知处理。 */
-  `session/resume`(session: SessionRef, input?: SessionResume): SessionResumed;
-  `session/handoff`(
-    session: SessionRef,
-    input: SessionHandoff,
-  ): SessionHandedOff;
+  /** Service 错误仍用 -32000；附带的提问失败则保留 result.session 和可用回执。 */
+  `session/resume`(session: SessionRef, ...SessionResume): SessionTransition;
+  `session/handoff`(session: SessionRef, ...SessionHandoff): SessionTransition;
   /** 可选 resourceVersion 前置条件；省略保持普通 close。版本变化返回 conflict 且不关闭。 */
   `session/close`(
     session: SessionRef,
@@ -127,7 +121,7 @@ interface Methods {
   `session/unsubscribe`(subscriptionId: string): null;
 }
 
-/** v5 可选扩展，不改变 initialize。未实现时按未知方法返回 -32601。 */
+/** v6 可选扩展，不改变 initialize。未实现时按未知方法返回 -32601。 */
 interface OptionalMethods {
   /** 默认 refresh 为 false；目录状态在 result，操作失败在 error。 */
   `runtime/listModels`(

@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+- [TypeSpec v0.3.55](typespec/README.md)：应用 RPC 升至 v6。`session/resume` 与 `session/handoff` 统一采用显式 Session 引用、可选 prompt 以及包含完整 Session 的结果；handoff 使用 target，不再要求调用方提供 generation。旧应用版本拒绝握手，不降级，存储格式不变。
+
 - [TypeSpec v0.3.54](typespec/README.md)：[Session handoff](modules/service/session.md#session-handoff)可选目标模型、effort 和一次显式首问。切换与输入结果分别结算；拒绝明确不支持的 effort，不因空档位列表拒绝，并在不能确认目标配置时明确首问未发送。交接快照不证明返回时的当前路由。沿用应用信封版本 5 和原存储格式。
 
 ## 2026-12-30
@@ -20,7 +22,7 @@
 
 ## 2026-12-26
 
-- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 v4 可选扩展 `runtime/listModels`（见[现行合同](bindings/jsonrpc.md#v5-可选扩展)），不改变当时的 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
+- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 v4 可选扩展 `runtime/listModels`（见[现行合同](bindings/jsonrpc.md#v6-可选扩展)），不改变当时的 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
 
 ## 2026-12-25
 

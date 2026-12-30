@@ -418,11 +418,11 @@ func TestRPCCloseExternalAdmission(t *testing.T) {
 	require.Equal(t, `"internal"`, string(response.ID))
 }
 
-func TestRPCV4InitializeClosesConnectionWithoutBusiness(t *testing.T) {
+func TestRPCV5InitializeClosesConnectionWithoutBusiness(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 
-	sendText(t, conn, initializeMessage(`"init"`, "4"))
+	sendText(t, conn, initializeMessage(`"init"`, "5"))
 	_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"write","method":"session/create","params":{"input":{"metadata":{"namespace":"demo","name":"review"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}}`))
 	requireRPCError(t, readRPC(t, conn), rpcwire.CodeProtocolState, `"init"`, "unsupported_protocol_version")
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(3*time.Second)))
