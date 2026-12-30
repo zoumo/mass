@@ -50,9 +50,9 @@ func TestTicket15CodexColdLoadMetadataBoundaries(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			evidence := filepath.Join(t.TempDir(), "peer.jsonl")
 			svc, cwd := ticket06Service(t, mode, map[string]string{"LOAD_EVIDENCE": evidence})
-			ref := resource.SessionRef{SessionID: "native-thread"}
-			_, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rejected"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID})
+			accepted, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rejected"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"})
 			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 			var loaded resource.Session
 			require.Eventually(t, func() bool {
 				loaded, err = svc.GetSession(ref)

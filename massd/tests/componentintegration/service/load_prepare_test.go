@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -44,7 +45,8 @@ func TestPreparePreservesHistoryLoadAcrossRestart(t *testing.T) {
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic", SystemPrompt: "preserved"}},
 				Status: resource.SessionStatus{
 					HistoryLoad: completedLoad,
-					SessionID:   "native/completed",
+					SessionID:   uuid.NewString(),
+					NativeID:    "native/completed",
 					State:       "offline",
 				},
 			})
@@ -61,7 +63,8 @@ func TestPreparePreservesHistoryLoadAcrossRestart(t *testing.T) {
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}},
 				Status: resource.SessionStatus{
 					HistoryLoad: pendingLoad,
-					SessionID:   "native/pending",
+					SessionID:   uuid.NewString(),
+					NativeID:    "native/pending",
 					State:       "offline",
 				},
 			})

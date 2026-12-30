@@ -64,12 +64,20 @@ func TestV5MetadataReservesNativeIdentityOnce(t *testing.T) {
 			responses := make(chan result, 2)
 			var workers sync.WaitGroup
 			start := make(chan struct{})
+			owners := make(map[string]resource.Runtime)
 			for _, name := range []string{"review", "other"} {
+				owner, err := authority.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}})
+				require.NoError(t, err)
+				owners[name] = owner
+			}
+			require.NotEqual(t, owners["review"].Metadata.UID, owners["other"].Metadata.UID)
+			for name, owner := range owners {
 				workers.Go(func() {
 					<-start
 					session, err := authority.CreateSession(resource.Session{
 						Metadata: resource.Metadata{Namespace: "demo", Name: name},
-						Spec:     resource.SessionSpec{RuntimeRef: "agent", Archived: true},
+						Spec:     resource.SessionSpec{RuntimeRef: owner.Metadata.Name, Archived: true},
+						Recovery: resource.SessionRecovery{RuntimeUID: owner.Metadata.UID},
 						Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "native/one", State: "offline"},
 					})
 					responses <- result{session, err}
@@ -96,7 +104,11 @@ func TestV5MetadataReservesNativeIdentityOnce(t *testing.T) {
 			require.NoError(t, err)
 			byID, err := authority.GetSession(resource.SessionRef{SessionID: accepted.Status.SessionID})
 			require.NoError(t, err)
-			require.Equal(t, byName, byID)
+			require.Equal(t, accepted, byName)
+			require.Equal(t, accepted, byID)
+			require.True(t, byID.Spec.Archived)
+			require.Equal(t, "offline", string(byID.Status.State))
+			require.Equal(t, owners[accepted.Spec.RuntimeRef].Metadata.UID, byID.Recovery.RuntimeUID)
 			_, err = authority.GetSession(resource.SessionRef{SessionID: accepted.Status.NativeID})
 			require.ErrorIs(t, err, store.ErrNotFound)
 		})

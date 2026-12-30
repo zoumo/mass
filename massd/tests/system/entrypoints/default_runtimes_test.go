@@ -324,7 +324,7 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				var methods []string
 				for _, call := range fixture.ReadNativeCalls(t, wire) {
 					if kind == "claude" && call.Method == "full_access" {
-						require.Equal(t, ref.SessionID, call.Params["sessionId"])
+						require.Equal(t, created.Status.NativeID, call.Params["sessionId"])
 						methods = append(methods, "full_access")
 					}
 					if kind == "codex" && (call.Method == "thread/start" || call.Method == "thread/resume") {

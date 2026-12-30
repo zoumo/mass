@@ -3,6 +3,7 @@ package componentintegration_test
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -107,10 +109,11 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 					break
 				}
 			}
-			history := awaitServiceHistory(t, svc, ref, finalID)
-			require.NotEmpty(t, history.Events)
 			_, err = svc.CloseSession(fixture.Context(t), ref)
 			require.NoError(t, err)
+			history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+			require.NoError(t, err)
+			require.True(t, slices.ContainsFunc(history.Events, func(event events.SessionEvent) bool { return event.EventID == finalID }))
 		})
 	}
 }
@@ -159,8 +162,11 @@ func openNative(t *testing.T, svc *service.Service, kind, mode, name string) res
 	t.Helper()
 	path, work := fixture.NativeScenario(t, kind, mode)
 	bin := mock
-	if kind == "claude" {
+	switch kind {
+	case "claude":
 		bin = claudeMock
+	case "codex":
+		path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexNoCatchUp, nil)
 	}
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 	require.NoError(t, err)
@@ -188,7 +194,8 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 					_, err := uuid.Parse(r.Status.SessionID)
 					require.NoError(t, err)
 				} else {
-					require.Equal(t, kind+"-session", r.Status.SessionID)
+					require.Equal(t, kind+"-session", r.Status.NativeID)
+					require.Equal(t, r.Metadata.UID, r.Status.SessionID)
 				}
 				ref := resource.SessionRef{SessionID: r.Status.SessionID}
 				before, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
@@ -266,7 +273,23 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 					require.Equal(t, 1, requests)
 				}
 				require.NotEmpty(t, persistent)
-				page := awaitServiceHistory(t, svc, ref, persistent[len(persistent)-1].EventID)
+				_, err = svc.CloseSession(fixture.Context(t), ref)
+				require.NoError(t, err)
+				_, end, err := st.Events.CommittedBounds(ref.SessionID, "")
+				require.NoError(t, err)
+				tail, err := st.Events.ReadCommitted(ref.SessionID, end)
+				require.NoError(t, err)
+				page := awaitServiceHistory(t, svc, ref, tail.EventID)
+				for len(persistent) < len(page.Events) {
+					event, err := nextSubscription(sub, fixture.Context(t))
+					require.NoError(t, err)
+					if event.Persistent() {
+						user, ok := event.Payload().(agent.DialogueUser)
+						require.True(t, ok, "only the submitted user projection can arrive after native idle")
+						require.Equal(t, []events.ContentBlock{events.Text("hello")}, user.Content)
+						persistent = append(persistent, event.WithoutNative())
+					}
+				}
 				for _, event := range persistent {
 					requireCommittedFact(t, st.Events, event)
 				}
@@ -275,10 +298,10 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 					require.Equal(t, 1, seen["agent.thinking"])
 					require.Equal(t, 2, seen["agent.message"])
 					for _, e := range page.Events {
-						require.NotEqual(t, "delta-only:0", e.ItemID, "delta-only content must not enter history")
+						require.NotEqual(t, fixture.ScopedItemID(r.Status.NativeID, "delta-only:0"), e.ItemID, "delta-only content must not enter history")
 						switch p := e.Payload().(type) {
 						case events.AgentMessage:
-							switch e.ItemID {
+							switch p.MessageID {
 							case "msg-8:2":
 								require.Equal(t, []events.ContentBlock{events.Text("complete answer")}, p.Content)
 							case "msg-8:4":
@@ -286,11 +309,11 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 							default:
 								t.Fatalf("unexpected agent message identity %q", e.ItemID)
 							}
-							require.Equal(t, e.ItemID, p.MessageID)
+							require.Equal(t, fixture.ScopedItemID(r.Status.NativeID, p.MessageID), e.ItemID)
 						case events.AgentThinking:
-							require.Equal(t, "msg-8:0", e.ItemID)
+							require.Equal(t, "msg-8:0", p.MessageID)
 							require.Equal(t, []events.ContentBlock{events.Text("reason one")}, p.Content)
-							require.Equal(t, e.ItemID, p.MessageID)
+							require.Equal(t, fixture.ScopedItemID(r.Status.NativeID, p.MessageID), e.ItemID)
 						case events.ToolResult:
 							switch p.ToolCallID {
 							case "value-0":
@@ -480,12 +503,14 @@ func (claudeSuite *ClaudeSuite) TestClaudeLiveBlockItemIdentity() {
 			chunks[p.MessageID] = append(chunks[p.MessageID], observedMessage(t, e, p.Content, p.MessageID))
 		case events.AgentThinking:
 			workObserved = true
-			full[e.ItemID] = observedMessage(t, e, p.Content, p.MessageID)
-			fullCount[e.ItemID]++
+			require.Equal(t, fixture.ScopedItemID(r.Status.NativeID, p.MessageID), e.ItemID)
+			full[p.MessageID] = observedMessage(t, e, p.Content, p.MessageID)
+			fullCount[p.MessageID]++
 		case events.AgentMessage:
 			workObserved = true
-			full[e.ItemID] = observedMessage(t, e, p.Content, p.MessageID)
-			fullCount[e.ItemID]++
+			require.Equal(t, fixture.ScopedItemID(r.Status.NativeID, p.MessageID), e.ItemID)
+			full[p.MessageID] = observedMessage(t, e, p.Content, p.MessageID)
+			fullCount[p.MessageID]++
 		case events.ToolCall:
 			workObserved = true
 			tools[p.ToolCallID] = append(tools[p.ToolCallID], e.EventID)
@@ -609,22 +634,29 @@ observed:
 	persisted := map[string]events.MessagePayload{}
 	persistedCount := map[string]int{}
 	persistedTools := map[string]int{}
+	var prompts int
 	for _, e := range history.Events {
 		switch p := e.Payload().(type) {
 		case events.AgentThinking:
-			persisted[e.ItemID] = events.MessagePayload(p)
-			persistedCount[e.ItemID]++
+			require.Equal(t, fixture.ScopedItemID(r.Status.NativeID, p.MessageID), e.ItemID)
+			persisted[p.MessageID] = events.MessagePayload(p)
+			persistedCount[p.MessageID]++
 		case events.AgentMessage:
-			persisted[e.ItemID] = events.MessagePayload(p)
-			persistedCount[e.ItemID]++
+			require.Equal(t, fixture.ScopedItemID(r.Status.NativeID, p.MessageID), e.ItemID)
+			persisted[p.MessageID] = events.MessagePayload(p)
+			persistedCount[p.MessageID]++
 		case events.ToolCall:
 			persistedTools[p.ToolCallID]++
 		case events.ToolResult:
 			persistedTools[p.ToolCallID]++
+		case agent.DialogueUser:
+			prompts++
+			require.Equal(t, []events.ContentBlock{events.Text("hello")}, p.Content)
 		default:
 			t.Fatalf("unexpected persisted event %s for item %q", e.Type(), e.ItemID)
 		}
 	}
+	require.Equal(t, 1, prompts)
 	require.Len(t, persisted, len(full))
 	for item, observation := range full {
 		require.Equal(t, 1, persistedCount[item], "duplicate persisted full for %s", item)

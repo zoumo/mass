@@ -106,6 +106,7 @@ func TestInitialSessionConfigurationCodexCreateResume(t *testing.T) {
 			}
 			fixture.EnsureReadyObservation(scenario, "codex")
 			path, cwd := fixture.WriteNativeScenario(t, scenario)
+			path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexMissingInitialPage, nil)
 			svc, dir := setup(t, nil)
 			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 			require.NoError(t, err)
@@ -210,7 +211,7 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			// Supply the SDK preflight's native-format metadata for the assigned identity.
 			raw, err := os.ReadFile(setup.path)
 			require.NoError(t, err)
-			id := created.Status.SessionID
+			id := created.Status.NativeID
 			nativePath := filepath.Join(filepath.Dir(setup.path), id+".jsonl")
 			require.NoError(t, os.WriteFile(nativePath, bytes.ReplaceAll(raw, []byte(fixture.ClaudeLoadID), []byte(id)), 0o600))
 			ref := resource.SessionRef{SessionID: created.Status.SessionID}
@@ -233,7 +234,7 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 	}
 }
 
-func initialLoadComplete(t *testing.T, c *client.Client, id string, config *runtime.InitialSessionConfig) {
+func initialLoadComplete(t *testing.T, c *client.Client, id, nativeID string, config *runtime.InitialSessionConfig) {
 	t.Helper()
 	ref := resource.SessionRef{SessionID: id}
 	var loaded resource.Session
@@ -243,6 +244,7 @@ func initialLoadComplete(t *testing.T, c *client.Client, id string, config *runt
 	require.Equal(t, "completed", loaded.Status.HistoryLoad.Phase, "%+v", loaded.Status.HistoryLoad)
 	require.Equal(t, config, loaded.Spec.Config)
 	require.Equal(t, id, loaded.Status.SessionID)
+	require.Equal(t, nativeID, loaded.Status.NativeID)
 	var receipt runtime.InputReceipt
 	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), &receipt))
 	require.Eventually(t, func() bool {
@@ -285,7 +287,7 @@ func TestInitialSessionConfigurationLoadNative(t *testing.T) {
 				var accepted resource.SessionLoadAccepted
 				initialCLI(t, url, "load", cwd, id, tc.config, &accepted)
 				require.Equal(t, tc.config, accepted.Session.Spec.Config)
-				initialLoadComplete(t, c, id, tc.config)
+				initialLoadComplete(t, c, accepted.Session.Status.SessionID, id, tc.config)
 				if kind == "claude" {
 					initialClaudeArgs(t, evidence, tc.config, 1, false)
 				} else {
@@ -310,7 +312,7 @@ func TestInitialSessionConfigurationLoadNative(t *testing.T) {
 					}
 					require.Equal(t, 1, found)
 				}
-				require.NoError(t, c.CloseSession(fixture.Context(t), resource.SessionRef{SessionID: id}, nil))
+				require.NoError(t, c.CloseSession(fixture.Context(t), resource.SessionRef{SessionID: accepted.Session.Status.SessionID}, nil))
 			})
 		}
 	}

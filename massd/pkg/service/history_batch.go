@@ -68,6 +68,9 @@ func batchContent(entry delivery, source events.Source) bool {
 	if entry.barrier != nil || entry.submitted != nil || entry.item.Control != nil || e.Replay != nil {
 		return false
 	}
+	if _, recovered := recoveredClaudeMessage(e); recovered {
+		return false
+	}
 	if e.Type() == string(agent.EventSessionNativeEvent) {
 		return e.Source().SameRun(source)
 	}

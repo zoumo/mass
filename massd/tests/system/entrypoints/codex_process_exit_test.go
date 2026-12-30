@@ -49,8 +49,15 @@ func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
 			var original resource.Session
 			switch test.operation {
 			case "open", "open-input":
-				err := client.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: session.Metadata, Spec: session.Spec, InitialInput: new(input.WithID())}, nil)
-				require.Error(t, err)
+				var created resource.SessionCreated
+				err := client.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: session.Metadata, Spec: session.Spec, InitialInput: new(input.WithID())}, &created)
+				if test.operation == "open" {
+					require.Error(t, err)
+				} else {
+					require.NoError(t, err)
+					require.NotNil(t, created.InitialInputError)
+					original = created.Session
+				}
 			case "resume", "resume-input":
 				require.NoError(t, client.CreateSession(ctx, session, &original))
 				ref := resource.SessionRef{SessionID: original.Status.SessionID}
@@ -77,9 +84,9 @@ func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
 			var page resource.SessionPage
 			require.NoError(t, client.ListSessions(ctx, resource.SessionQuery{RuntimeRef: "exit"}, &page))
 			switch test.operation {
-			case "open", "open-input":
+			case "open":
 				require.Empty(t, page.Items)
-			case "resume", "resume-input":
+			case "open-input", "resume", "resume-input":
 				require.Len(t, page.Items, 1)
 				require.Equal(t, original.Status.SessionID, page.Items[0].Status.SessionID)
 				require.Equal(t, events.SessionState("offline"), page.Items[0].Status.State)
@@ -87,7 +94,8 @@ func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
 			case "load":
 				require.Len(t, page.Items, 1)
 				status := page.Items[0].Status
-				require.Equal(t, "imported", status.SessionID)
+				require.Equal(t, accepted.Session.Status.SessionID, status.SessionID)
+				require.Equal(t, "imported", status.NativeID)
 				require.Equal(t, events.SessionState("offline"), status.State)
 				require.Equal(t, accepted.LoadID, status.HistoryLoad.LoadID)
 				require.Equal(t, "failed", status.HistoryLoad.Phase)

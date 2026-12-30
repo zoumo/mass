@@ -67,7 +67,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			opened, err := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "linked"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}})
 			require.NoError(t, err)
 			ref := resource.SessionRef{SessionID: opened.Status.SessionID}
-			fixture.PrepareClaudeSavedSession(t, config, cwd, ref.SessionID)
+			fixture.PrepareClaudeSavedSession(t, config, cwd, opened.Status.NativeID)
 			// One subscription spans up to 16 inputs, not one ten-second call.
 			observationCtx, cancelObservation := context.WithTimeout(t.Context(), 17*10*time.Second)
 			t.Cleanup(cancelObservation)
@@ -77,6 +77,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, observer.Close()) })
 			var live []events.SessionEvent
+			types := []string{"agent.message", "agent.thinking"}
 			forwardingGaps := 0
 			sendWith := func(text string, proven bool, submit func(*runtime.InputReceipt) error) {
 				t.Helper()
@@ -97,6 +98,12 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 						forwardingGaps++
 					}
 					if e.Type() == "agent.message" || e.Type() == "agent.thinking" || e.Type() == "agent.message_chunk" || e.Type() == "agent.thinking_chunk" {
+						if meta, ok := e.Meta["claude"].(map[string]any); ok && meta["origin"] == "recovery" {
+							require.Equal(t, "linkage-no-start", text)
+							require.Equal(t, fixture.ScopedItemID(opened.Status.NativeID, "retained::last:0"), e.ItemID)
+							live = append(live, e)
+							continue
+						}
 						sawContent = true
 						if strings.HasPrefix(text, "linkage-") {
 							seen++
@@ -115,7 +122,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 							case events.ThinkingChunk:
 								assert.Equal(t, item, payload.MessageID)
 							default:
-								assert.Equal(t, item, e.ItemID)
+								assert.Equal(t, fixture.ScopedItemID(opened.Status.NativeID, item), e.ItemID)
 							}
 							assert.NotContains(t, meta, "submission")
 							assert.NotContains(t, meta, "attribution")
@@ -160,13 +167,18 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			send("warmup-again", false)
 			if mode == "foreign-start" {
 				require.NotEmpty(t, live)
-				before := awaitServiceHistory(t, svc, ref, live[len(live)-1].EventID)
+				var before store.HistoryPage
+				require.Eventually(t, func() bool {
+					var err error
+					before, err = svc.ListHistoryEvents(ref, store.HistoryQuery{Types: types})
+					return err == nil && len(before.Events) > 0 && live[len(live)-1].EventID == before.Events[len(before.Events)-1].EventID
+				}, time.Second, 10*time.Millisecond)
 				_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("linkage-" + mode)}})
 				require.NoError(t, err)
 				requireReleasedAfterExit(t, svc, ref, "agent", "running")
-				after, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+				after, err := svc.ListHistoryEvents(ref, store.HistoryQuery{Types: types})
 				require.NoError(t, err)
-				require.Equal(t, before, after)
+				require.Equal(t, before.Events, after.Events)
 				data, err := os.ReadFile(evidence)
 				require.NoError(t, err)
 				for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
@@ -212,12 +224,12 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			require.NotEmpty(t, live)
 			lastID := live[len(live)-1].EventID
 			var history []events.SessionEvent
-			query := store.HistoryQuery{}
-			page := fixture.AwaitHistory(t, lastID, func(page *store.HistoryPage) error {
-				return c.History(fixture.Context(t), ref, query, page)
-			})
+			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			query := store.HistoryQuery{Types: types}
+			var page store.HistoryPage
+			require.NoError(t, c.History(fixture.Context(t), ref, query, &page))
 			for {
-				require.Equal(t, &lastID, page.SyncedEventID)
+				require.NotNil(t, page.SyncedEventID)
 				history = append(history, page.Events...)
 				require.LessOrEqual(t, len(history), len(live))
 				if page.Next == "" {
@@ -230,12 +242,12 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				require.NoError(t, c.History(fixture.Context(t), ref, query, &page))
 			}
 			require.Len(t, history, len(live))
+			require.Equal(t, lastID, history[len(history)-1].EventID)
 			for i, e := range history {
 				assert.Equal(t, live[i].EventID, e.EventID)
 				assert.Equal(t, live[i].Meta, e.Meta, "no terminal backfill; exact raw provenance persisted")
 				assert.Equal(t, live[i].Payload(), e.Payload())
 			}
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
 			_, err = svc.StopRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
 			data, err := os.ReadFile(evidence)

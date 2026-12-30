@@ -26,7 +26,7 @@ Runtime.spec 的 `tools` 保存 Session 工具默认值。Session.spec 保存显
 
 SQLite 权威库使用格式 5。`runtime` 和 `session` 表都包含 `NOT NULL` 的 `resource_version` 文本列，值与 payload 中的 `metadata.resourceVersion` 一致。同一次行写入维护版本列、查询列和完整资源 payload。`session` 表的 `session_id` 是 S，而非原生 ID；现有列和表保持不变。
 
-两种后端都在 Session payload 中保存 `metadata.uid == status.sessionId` 及独立的 `status.nativeId`。私有 `_recovery` 保存 `runtimeUid`、可选的原生覆盖 `anchor` 及已提交的输入意图 `inputJournalHead`。后者是持久 WAL 内私有意图的 eventId，用来发现 EventStore 回退或错配，不证明原生历史覆盖。该对象不进入公开资源。
+两种后端都在 Session payload 中保存 `metadata.uid == status.sessionId` 及独立的 `status.nativeId`。同一权威库中，非空 `nativeId` 跨 Runtime 全局排重，离线和归档 Session 仍占用该原生 ID。私有 `_recovery` 保存 `runtimeUid`、可选的原生覆盖 `anchor` 及已提交的输入意图 `inputJournalHead`。后者是持久 WAL 内私有意图的 eventId，用来发现 EventStore 回退或错配，不证明原生历史覆盖。该对象不进入公开资源。
 
 两个后端在 Session payload 中保存可选的 `status.contextUsage` 和 [`status.tokenUsage`](../modules/service/session.md#累计用量)。旧记录缺省时不补零。异步投影按身份和绑定顺序提交绝对快照，冲突重试不重复累加。换绑或重启沿用最近提交值，连接基数和最近回合 ID 不持久化。
 

@@ -98,7 +98,7 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	t.Cleanup(handler.Shutdown)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := fixture.NewRPCClient(t, server.URL, "")
+	client := fixture.NewRPCClient(t, server.URL, "", 64)
 	opened := openNative(t, svc, "claude", "basic", "forwarding")
 	_, err = uuid.Parse(opened.Status.SessionID)
 	require.NoError(t, err)

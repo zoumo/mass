@@ -89,3 +89,34 @@ func TestInternalEventInputEvidenceSettlesOnlyExactBatch(t *testing.T) {
 		require.Equal(t, "dispatching", status("old-unowned"))
 	}
 }
+
+func TestUnconfirmedDispatchRequiresCurrentOperatorApproval(t *testing.T) {
+	binding := sessionpkg.SessionBinding{ID: "binding", SessionID: "session", SessionUID: "session", Generation: 3, StartEventID: "start"}
+	approved := eventAttempt{
+		ID: "attempt", BindingID: binding.ID, BindingGeneration: binding.Generation, StartEventID: binding.StartEventID,
+		SessionID: binding.SessionID, SessionUID: binding.SessionUID, InputHash: "digest", RetryApproved: true,
+	}
+	makeBatch := func(attempts ...eventAttempt) internalEventBatch {
+		t.Helper()
+		batch := internalEventBatch{}
+		for _, attempt := range attempts {
+			raw, err := json.Marshal([]eventAttempt{attempt})
+			require.NoError(t, err)
+			batch.items = append(batch.items, internalEvent{deliveryStatus: "dispatching", attempts: string(raw)})
+		}
+		return batch
+	}
+	require.False(t, hasUnapprovedDispatch(binding, makeBatch(approved)))
+	for _, edit := range []func(*eventAttempt){
+		func(attempt *eventAttempt) { attempt.RetryApproved = false },
+		func(attempt *eventAttempt) { attempt.SessionUID = "old" },
+		func(attempt *eventAttempt) { attempt.BindingGeneration-- },
+		func(attempt *eventAttempt) { attempt.StartEventID = "old-start" },
+		func(attempt *eventAttempt) { attempt.DeferredBy = "new-work" },
+		func(attempt *eventAttempt) { attempt.InputHash = "" },
+	} {
+		unapproved := approved
+		edit(&unapproved)
+		require.True(t, hasUnapprovedDispatch(binding, makeBatch(approved, unapproved)))
+	}
+}

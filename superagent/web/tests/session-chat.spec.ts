@@ -1502,6 +1502,79 @@ test('A child reply completes across a parent input in interactive chat', async 
   await expect(page.locator('.sc-thread')).toHaveText('子线程 T1 → T2')
 })
 
+for (const child of [true, false]) {
+  const source = child ? { codex: { sourceThreadId: 'child', parentThreadId: 'root' } } : undefined
+  const caseName = child ? 'child prompt' : 'new unattributed prompt'
+
+  test(`Control chat correlates an unattributed reply across a ${caseName}`, async ({ page }) => {
+    const id = 'unattributed-control'
+    const saved = [message(id, 1)]
+    await mockIssueBinding(page, id)
+    await mockSavedHistory(page, id, saved)
+    const send = await mockSessionStream(page)
+    await page.goto(`/console/?chat=issue&id=${id}`)
+    await expectMessageIDs(page, id, 1, 1)
+    const reply = { ...message(id, 4), type: 'agent.message' }
+    const question = message(id, 3)
+    const prompt = { ...question, type: 'dialogue.user', _meta: source, payload: {
+      key: question.itemId, root: 'native', kind: 'unverified', source: 'external', content: question.payload.content,
+    } }
+    const preview = { ...message(id, 2), type: 'agent.message_chunk',
+      payload: { ...message(id, 2).payload, messageId: reply.payload.messageId } }
+    const replies = page.locator('.sc-response')
+    await send(preview)
+    await expect(replies).toHaveText([/message 2/])
+    saved.push(prompt, reply)
+    await send(prompt)
+    await send(reply)
+    if (child) {
+      await expect(replies).toHaveText([/message 4/])
+      await expect(page.locator('.sc-turn').first().locator('.sc-response')).toContainText('message 4')
+      await expect(page.locator('.sc-thread')).toHaveText('子线程 root → child')
+    } else {
+      await expect(replies).toHaveCount(2)
+      await expect(replies.filter({ hasText: 'message 2' })).toHaveCount(1)
+      await expect(replies.filter({ hasText: 'message 4' })).toHaveCount(1)
+    }
+  })
+
+  routingTest(`Observer correlates an unattributed reply across a ${caseName}`, async ({ page, request }) => {
+    const bindings = await request.get(`${routing}/apis/core/v1/session-bindings?view=workspace`)
+    const { id } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
+    await mockSessionStream(page, { observeId: id })
+    const at = '2026-12-13T10:00:00.000Z'
+    const first = { id: 'first', itemId: 'first', type: 'user.message', text: 'first prompt', at }
+    const reply = { id: 'answer', itemId: 'answer', messageId: 'reply', type: 'agent.message', text: 'final answer', at }
+    const prompt = { id: 'next', itemId: 'next', type: 'dialogue.user', text: 'next prompt', _meta: source, at }
+    const preview = { ...reply, id: 'delta', itemId: 'delta', type: 'agent.message_chunk', text: 'partial answer' }
+    const saved = [first]
+    await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: {
+      events: saved,
+      resumeAfter: String(saved.length),
+    } }))
+    await page.goto(`${routing}/console/sessions?id=${encodeURIComponent(id)}`)
+    await expect(page.locator('.sc-prompt')).toHaveText([/first prompt/])
+    await expect.poll(() => streamCount(page)).toBeGreaterThan(0)
+    await sendFrame(page, { kind: 'preview', event: preview })
+    const replies = page.locator('.sc-response')
+    await expect(replies).toHaveText([/partial answer/])
+    saved.push(prompt)
+    await sendFrame(page, { kind: 'history_changed', event: prompt })
+    await expect(page.locator('.sc-prompt')).toHaveText([/first prompt/, /next prompt/])
+    saved.push(reply)
+    await sendFrame(page, { kind: 'history_changed', event: reply })
+    if (child) {
+      await expect(replies).toHaveText([/final answer/])
+      await expect(page.locator('.sc-turn').first().locator('.sc-response')).toContainText('final answer')
+      await expect(page.locator('.sc-thread')).toHaveText('子线程 root → child')
+    } else {
+      await expect(replies).toHaveCount(2)
+      await expect(replies.filter({ hasText: 'partial answer' })).toHaveCount(1)
+      await expect(replies.filter({ hasText: 'final answer' })).toHaveCount(1)
+    }
+  })
+}
+
 test('Control chat extends interleaved replies without changing the loaded turns', async ({ page }) => {
   const id = 'stream-tail'
   const root = { codex: { sourceThreadId: 'root' } }

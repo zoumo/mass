@@ -26,6 +26,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
@@ -108,7 +109,7 @@ func retainedCloseFixtureWithStream(t *testing.T, delayedEnd *delayedEndStream) 
 		_, err = svc.CreateSession(t.Context(), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}})
 		require.NoError(t, err)
 	}
-	ref := resource.SessionRef{SessionID: "slow"}
+	ref := resource.SessionRef{Namespace: "one", Name: "slow"}
 	_, err = svc.SendPrompt(t.Context(), ref, runtime.Input{Content: []events.ContentBlock{events.Text("marked facts")}})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -132,7 +133,7 @@ func awaitOverloadHistory(t *testing.T, svc *service.Service, ref resource.Sessi
 
 func TestOverloadCloseResumesRetainedDelivery(t *testing.T) {
 	svc, driver, release := retainedCloseFixture(t)
-	slow := resource.SessionRef{SessionID: "slow"}
+	slow := resource.SessionRef{Namespace: "one", Name: "slow"}
 	original, err := svc.GetSession(slow)
 	require.NoError(t, err)
 	release()
@@ -152,7 +153,7 @@ func TestOverloadCloseResumesRetainedDelivery(t *testing.T) {
 	page := awaitOverloadHistory(t, svc, slow, driver.count)
 	for index, fact := range page.Events {
 		require.Equal(t, driver.sent[index].EventID, fact.EventID)
-		require.Equal(t, fmt.Sprintf("fact-%03d", index), fact.ItemID)
+		require.Equal(t, fixture.ScopedItemID("slow", fmt.Sprintf("fact-%03d", index)), fact.ItemID)
 		require.Equal(t, driver.sent[index].Payload(), fact.Payload())
 	}
 	resumed, err := svc.ResumeSession(ctx, slow)
@@ -160,7 +161,7 @@ func TestOverloadCloseResumesRetainedDelivery(t *testing.T) {
 	require.EqualValues(t, 1, driver.resumes.Load())
 	require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
 	require.Equal(t, original.Status.SessionID, resumed.Status.SessionID)
-	fast := resource.SessionRef{SessionID: "fast"}
+	fast := resource.SessionRef{Namespace: "one", Name: "fast"}
 	_, err = svc.SendPrompt(ctx, fast, runtime.Input{Content: []events.ContentBlock{events.Text("healthy probe")}})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -198,8 +199,8 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 		_, err = svc.CreateSession(ctx, resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: id}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}})
 		require.NoError(t, err)
 	}
-	slow := resource.SessionRef{SessionID: "slow"}
-	fast := resource.SessionRef{SessionID: "fast"}
+	slow := resource.SessionRef{Namespace: "one", Name: "slow"}
+	fast := resource.SessionRef{Namespace: "one", Name: "fast"}
 	b, err := svc.EventBroadcast(slow)
 	require.NoError(t, err)
 	headroom := make(chan struct{})
@@ -244,7 +245,7 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 	page := awaitOverloadHistory(t, svc, slow, d.count)
 	for i, e := range page.Events {
 		require.Equal(t, d.sent[i].EventID, e.EventID)
-		require.Equal(t, fmt.Sprintf("fact-%03d", i), e.ItemID)
+		require.Equal(t, fixture.ScopedItemID("slow", fmt.Sprintf("fact-%03d", i)), e.ItemID)
 		require.Equal(t, d.sent[i].Payload(), e.Payload())
 	}
 	d.unknown.Store(false)
@@ -352,15 +353,15 @@ type overloadFactory struct{ d *overloadDriver }
 func TestOverloadCloseSettlementFences(t *testing.T) {
 	t.Run("peer closes before slow storage resumes", func(t *testing.T) {
 		svc, driver, release := retainedCloseFixture(t)
-		slow := resource.SessionRef{SessionID: "slow"}
+		slow := resource.SessionRef{Namespace: "one", Name: "slow"}
 		driver.pipe.Session("one", "fast").End(nil)
 		require.Eventually(t, func() bool {
-			fast, err := svc.GetSession(resource.SessionRef{SessionID: "fast"})
+			fast, err := svc.GetSession(resource.SessionRef{Namespace: "one", Name: "fast"})
 			return err == nil && fast.Status.Reason == "session_observation_lost"
 		}, time.Second, time.Millisecond)
 		short, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		fast := resource.SessionRef{SessionID: "fast"}
+		fast := resource.SessionRef{Namespace: "one", Name: "fast"}
 		closed, err := svc.CloseSession(short, fast)
 		require.NoError(t, err)
 		require.EqualValues(t, "offline", closed.Status.State)
@@ -400,7 +401,7 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 		end := &delayedEndStream{observed: make(chan struct{}), deliver: make(chan struct{})}
 		svc, driver, release := retainedCloseFixtureWithStream(t, end)
 		release()
-		slow := resource.SessionRef{SessionID: "slow"}
+		slow := resource.SessionRef{Namespace: "one", Name: "slow"}
 		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 		defer cancel()
 		result := make(chan error, 1)
@@ -416,10 +417,11 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 		require.NoError(t, err)
 		require.EqualValues(t, "closing", current.Status.State)
 		require.Equal(t, "session_close_failed", current.Status.Reason)
-		page := awaitOverloadHistory(t, svc, slow, driver.count)
-		for index, fact := range page.Events {
+		page := awaitOverloadHistory(t, svc, slow, driver.count+1)
+		for index, fact := range page.Events[:driver.count] {
 			require.Equal(t, driver.sent[index].EventID, fact.EventID)
 		}
+		require.Equal(t, "observation_interrupted", page.Events[driver.count].Payload().(events.HistoryCoverage).Reason)
 	})
 }
 
@@ -441,7 +443,7 @@ type overloadStore struct {
 }
 
 func (g *overloadStore) Append(id string, e []events.SessionEvent) (*string, error) {
-	if id == "slow" {
+	if len(e) != 0 && e[0].SessionName == "slow" && !e[0].Private() {
 		g.once.Do(func() { <-g.gate })
 		if g.unavailable.Load() {
 			g.failOnce.Do(func() { close(g.failed) })
@@ -496,8 +498,8 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 					_, err = svc.CreateSession(ctx, resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: id}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}})
 					require.NoError(t, err)
 				}
-				slow := resource.SessionRef{SessionID: "slow"}
-				fast := resource.SessionRef{SessionID: "fast"}
+				slow := resource.SessionRef{Namespace: "one", Name: "slow"}
+				fast := resource.SessionRef{Namespace: "one", Name: "fast"}
 				b, e := svc.EventBroadcast(slow)
 				require.NoError(t, e)
 				drained := make(chan struct{})
@@ -579,7 +581,7 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 				}
 				page := awaitOverloadHistory(t, svc, slow, d.count)
 				for i, e := range page.Events {
-					require.Equal(t, fmt.Sprintf("fact-%03d", i), e.ItemID)
+					require.Equal(t, fixture.ScopedItemID("slow", fmt.Sprintf("fact-%03d", i)), e.ItemID)
 					require.Equal(t, d.sent[i].EventID, e.EventID)
 					require.Equal(t, d.sent[i].Payload(), e.Payload())
 				}

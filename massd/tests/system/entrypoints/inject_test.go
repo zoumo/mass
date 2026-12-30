@@ -106,7 +106,7 @@ func TestInjectNativeDaemonSuccess(t *testing.T) {
 				expected := runtime.Acceptance{Sent: runtime.Bool(true)}
 				if kind == "codex" {
 					require.Equal(t, "thread/inject_items", call.Method)
-					require.Equal(t, ref.SessionID, call.Params["threadId"])
+					require.Equal(t, peer.ID, call.Params["threadId"])
 					items := call.Params["items"].([]any)
 					require.Len(t, items, 1)
 					require.Equal(t, map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": "context only"}}}, items[0])
@@ -305,7 +305,7 @@ func TestInjectNativeDaemonUnknown(t *testing.T) {
 	first := injectAsync(t, c, ref)
 	call := peer.Next(t)
 	require.Equal(t, "thread/inject_items", call.Method)
-	require.Equal(t, ref.SessionID, call.Params["threadId"])
+	require.Equal(t, peer.ID, call.Params["threadId"])
 	call.AwaitWriteBarrier(t)
 	call.Disconnect()
 	result := injectResultOf(t, first)

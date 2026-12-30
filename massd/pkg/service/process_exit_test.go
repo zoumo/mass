@@ -409,7 +409,12 @@ func newProcessService(t *testing.T, driver runtimefixture.Scenario, wrapHistory
 
 func newProcessServiceWithMeta(t *testing.T, driver runtimefixture.Scenario, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
 	t.Helper()
-	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
+	return newProcessServiceIn(t, t.TempDir(), driver, wrapHistory, wrapMeta)
+}
+
+func newProcessServiceIn(t *testing.T, dir string, driver runtimefixture.Scenario, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
+	t.Helper()
+	stores, err := massdtest.OpenFileStores(dir, false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, stores.Close()) })
 	var history EventStore = stores.Events

@@ -212,7 +212,7 @@ export class SessionHistory {
       if (!pending) continue
       if (!event) {
         pending.announced = true
-      } else if (isUserEvent(event) && !eventSource(preview)) {
+      } else if (isUserEvent(event) && !eventSource(event) && !eventSource(preview)) {
         this.targets.set(preview, JSON.stringify([event.eventId, correlationKey(preview)]))
         this.pendingPreviews.delete(preview)
       } else if (correlation && correlationKey(preview) === correlation) {
@@ -248,7 +248,7 @@ export class SessionHistory {
     if (delivery === 'live') return
     this.deliveries.set(event.eventId, 'live')
     const key = recordKey(event)
-    if (isUserEvent(event)) {
+    if (isUserEvent(event) && !eventSource(event)) {
       for (const [correlation, chunks] of this.unattributed.chunks) {
         const target = JSON.stringify([event.eventId, correlation])
         for (const chunk of chunks) this.targets.set(chunk, target)

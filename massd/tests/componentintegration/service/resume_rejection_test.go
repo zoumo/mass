@@ -184,9 +184,13 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.NoError(t, client.CloseSession(ctx, ref, &offline))
 			require.EqualValues(t, "offline", offline.Status.State)
 			if tc.priorReason != "" {
-				offline.Status.Reason = tc.priorReason
-				offline, err = stores.Meta.UpdateSession(offline)
+				persisted, readErr := stores.Meta.GetSession(ref)
+				require.NoError(t, readErr)
+				require.NotEmpty(t, persisted.Recovery.RuntimeUID)
+				persisted.Status.Reason = tc.priorReason
+				persisted, err = stores.Meta.UpdateSession(persisted)
 				require.NoError(t, err)
+				offline.Status = persisted.Status
 			}
 			var historyBefore, historyAfter store.HistoryPage
 			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyBefore))
@@ -205,7 +209,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 				require.Equal(t, "native_rejected", public.Code)
 				if kind == "claude" {
 					require.Equal(t, "resume_identity_conflict", public.Reason)
-					attempts := claudeResumeAttempts(t, wire, ref.SessionID)
+					attempts := claudeResumeAttempts(t, wire, created.Status.NativeID)
 					require.Len(t, attempts, 1)
 					require.ErrorIs(t, syscall.Kill(attempts[0], 0), syscall.ESRCH, "the failed Claude resume must release its child before retry")
 				} else {
@@ -236,9 +240,9 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.Len(t, factory.created, 1, "the same massd runtime driver owns both attempts")
 
 			if kind == "claude" {
-				require.Len(t, claudeResumeAttempts(t, wire, ref.SessionID), 2)
+				require.Len(t, claudeResumeAttempts(t, wire, created.Status.NativeID), 2)
 			} else {
-				assertCodexResumeCalls(t, wire, ref.SessionID, tc.admission == "")
+				assertCodexResumeCalls(t, wire, created.Status.NativeID, tc.admission == "")
 			}
 			if tc.failStatus {
 				require.NoError(t, svc.ReconcileOpening(ctx, "agent", runtime.Address{Namespace: "one", SessionName: "original"}))
@@ -267,7 +271,7 @@ func assertCodexResumeCalls(t *testing.T, wire, id string, retried bool) {
 	}
 	want := []string{"thread/start", "turn/start", "thread/unsubscribe", "thread/read", "thread/resume", "thread/unsubscribe"}
 	if retried {
-		want = append(want, "thread/read", "thread/resume")
+		want = append(want, "thread/read", "thread/resume", "thread/read")
 	}
 	require.Equal(t, want, methods, "no replacement, replay or extra native attempt")
 }

@@ -81,7 +81,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			readHistory := func(ref resource.SessionRef, count int) store.HistoryPage {
 				var page store.HistoryPage
 				require.Eventually(t, func() bool {
-					return client.History(ctx, ref, store.HistoryQuery{}, &page) == nil && len(page.Events) == count
+					return client.History(ctx, ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page) == nil && len(page.Events) == count
 				}, 4*time.Second, 10*time.Millisecond)
 				return page
 			}
@@ -124,7 +124,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			records := peerRecords()
 			require.Len(t, records, 4)
 			require.Equal(t, daemon.daemon.cmd.Process.Pid, records[0].ParentPID)
-			require.Equal(t, failedRef.SessionID, records[0].SessionID)
+			require.Equal(t, original.Status.NativeID, records[0].SessionID)
 			require.Equal(t, "start", records[0].Event)
 			require.Positive(t, records[0].PID)
 			require.NoError(t, syscall.Kill(records[0].PID, syscall.SIGKILL))
@@ -136,7 +136,13 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.Equal(t, resource.SessionReasonOwnerReleased, offline.Status.Reason)
 			require.Zero(t, offline.Status.AppliedGeneration)
 			require.Nil(t, offline.Status.Capabilities)
-			require.Equal(t, before, readHistory(failedRef, interrupted.facts))
+			afterExit := readHistory(failedRef, interrupted.facts)
+			require.Equal(t, before.Events, afterExit.Events)
+			var gaps store.HistoryPage
+			require.NoError(t, client.History(ctx, failedRef, store.HistoryQuery{Types: []string{"session.history_coverage"}}, &gaps))
+			require.Len(t, gaps.Events, 1)
+			require.Equal(t, "observation_interrupted", gaps.Events[0].Payload().(events.HistoryCoverage).Reason)
+			require.Equal(t, gaps.SyncedEventID, afterExit.SyncedEventID)
 			waitSession(healthyRef, events.Idle)
 			var running resource.Runtime
 			require.NoError(t, client.GetRuntime(ctx, runtimeName, &running))
@@ -157,14 +163,16 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.Equal(t, resource.SessionReasonRecoveryMissing, missing.Status.Reason)
 			require.Equal(t, failedRef.SessionID, missing.Status.SessionID)
 			require.Equal(t, original.Metadata.UID, missing.Metadata.UID)
-			require.Equal(t, before, readHistory(failedRef, interrupted.facts))
+			require.Equal(t, afterExit, readHistory(failedRef, interrupted.facts))
 			require.Len(t, peerRecords(), 5, "missing material must not start another Session")
-			fixture.PrepareClaudeSavedSession(t, config, cwd, failedRef.SessionID)
+			fixture.PrepareClaudeSavedSession(t, config, cwd, original.Status.NativeID)
 
 			var resumed resource.SessionResumed
 			if oldInteraction == "" {
 				require.NoError(t, client.ResumeSession(ctx, failedRef, &resumed.Session))
-				require.Equal(t, before, readHistory(failedRef, interrupted.facts))
+				afterResume := readHistory(failedRef, interrupted.facts+1)
+				require.Equal(t, before.Events, afterResume.Events[:interrupted.facts])
+				require.Equal(t, fixture.ScopedItemID(original.Status.NativeID, "retained::last:0"), afterResume.Events[interrupted.facts].ItemID)
 				require.Len(t, peerRecords(), 6, "resume without input must not send old work")
 				require.NoError(t, client.SendPrompt(ctx, failedRef, input("fresh input").WithID(), nil))
 			} else {
@@ -173,9 +181,10 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			}
 			require.Equal(t, failedRef.SessionID, resumed.Status.SessionID)
 			require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
-			after := readHistory(failedRef, interrupted.facts+1)
+			after := readHistory(failedRef, interrupted.facts+2)
 			require.Equal(t, before.Events, after.Events[:interrupted.facts])
-			require.Equal(t, events.Text("fresh input"), after.Events[interrupted.facts].Payload().(events.AgentMessage).Content[0])
+			require.Equal(t, fixture.ScopedItemID(original.Status.NativeID, "retained::last:0"), after.Events[interrupted.facts].ItemID)
+			require.Equal(t, events.Text("fresh input"), after.Events[interrupted.facts+1].Payload().(events.AgentMessage).Content[0])
 			if oldInteraction != "" {
 				require.ErrorAs(t, client.Answer(ctx, failedRef, oldInteraction, map[string]any{"outcome": string(agent.PermissionCancelled)}, nil), &public)
 				require.Equal(t, "operation_rejected", public.Reason)
@@ -183,7 +192,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			records = peerRecords()
 			require.Len(t, records, 7)
 			require.Equal(t, "start", records[5].Event)
-			require.Equal(t, failedRef.SessionID, records[5].SessionID)
+			require.Equal(t, original.Status.NativeID, records[5].SessionID)
 			require.Equal(t, records[5].PID, records[6].PID)
 			require.Equal(t, "fresh input", records[6].Text)
 			require.NoError(t, client.CloseSession(ctx, failedRef, nil))

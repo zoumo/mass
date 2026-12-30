@@ -350,6 +350,14 @@ func mapEvent(address runtime.Address, source events.Source, event agent.Event, 
 	if event.Type() == agent.EventUserMessage {
 		base.Native = nil
 		base.Meta = userSourceMetadata(event.Meta)
+		if event.Replay != nil {
+			if timeSource, ok := event.Meta["timeSource"].(string); ok && timeSource != "" {
+				if base.Meta == nil {
+					base.Meta = make(map[string]any)
+				}
+				base.Meta["timeSource"] = timeSource
+			}
+		}
 		return events.NewUserObservation(base, source, event), nil
 	}
 	if native := event.Replay; native != nil {

@@ -83,11 +83,12 @@ func (s *SessionWorkSuite) TestAbandonedWaitKeepsAcceptedInputOwnedByService() {
 
 func (s *SessionWorkSuite) TestReceiptPreservesUnknownFalseAndTrue() {
 	close(s.driver.Release)
-	receipt, err := s.svc.SendPrompt(context.Background(), s.ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+	input := (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID()
+	receipt, err := s.svc.SendPrompt(context.Background(), s.ref, input)
 	s.Require().NoError(err)
 	raw, err := json.Marshal(receipt)
 	s.Require().NoError(err)
-	s.JSONEq(`{"submission":"work-1","result":"applied","acceptance":{"sent":true,"nativeAccepted":false}}`, string(raw))
+	s.JSONEq(`{"submission":"work-1","inputId":"`+input.InputID+`","result":"applied","acceptance":{"sent":true,"nativeAccepted":false}}`, string(raw))
 }
 func TestSessionWorkSuite(t *testing.T) { suite.Run(t, new(SessionWorkSuite)) }
 
@@ -210,7 +211,7 @@ func (s *SessionWorkSuite) testRPCWaitCancellationStillPublishesCommittedEvent(i
 	close(s.driver.Release)
 	event, err = watch.Next(observed)
 	s.Require().NoError(err)
-	s.Equal("after-disconnect", event.ItemID)
+	s.Equal(fixture.ScopedItemID("original", "after-disconnect"), event.ItemID)
 	page := fixture.AwaitHistory(s.T(), event.EventID, func(page *store.HistoryPage) error {
 		var err error
 		*page, err = s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})

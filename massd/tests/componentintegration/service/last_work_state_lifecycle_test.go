@@ -125,14 +125,14 @@ func (f raceStateFactory) New(string, runtime.Config) (runtime.Core, error) {
 func TestLastWorkStateAsyncStateHandlerCloseAndShutdownRaces(t *testing.T) {
 	emit := func(t *testing.T, driver *raceStateDriver, s resource.Session, state events.SessionState, sub *service.Subscription) {
 		t.Helper()
-		driver.setStatus(s.Status.SessionID, state)
+		driver.setStatus(s.Status.NativeID, state)
 		ev, err := events.NewEvent(events.EventBase{
 			EventID:     uuid.NewString(),
 			Namespace:   s.Metadata.Namespace,
 			SessionName: s.Metadata.Name,
-			SessionID:   s.Status.SessionID,
+			SessionID:   s.Status.NativeID,
 			Time:        time.Now().UTC(),
-		}, events.StateUpdate{State: state}, driver.source(s.Status.SessionID))
+		}, events.StateUpdate{State: state}, driver.source(s.Status.NativeID))
 		require.NoError(t, err)
 		require.NoError(t, driver.pipe.Send(t.Context(), ev))
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -280,18 +280,18 @@ func TestLastWorkStateAsyncStateHandlerCloseAndShutdownRaces(t *testing.T) {
 				if tc.blockOn != "" {
 					gate.arm(tc.blockOn)
 				}
-				for _, next := range tc.sequence {
+				for index, next := range tc.sequence {
 					emit(t, driver, s, next, sub)
-				}
-				if tc.blockOn != "" {
-					select {
-					case <-gate.entered:
-					case <-time.After(2 * time.Second):
-						t.Fatalf("stateHandler did not block on %s", tc.blockOn)
+					if index == 0 && tc.blockOn != "" {
+						select {
+						case <-gate.entered:
+						case <-time.After(2 * time.Second):
+							t.Fatalf("stateHandler did not block on %s", tc.blockOn)
+						}
 					}
 				}
 				if tc.sdkLead != "" {
-					driver.setStatus(s.Status.SessionID, tc.sdkLead)
+					driver.setStatus(s.Status.NativeID, tc.sdkLead)
 				}
 
 				switch tc.action {

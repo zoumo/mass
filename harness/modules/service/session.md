@@ -62,7 +62,7 @@ SDK 自愈期间保留原对象、来源和订阅，不生成 recovering 状态�
 1. 校验名称（包括下述禁止 UUID 形式的规则）、实例、会话参数和已知能力；预留 namespace/name 唯一键及实例引用，固定 Runtime 名称、原 Runtime 与配置。
 2. 在产生副作用前分配 S；尚未确认原生 ID，也不公开未提交的 S。所属 Runtime 尚未启动时，由 Service 按名称串行协调并按需启动；并发创建、恢复与显式 start 共用同一次启动。
 3. 启动成功后通过 Service 模块的运行绑定取得 Runtime，重新确认停止栅栏及业务准入，再调用 RuntimeCore.newSession 绑定 namespace/name，开始消费该对象的事件流后调用 RuntimeSession.open。启动失败不调用原生打开；未知释放不能按需重建。原生打开期间不阻止所有其他名称的操作。
-4. 收到真实原生 ID 和能力后，校验 ID 并持久提交 S、原生 ID、Runtime UID 及资源配置。原子检查名称和 S 唯一性、同一 Runtime UID 下的原生号是否已绑定。冲突只清理本次取得的资源，不覆盖原记录。
+4. 收到真实原生 ID 和能力后，校验 ID 并持久提交 S、原生 ID、Runtime UID 及资源配置。原子检查名称、S 及同库非空原生号唯一性。原生号跨 Runtime 排重，离线和归档记录仍占号。冲突只清理本次取得的资源，不覆盖原记录。
 5. 保存成功后接管早到事件，开放在线操作并公开会话成功。原生连接建立不等于已经完成这一步。
 
 会话创建不隐式发送输入。SessionCreate 可显式提供顶层 initialInput，使用既有 SessionInput 语义。输入内容与 provider 支持在原生打开或提交前校验并快照；显式空输入拒绝，省略则零提交。initialInput 不属于 SessionSpec 或持久资源，resume/load/restart 绝不重放。
@@ -259,7 +259,7 @@ Service 在原生打开前以给定资源版本条件写入新引用和 opening 
 
 Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。运行对象和操作目标的确定时点见[对外保证](#对外保证)。
 
-`ObjectMetadata` 为 Runtime 与 Session 共用，可选 `annotations` 和 `labels` 字符串映射。annotations 不参与身份、筛选或索引；labels 采用 Kubernetes label 字符规则，但本版没有 selector 或索引。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的工具值 effectiveTools。`spec.archived` 保存 MASS 的归档标记，创建输入须省略。运行配置和会话身份比较均排除该字段。离线与归档均保留原生 sessionId。
+`ObjectMetadata` 为 Runtime 与 Session 共用，可选 `annotations` 和 `labels` 字符串映射。annotations 不参与身份、筛选或索引；labels 采用 Kubernetes label 字符规则，但本版没有 selector 或索引。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存 MASS 的 `sessionId`（S）、Agent 的 `nativeId`、运行状态、能力和实际生效的工具值 effectiveTools。`spec.archived` 保存 MASS 的归档标记，创建输入须省略。运行配置和会话身份比较均排除该字段。离线与归档均保留并占用原生 `nativeId`。
 
 Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Core 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后，Service 保存这两个版本、SDK Session 的 `capabilities` 快照与 SDK 的 `effectiveTools` 结果。快照可以为空对象。确认关闭后清除快照和工具结果。未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。[工具选项合并规则](../runtime/session-defaults.md#tools)
 

@@ -64,6 +64,23 @@ func routerHistoryOnly(b sessionpkg.SessionBinding, attempts []eventAttempt) boo
 	})
 }
 
+func hasUnapprovedDispatch(b sessionpkg.SessionBinding, batch internalEventBatch) bool {
+	for _, item := range batch.items {
+		if item.deliveryStatus != "dispatching" {
+			continue
+		}
+		var attempts []eventAttempt
+		if json.Unmarshal([]byte(item.attempts), &attempts) != nil || len(attempts) == 0 {
+			return true
+		}
+		last := attempts[len(attempts)-1]
+		if !runtime.ValidInputID(last.ID) || last.InputHash == "" || !last.approvedRetry(b) {
+			return true
+		}
+	}
+	return false
+}
+
 func settleParticipantEvents(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 	_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=coalesce(sent_at,?3)
  WHERE receiver_kind=?1 AND receiver_id=?2 AND delivery_status IN ('pending','dispatching')

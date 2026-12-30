@@ -504,13 +504,13 @@ func TestCloseFailureFencesThenExplicitRetrySucceeds(t *testing.T) {
 
 func TestCloseUnknownWithoutHandleCompletesOfflineCleanup(t *testing.T) {
 	f := newCloseFixture(t)
-	_, err := f.store.Meta.CreateSession(resource.Session{
+	detached, err := f.store.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "detached"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
-		Status:   resource.SessionStatus{SessionID: "detached", State: events.Unknown, AppliedGeneration: 1},
+		Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "detached", State: events.Unknown, AppliedGeneration: 1},
 	})
 	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: "detached"}
+	ref := resource.SessionRef{SessionID: detached.Status.SessionID}
 	closed, err := f.svc.CloseSession(context.Background(), ref)
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
@@ -761,7 +761,7 @@ func TestCloseDuringHistoryLoadReleasesLoadWithoutSecondNativeTarget(t *testing.
 		return f.driver.loads.Load() == 1
 	}, time.Second, time.Millisecond)
 
-	ref := resource.SessionRef{SessionID: "loaded"}
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	closed, err := f.svc.CloseSession(context.Background(), ref)
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
@@ -781,14 +781,14 @@ func TestCloseRetriesHistoryCleanupStatusWithoutSDKTarget(t *testing.T) {
 		statusFailures.MetaStore = meta
 		return statusFailures
 	})
-	_, err := f.svc.LoadSession(context.Background(), resource.SessionLoad{
+	accepted, err := f.svc.LoadSession(context.Background(), resource.SessionLoad{
 		Metadata:   resource.Metadata{Namespace: "one", Name: "loaded"},
 		RuntimeRef: "agent",
 		Cwd:        "/remote",
 		SessionID:  "loaded",
 	})
 	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: "loaded"}
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 
 	_, err = f.svc.CloseSession(context.Background(), ref)
 	require.Error(t, err)

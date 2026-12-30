@@ -246,6 +246,14 @@ type RouteBoundary struct {
 	Dropped        atomic.Int32
 }
 
+func (f *RouteBoundary) NativeID(t *testing.T, sessionID string) string {
+	t.Helper()
+	session, err := f.Svc.GetSession(resource.SessionRef{SessionID: sessionID})
+	require.NoError(t, err)
+	require.NotEmpty(t, session.Status.NativeID)
+	return session.Status.NativeID
+}
+
 func (f *RouteBoundary) AppendHistory(t *testing.T, sessionID string, batch []events.SessionEvent) {
 	t.Helper()
 	_, err := f.history.Append(sessionID, batch)

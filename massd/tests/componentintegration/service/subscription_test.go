@@ -89,6 +89,7 @@ func (s *SessionWorkSuite) TestRuntimeStopKeepsBroadcastAndSubscriptions() {
 	s.Require().NoError(err)
 	s.Same(b, again)
 	e := s.fact("", events.SessionError{Message: "realtime only"})
+	e.SessionID = s.ref.SessionID
 	s.Require().NoError(b.Publish(e))
 	s.Equal(e.EventID, (<-sub.Events()).EventID)
 	newer, err := s.svc.SubscribeEvents(s.ref)
@@ -115,7 +116,7 @@ func (s *RuntimeStopSuite) TestShutdownCleansSettledBroadcastWhenAnotherRuntimeF
 	original, err := s.svc.SubscribeEvents(s.ref)
 	s.Require().NoError(err)
 	defer original.Close()
-	offline, err := s.meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: "two", Name: "offline"}, Spec: resource.SessionSpec{RuntimeRef: "unstarted"}, Status: resource.SessionStatus{SessionID: "offline", State: "offline"}})
+	offline, err := s.meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: "two", Name: "offline"}, Spec: resource.SessionSpec{RuntimeRef: "unstarted"}, Status: resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "offline", State: "offline"}})
 	s.Require().NoError(err)
 	other, err := s.svc.SubscribeEvents(resource.SessionRef{SessionID: offline.Status.SessionID})
 	s.Require().NoError(err)

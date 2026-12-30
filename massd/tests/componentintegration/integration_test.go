@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -40,6 +41,7 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 	t := integrationSuite.T()
 	c := fixture.Context(t)
 	path, work := fixture.CodexScenario(t)
+	path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexNoCatchUp, nil)
 	dir := t.TempDir()
 	st, err := massdtest.OpenFileStores(dir, false)
 	require.NoError(t, err)
@@ -93,7 +95,8 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 	}
 	session, err := opened.value, opened.err
 	require.NoError(t, err)
-	require.Equal(t, "codex-session", session.Status.SessionID)
+	require.Equal(t, "codex-session", session.Status.NativeID)
+	require.NotEqual(t, session.Status.NativeID, session.Status.SessionID)
 	id := resource.SessionRef{SessionID: session.Status.SessionID}
 	name := resource.SessionRef{Namespace: "default", Name: "demo"}
 	require.Eventually(t, func() bool { r, e := svc.GetSession(id); return e == nil && r.Status.State == events.Idle }, time.Second, 5*time.Millisecond)
@@ -145,10 +148,13 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		if raw, ok := envelope["_meta"]; ok {
 			require.NoError(t, json.Unmarshal(raw, &meta))
 		}
-		if event.Type() == "user.message" {
-			var codexMeta map[string]json.RawMessage
-			require.NoError(t, json.Unmarshal(meta["codex"], &codexMeta))
-			require.JSONEq(t, `"turn-1"`, string(codexMeta["turnId"]))
+		user, isUser := event.Payload().(agent.DialogueUser)
+		if isUser {
+			require.Equal(t, []events.ContentBlock{events.Text("hello")}, user.Content)
+			require.NotEmpty(t, user.Key)
+			require.Equal(t, "turn-1", user.TurnID)
+			require.Len(t, meta, 1)
+			require.JSONEq(t, `{"sourceThreadId":"codex-session"}`, string(meta["codex"]))
 		}
 		// Only native provenance is opaque; sibling metadata must not expose work association.
 		delete(meta, "codex")
@@ -158,8 +164,11 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		}
 		projection, err := json.Marshal(envelope)
 		require.NoError(t, err)
-		for _, forbidden := range []string{`"seq"`, `"schemaVersion"`, `"run"`, `"work"`, `"turn-1"`} {
+		for _, forbidden := range []string{`"seq"`, `"schemaVersion"`, `"run"`, `"work"`} {
 			require.NotContains(t, string(projection), forbidden)
+		}
+		if !isUser {
+			require.NotContains(t, string(projection), `"turn-1"`)
 		}
 		if event.Persistent() {
 			if event.Type() != "agent.tool_call" {

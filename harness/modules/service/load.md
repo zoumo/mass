@@ -35,7 +35,7 @@ Runtime 从返回时负责关闭该会话。Runtime 核对 SDK 返回的会话 I
 
 只接受新名称与空目标，不合并、覆盖或自动续传。请求中的 `sessionId` 是待核验的
 原生 ID；接纳结果分配新的 S，`status.sessionId` 与 `metadata.uid` 等值。
-同一 Runtime UID 下同一原生号不能被不同名称并发占用。名称、ID 与原子预留沿用
+同一库内非空原生号全局唯一，不按 Runtime 或名称分区；离线及归档记录仍占号。名称、ID 与原子预留沿用
 [Session](session.md)。Runtime 须已启动并支持同一会话恢复与完整保留历史回放；
 不隐式启动已停止实例。
 

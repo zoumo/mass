@@ -19,6 +19,10 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
+type historyReadFailure struct{ error }
+
+func (err *historyReadFailure) Unwrap() error { return err.error }
+
 type dialogueHistory struct {
 	inputs  map[string]events.InputJournal
 	results []string
@@ -88,12 +92,12 @@ func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, erro
 	id := session.Status.SessionID
 	_, end, err := s.history.CommittedBounds(id, "")
 	if err != nil {
-		return nil, err
+		return nil, &historyReadFailure{err}
 	}
 	for position := uint64(1); position <= end; position++ {
 		event, err := s.history.ReadCommitted(id, position)
 		if err != nil {
-			return nil, err
+			return nil, &historyReadFailure{err}
 		}
 		switch payload := event.Payload().(type) {
 		case events.InputJournal:
@@ -149,6 +153,9 @@ func (s *Service) validateInputJournalHead(session resource.Session) error {
 			event.Namespace == session.Metadata.Namespace && event.SessionName == session.Metadata.Name {
 			return nil
 		}
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return &historyReadFailure{err}
 	}
 	return errors.Join(runtime.FailedPrecondition("durable input intent missing or invalid"), err)
 }
@@ -243,10 +250,12 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 	history.inputs[input.InputID] = entry
 	if entry.Submitted != nil {
 		s.mu.Lock()
+		lane.queue.adjustBusiness(1)
 		select {
-		case lane.queue.items <- delivery{submitted: &entry}:
+		case lane.queue.items <- delivery{submitted: &entry, business: true}:
 			lane.queue.wake()
 		default:
+			lane.queue.adjustBusiness(-1)
 			lane.err = errors.New("persisted SDK submission awaits projection recovery")
 		}
 		s.mu.Unlock()
@@ -276,7 +285,10 @@ func (s *Service) projectSubmitted(session resource.Session, history *dialogueHi
 		return nil, errors.New("SDK submission fact does not match the persisted intent")
 	}
 	if _, err := s.history.CommittedPosition(session.Status.SessionID, fact.EventID); !errors.Is(err, store.ErrNotFound) {
-		return nil, err
+		if err != nil {
+			return nil, &historyReadFailure{err}
+		}
+		return nil, nil
 	}
 	row, err := agent.ProjectUser(agent.UserObservation{Submitted: fact, Original: entry.Request.Original, NativeDomain: session.Recovery.RuntimeUID}, nil)
 	if err != nil {
@@ -299,7 +311,10 @@ func (s *Service) projectDialogue(session resource.Session, history *dialogueHis
 		row.Revision = true
 	}
 	if _, err := s.history.CommittedPosition(session.Status.SessionID, base.EventID); !errors.Is(err, store.ErrNotFound) {
-		return nil, err
+		if err != nil {
+			return nil, &historyReadFailure{err}
+		}
+		return nil, nil
 	}
 	base.ItemID = nativeItemKey(row.Root, row.Key)
 	event, err := events.NewEvent(base, row, source)

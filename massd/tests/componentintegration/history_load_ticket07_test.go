@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
@@ -110,9 +111,9 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
 	_, url, cwd, evidence := ticket07HTTP(t, "no-startup-idle", fixture.ClaudeLoadRows())
 	c := fixture.NewRPCClient(t, url, "")
-	ref := resource.SessionRef{SessionID: fixture.ClaudeLoadID}
 	var accepted resource.SessionLoadAccepted
 	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &accepted))
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	require.Eventually(t, func() bool {
 		var r resource.Session
 		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.Phase == "completed"
@@ -122,7 +123,7 @@ func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
 	require.Equal(t, events.Unknown, r.Status.State, "saved history is not current idle evidence")
 	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 1)
-	require.Equal(t, "first:0", page.Events[0].ItemID)
+	requireReplayUser(t, page.Events[0], "first", "first retained")
 	require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 	require.Empty(t, page.Events[0].Replay.NativeParentID, "root null parent must not be invented")
 	var tail store.HistoryPage
@@ -193,9 +194,9 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 	}}})
 	_, url, cwd, _ := ticket07HTTP(t, "", rows)
 	c := fixture.NewRPCClient(t, url, "")
-	ref := resource.SessionRef{SessionID: fixture.ClaudeLoadID}
 	var accepted resource.SessionLoadAccepted
 	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rich"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &accepted))
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	var r resource.Session
 	require.Eventually(t, func() bool {
 		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.Phase == "completed"
@@ -204,7 +205,7 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 	require.Len(t, page.Events, 13)
 	require.Equal(t, "2026-10-01T01:02:03Z", page.Events[0].Time.Format(time.RFC3339))
 	require.Equal(t, "native_record", page.Events[0].Meta["timeSource"])
-	require.Equal(t, []string{"user.message", "agent.thinking", "agent.message", "agent.tool_call", "agent.message", "agent.tool_call", "agent.tool_call", "agent.tool_call", "agent.tool_call", "agent.tool_result", "agent.tool_result", "agent.tool_result", "agent.tool_result"}, eventKinds(page.Events))
+	require.Equal(t, []string{events.DialogueUserType, "agent.thinking", "agent.message", "agent.tool_call", "agent.message", "agent.tool_call", "agent.tool_call", "agent.tool_call", "agent.tool_call", "agent.tool_result", "agent.tool_result", "agent.tool_result", "agent.tool_result"}, eventKinds(page.Events))
 	require.NotEqual(t, page.Events[1].ItemID, page.Events[4].ItemID)
 	require.Equal(t, page.Events[3].ItemID, page.Events[9].ItemID)
 	for _, event := range page.Events[1:9] {
@@ -214,7 +215,8 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 		require.Equal(t, "results", event.Replay.NativeRecordID)
 	}
 	results := map[string]events.ToolResult{}
-	for _, e := range page.Events {
+	require.NotContains(t, page.Events[0].Meta, "nativeRaw", "projected user rows must not leak raw SDK output")
+	for _, e := range page.Events[1:] {
 		require.NotEmpty(t, e.Meta["nativeRaw"])
 		if p, ok := e.Payload().(events.ToolResult); ok {
 			results[p.ToolCallID] = p
@@ -238,6 +240,22 @@ func ticket07History(t *testing.T, url, cwd string) store.HistoryPage {
 	return page
 }
 
+func requireReplayUser(t *testing.T, event events.SessionEvent, record string, texts ...string) {
+	t.Helper()
+	row, ok := event.Payload().(agent.DialogueUser)
+	require.True(t, ok)
+	require.Equal(t, fixture.ClaudeLoadID, row.Root)
+	require.Equal(t, record, event.Replay.NativeRecordID)
+	require.Equal(t, fixture.ScopedItemID(row.Root, row.Key), event.ItemID)
+	var content []events.ContentBlock
+	for _, value := range texts {
+		content = append(content, events.Text(value))
+	}
+	require.Equal(t, content, row.Content)
+	require.Nil(t, event.Native)
+	require.NotContains(t, event.Meta, "nativeRaw")
+}
+
 func TestClaudeHistoryUsesNativeBlockCoordinatesAndSeparateReplay(t *testing.T) {
 	rows := []map[string]any{
 		{"type": "user", "uuid": "user-record", "parentUuid": nil, "message": map[string]any{"role": "user", "content": "question"}},
@@ -247,10 +265,10 @@ func TestClaudeHistoryUsesNativeBlockCoordinatesAndSeparateReplay(t *testing.T) 
 	page := ticket07History(t, url, cwd)
 
 	require.Len(t, page.Events, 2)
-	require.Equal(t, "user-record:0", page.Events[0].ItemID)
+	requireReplayUser(t, page.Events[0], "user-record", "question")
 	require.Equal(t, "user-record", page.Events[0].Replay.NativeRecordID)
 	require.Empty(t, page.Events[0].Replay.NativeParentID)
-	require.Equal(t, "response-1:3", page.Events[1].ItemID)
+	require.Equal(t, fixture.ScopedItemID(fixture.ClaudeLoadID, "response-1:3"), page.Events[1].ItemID)
 	require.Equal(t, "assistant-record", page.Events[1].Replay.NativeRecordID)
 	require.Equal(t, "user-record", page.Events[1].Replay.NativeParentID)
 	require.Equal(t, "response-1:3", page.Events[1].Payload().(events.AgentMessage).MessageID)
@@ -280,8 +298,13 @@ func TestClaudeHistorySplitsOneRecordByBlockAndPreservesCoordinates(t *testing.T
 	page := ticket07History(t, url, cwd)
 
 	require.Len(t, page.Events, 6)
-	require.Equal(t, []string{"user-record:0", "response-1:2", "response-1:5", "tool-shared", "response-1:8", "tool-shared"}, eventItems(page.Events))
-	require.Equal(t, []string{"user.message", "agent.thinking", "agent.message", "agent.tool_call", "agent.message", "agent.tool_result"}, eventKinds(page.Events))
+	requireReplayUser(t, page.Events[0], "user-record", "question")
+	var items []string
+	for _, key := range []string{"response-1:2", "response-1:5", "tool-shared", "response-1:8", "tool-shared"} {
+		items = append(items, fixture.ScopedItemID(fixture.ClaudeLoadID, key))
+	}
+	require.Equal(t, items, eventItems(page.Events[1:]))
+	require.Equal(t, []string{events.DialogueUserType, "agent.thinking", "agent.message", "agent.tool_call", "agent.message", "agent.tool_result"}, eventKinds(page.Events))
 	require.Equal(t, "user-record", page.Events[0].Replay.NativeRecordID)
 	for _, index := range []int{1, 2, 3, 4} {
 		require.Equal(t, "assistant-record", page.Events[index].Replay.NativeRecordID)
@@ -309,7 +332,7 @@ func TestClaudeHistorySkipsMissingAndNullSignatureOnlyThinking(t *testing.T) {
 	page := ticket07History(t, url, cwd)
 
 	require.Len(t, page.Events, 1)
-	require.Equal(t, "response-signature:6", page.Events[0].ItemID)
+	require.Equal(t, fixture.ScopedItemID(fixture.ClaudeLoadID, "response-signature:6"), page.Events[0].ItemID)
 	require.Equal(t, []events.ContentBlock{events.Text("visible answer")}, page.Events[0].Payload().(events.AgentMessage).Content)
 }
 
@@ -329,23 +352,24 @@ func TestClaudeHistoryFallsBackToRecordAndContentOrdinalWithoutBlockCoordinate(t
 	_, url, cwd, _ := ticket07HTTP(t, "", rows)
 	page := ticket07History(t, url, cwd)
 
-	require.Len(t, page.Events, 4)
+	require.Len(t, page.Events, 3)
+	requireReplayUser(t, page.Events[0], "user-record", "first question", "second question")
 	seen := map[string]bool{}
 	for _, item := range eventItems(page.Events) {
 		require.NotEmpty(t, item)
 		require.False(t, seen[item])
 		seen[item] = true
 	}
-	for _, event := range page.Events[:2] {
+	for _, event := range page.Events[:1] {
 		require.Equal(t, "user-record", event.Replay.NativeRecordID)
 		require.Empty(t, event.Replay.NativeParentID)
 	}
-	for _, event := range page.Events[2:] {
+	for _, event := range page.Events[1:] {
 		require.Equal(t, "assistant-record", event.Replay.NativeRecordID)
 		require.Equal(t, "user-record", event.Replay.NativeParentID)
 	}
-	require.Equal(t, []events.ContentBlock{events.Text("first answer")}, page.Events[2].Payload().(events.AgentMessage).Content)
-	require.Equal(t, []events.ContentBlock{events.Text("reason")}, page.Events[3].Payload().(events.AgentThinking).Content)
+	require.Equal(t, []events.ContentBlock{events.Text("first answer")}, page.Events[1].Payload().(events.AgentMessage).Content)
+	require.Equal(t, []events.ContentBlock{events.Text("reason")}, page.Events[2].Payload().(events.AgentThinking).Content)
 }
 
 func TestClaudeHistoryRejectsInvalidNativeBlockCoordinate(t *testing.T) {
@@ -382,9 +406,13 @@ func TestClaudeHistoryMatchesLiveNativeBlockItemIdentity(t *testing.T) {
 	for {
 		event, err := nextSubscription(subscription, fixture.Context(t))
 		require.NoError(t, err)
-		switch event.Payload().(type) {
-		case events.AgentThinking, events.AgentMessage:
-			liveItems[event.ItemID] = true
+		switch payload := event.Payload().(type) {
+		case events.AgentThinking:
+			require.Equal(t, fixture.ScopedItemID(live.Status.NativeID, payload.MessageID), event.ItemID)
+			liveItems[payload.MessageID] = true
+		case events.AgentMessage:
+			require.Equal(t, fixture.ScopedItemID(live.Status.NativeID, payload.MessageID), event.ItemID)
+			liveItems[payload.MessageID] = true
 		case events.StateUpdate:
 			state := event.Payload().(events.StateUpdate)
 			if state.State == events.Idle && len(liveItems) > 0 {
@@ -406,9 +434,13 @@ liveObserved:
 
 	historyItems := map[string]bool{}
 	for _, event := range page.Events {
-		switch event.Payload().(type) {
-		case events.AgentThinking, events.AgentMessage:
-			historyItems[event.ItemID] = true
+		switch payload := event.Payload().(type) {
+		case events.AgentThinking:
+			require.Equal(t, fixture.ScopedItemID(fixture.ClaudeLoadID, payload.MessageID), event.ItemID)
+			historyItems[payload.MessageID] = true
+		case events.AgentMessage:
+			require.Equal(t, fixture.ScopedItemID(fixture.ClaudeLoadID, payload.MessageID), event.ItemID)
+			historyItems[payload.MessageID] = true
 		}
 	}
 	require.Equal(t, liveItems, historyItems)
@@ -435,7 +467,7 @@ func ticket07Load(t *testing.T, url, cwd string) (*resource.SessionLoadAccepted,
 	c := fixture.NewRPCClient(t, url, "")
 	var a resource.SessionLoadAccepted
 	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &a))
-	return &a, resource.SessionRef{SessionID: fixture.ClaudeLoadID}
+	return &a, resource.SessionRef{SessionID: a.Session.Status.SessionID}
 }
 
 func ticket07Status(t *testing.T, url string, ref resource.SessionRef, phase string) resource.Session {
@@ -498,7 +530,7 @@ func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
 			require.NoError(t, err)
 			if e.Type() == "agent.message" {
 				require.False(t, sawMessage)
-				require.Equal(t, want, e.ItemID)
+				require.Equal(t, fixture.ScopedItemID(fixture.ClaudeLoadID, want), e.ItemID)
 				sawMessage = true
 				meta := e.Meta["claude"].(map[string]any)
 				require.NotContains(t, meta, "submission")
@@ -638,7 +670,7 @@ func TestTicket07ClaudeSingleRetainedQueryPreservesFirstLastAndHiddenParent(t *t
 	records, err := eventfile.Open(data, true)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, records.Close()) }()
-	persisted, err := records.ListHistory(fixture.ClaudeLoadID, store.HistoryQuery{Limit: 1000})
+	persisted, err := records.ListHistory(ref.SessionID, store.HistoryQuery{Limit: 1000})
 	require.NoError(t, err)
 	require.Equal(t, page.Events, persisted.Events)
 }
@@ -734,7 +766,7 @@ type ticket07AppendGate struct {
 }
 
 func (s *ticket07AppendGate) Append(id string, records []events.SessionEvent) (*string, error) {
-	if id == fixture.ClaudeLoadID && len(records) > 0 && records[0].Replay != nil && (records[0].Replay.NativeRecordID == s.record || s.record == "" && records[0].Replay.NativeRecordID == "last") {
+	if len(records) > 0 && records[0].SessionName == "imported" && records[0].Replay != nil && (records[0].Replay.NativeRecordID == s.record || s.record == "" && records[0].Replay.NativeRecordID == "last") {
 		_ = s.gate.wait(context.Background())
 	}
 	return s.EventStore.Append(id, records)

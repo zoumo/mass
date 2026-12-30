@@ -90,8 +90,9 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 	createDone := make(chan error, 1)
 	go func() { createDone <- c.CreateSession(fixture.Context(t), request, &created) }()
 	call := liveTitleCall(t, peer, "initial title")
-	saved, err := svc.GetSession(resource.SessionRef{SessionID: peer.ID})
+	saved, err := svc.GetSession(resource.SessionRef{Namespace: "one", Name: "configured"})
 	require.NoError(t, err)
+	require.Equal(t, peer.ID, saved.Status.NativeID)
 	require.Equal(t, "initial title", saved.Metadata.Annotations[resource.SessionTitleAnnotation])
 	ackLiveTitle(peer, call)
 	require.NoError(t, <-createDone)
@@ -100,10 +101,10 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 		key := regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-")
 		dir := filepath.Join(configDir, "projects", key)
 		require.NoError(t, os.MkdirAll(dir, 0o700))
-		row := map[string]any{"type": "user", "uuid": "saved", "parentUuid": nil, "sessionId": created.Status.SessionID, "cwd": cwd, "message": map[string]any{"role": "user", "content": "retained"}}
+		row := map[string]any{"type": "user", "uuid": "saved", "parentUuid": nil, "sessionId": created.Status.NativeID, "cwd": cwd, "message": map[string]any{"role": "user", "content": "retained"}}
 		raw, err := json.Marshal(row)
 		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(filepath.Join(dir, created.Status.SessionID+".jsonl"), append(raw, '\n'), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, created.Status.NativeID+".jsonl"), append(raw, '\n'), 0o600))
 	}
 	return svc, c, fixture.RPCEndpoint(server.URL), peer, created
 }

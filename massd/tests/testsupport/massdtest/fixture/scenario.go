@@ -3,6 +3,7 @@ package fixture
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -30,6 +31,11 @@ func RequireClaudeForwardingGap(t *testing.T, event events.SessionEvent) {
 	require.True(t, ok)
 	require.Equal(t, "forwarding-not-confirmed", meta["observationReason"])
 	require.Equal(t, "initialize-forwardSubagentText-is-a-request", meta["evidence"])
+}
+
+func ScopedItemID(nativeID, itemID string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(nativeID)) + "." +
+		base64.RawURLEncoding.EncodeToString([]byte(itemID))
 }
 
 func MessageItemID(kind, responseID string) string {
@@ -82,6 +88,7 @@ const (
 	CodexNoCatchUp CodexCatchUp = iota
 	CodexFullCatchUp
 	CodexMissingPage
+	CodexMissingInitialPage
 )
 
 func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp, systemPrompt *string) string {
@@ -94,6 +101,7 @@ func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp, sy
 	require.NoError(t, decoder.Decode(&scenario))
 	var expanded []any
 	var originalThread map[string]any
+	var resumeRequest any
 	userTurn := func(turn, item, text string) map[string]any {
 		return map[string]any{"id": turn, "status": "completed", "itemsView": "full", "items": []any{
 			map[string]any{"type": "userMessage", "id": item, "content": []any{map[string]any{"type": "text", "text": text}}},
@@ -101,24 +109,38 @@ func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp, sy
 	}
 	for _, raw := range scenario["frames"].([]any) {
 		frame := raw.(map[string]any)
-		wire := frame["wire"].(map[string]any)
+		wire, _ := frame["wire"].(map[string]any)
 		expanded = append(expanded, frame)
-		switch wire["method"] {
-		case "turn/start", "turn/steer":
-			wire["params"].(map[string]any)["clientUserMessageId"] = replay.GeneratedUserAttempt
-		case "thread/resume":
-			params := wire["params"].(map[string]any)
-			if catchUp != CodexNoCatchUp {
-				params["initialTurnsPage"] = map[string]any{"itemsView": "full", "sortDirection": "desc"}
-			}
-			if systemPrompt != nil {
-				params["developerInstructions"] = *systemPrompt
+		if frame["direction"] == "c2s" {
+			switch wire["method"] {
+			case "turn/start", "turn/steer":
+				wire["params"].(map[string]any)["clientUserMessageId"] = replay.GeneratedUserAttempt
+			case "thread/resume":
+				params := wire["params"].(map[string]any)
+				if catchUp != CodexNoCatchUp {
+					params["initialTurnsPage"] = map[string]any{"itemsView": "full", "sortDirection": "desc"}
+				}
+				if systemPrompt != nil {
+					params["developerInstructions"] = *systemPrompt
+				}
+				resumeRequest = wire["id"]
 			}
 		}
 		if catchUp == CodexNoCatchUp || wire["result"] == nil {
 			continue
 		}
 		result := wire["result"].(map[string]any)
+		if catchUp == CodexMissingInitialPage {
+			if wire["id"] == resumeRequest && resumeRequest != nil {
+				thread := result["thread"].(map[string]any)
+				expanded = append(expanded,
+					map[string]any{"channel": "protocol", "direction": "c2s", "epoch": 1, "wire": map[string]any{"id": 990, "method": "thread/read", "params": map[string]any{"threadId": thread["id"], "includeTurns": false}}},
+					map[string]any{"channel": "protocol", "direction": "s2c", "epoch": 1, "wire": map[string]any{"id": 990, "result": map[string]any{"thread": thread}}},
+				)
+				resumeRequest = nil
+			}
+			continue
+		}
 		if thread, ok := result["thread"].(map[string]any); ok {
 			thread["historyMode"] = "paginated"
 			if originalThread == nil {

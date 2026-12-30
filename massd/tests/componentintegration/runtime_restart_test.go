@@ -281,20 +281,23 @@ func TestPromptFrameLimitBeforeWrite(t *testing.T) {
 	peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}}
 	svc := setupControlledRuntime(t, peer)
 	ref := openControlledSession(t, ctx, svc, peer)
-	input := runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("x", 8<<20))}}
+	input := (runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("x", 8<<20))}}).WithID()
 	receipt, err := svc.SendPrompt(ctx, ref, input)
 	var problem *runtime.OperationError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, "unavailable", problem.Code)
 	require.Equal(t, agent.InputNotApplied, receipt.Result)
 	require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, receipt.Acceptance)
+	require.Equal(t, input.InputID, receipt.InputID)
 	_, err = svc.CloseSession(ctx, ref)
 	require.NoError(t, err)
-	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+	initial := (runtime.Input{Content: input.Content}).WithID()
+	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &initial})
 	require.NoError(t, err)
 	require.Equal(t, ref.SessionID, resumed.Status.SessionID)
 	require.NotNil(t, resumed.InitialInputError)
 	require.Equal(t, "unavailable", resumed.InitialInputError.Code)
+	receipt.InputID = initial.InputID
 	require.Equal(t, &receipt, resumed.InitialInputReceipt)
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
@@ -424,8 +427,10 @@ func TestRuntimeRestart(t *testing.T) {
 					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: filepath.Join(peer.work, name)}},
 				})
 				require.NoError(t, err)
-				require.Equal(t, name, session.Status.SessionID)
-				return resource.SessionRef{SessionID: name}
+				require.Equal(t, name, session.Status.NativeID)
+				require.Equal(t, session.Metadata.UID, session.Status.SessionID)
+				require.NotEqual(t, name, session.Status.SessionID)
+				return resource.SessionRef{SessionID: session.Status.SessionID}
 			}
 			active, approval, idle, failed := open("active"), open("approval"), open("idle"), open("failed")
 			subscribe := func(ref resource.SessionRef) func(string) events.SessionEvent {

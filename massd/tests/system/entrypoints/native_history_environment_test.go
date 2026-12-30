@@ -101,7 +101,9 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 				RuntimeRef: runtimeName, Cwd: cwd, SessionID: id,
 			}, &accepted))
 			require.NotEmpty(t, accepted.LoadID)
-			ref := resource.SessionRef{SessionID: id}
+			ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
+			require.Equal(t, id, accepted.Session.Status.NativeID)
+			require.NotEqual(t, id, ref.SessionID)
 			phase := "completed"
 			if scenario == "host_only_history" {
 				phase = "failed"
@@ -152,7 +154,8 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 
 			var resumed resource.Session
 			require.NoError(t, client.ResumeSession(ctx, ref, &resumed))
-			require.Equal(t, id, resumed.Status.SessionID)
+			require.Equal(t, ref.SessionID, resumed.Status.SessionID)
+			require.Equal(t, id, resumed.Status.NativeID)
 			require.Equal(t, loaded.Metadata.UID, resumed.Metadata.UID)
 			require.NoError(t, client.CloseSession(ctx, ref, nil))
 			require.NoError(t, os.Remove(runtimePath))
@@ -162,15 +165,24 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 			if kind == "claude" {
 				require.Equal(t, resource.SessionReasonRecoveryMissing, rejected.Reason)
 			} else {
-				require.Equal(t, "native_rejected", rejected.Code)
-				require.Equal(t, "resume_native_rejected", rejected.Reason)
+				require.Equal(t, "unavailable", rejected.Code)
+				require.Equal(t, "read_historyfailed", rejected.Reason)
 			}
 			var offline resource.Session
 			require.NoError(t, client.GetSession(ctx, ref, &offline))
 			require.Equal(t, events.SessionState("offline"), offline.Status.State)
 			var after store.HistoryPage
-			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &after))
-			require.Equal(t, page, after)
+			require.Eventually(t, func() bool {
+				return client.History(ctx, ref, store.HistoryQuery{}, &after) == nil && len(after.Events) == len(page.Events)+1
+			}, 5*time.Second, 10*time.Millisecond, "coverage must reach the history projection")
+			require.Equal(t, page.Events, after.Events[:len(page.Events)])
+			coverage, ok := after.Events[len(page.Events)].Payload().(events.HistoryCoverage)
+			require.True(t, ok)
+			if kind == "claude" {
+				require.Equal(t, "delivery_boundary_unverified", coverage.Reason)
+			} else {
+				require.Equal(t, "missing_initial_turns_page", coverage.Reason)
+			}
 			require.NoError(t, client.StopRuntime(ctx, runtimeName, nil))
 			require.FileExists(t, hostPath)
 			if kind == "claude" {

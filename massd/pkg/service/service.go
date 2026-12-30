@@ -1122,12 +1122,60 @@ func (s *Service) retryHistoryCommit(commit func() error) error {
 	return err
 }
 
+func (s *Service) holdHistoryFailure(ctx context.Context, run *runBinding, l *lane, err error, retryOperation func() error) {
+	s.telemetry.recordEventFailure(ctx, "history_commit")
+	retry := &historyCommitRetry{request: make(chan chan error), recovered: make(chan struct{})}
+	s.mu.Lock()
+	if l.err == nil {
+		l.err = &historyCommitFailure{cause: err}
+	}
+	l.commitErr = err
+	l.historyRetry = retry
+	run.signalHistoryChangedLocked()
+	if l.deliveryFailed != nil {
+		close(l.deliveryFailed)
+	}
+	s.mu.Unlock()
+	s.failLoad(ctx, run, l, "failed", err)
+	for {
+		response := <-retry.request
+		err = retryOperation()
+		if err != nil {
+			response <- err
+			continue
+		}
+		s.mu.Lock()
+		l.commitErr = nil
+		l.historyRetry = nil
+		l.deliveryFailed = nil
+		close(retry.recovered)
+		s.mu.Unlock()
+		response <- nil
+		return
+	}
+}
+
+func (s *Service) prepareDialogueDelivery(ctx context.Context, run *runBinding, l *lane, prepare func() (*events.SessionEvent, *dialogueHistory, error)) (*events.SessionEvent, *dialogueHistory, error) {
+	projected, history, err := prepare()
+	if _, failed := errors.AsType[*historyReadFailure](err); failed {
+		s.holdHistoryFailure(ctx, run, l, err, func() error {
+			projected, history, err = prepare()
+			if _, failed := errors.AsType[*historyReadFailure](err); failed {
+				return err
+			}
+			return nil
+		})
+	}
+	return projected, history, err
+}
+
 func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	defer close(l.done)
 	publicationFailed := false
 	var ready []delivery
 	var publishFacts map[string]struct{}
 	var deferred *delivery
+	var claudeMessages map[string]events.AgentMessage
 	for {
 		var entry delivery
 		committed := len(ready) > 0
@@ -1159,7 +1207,9 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		e := entry.item.Event
 		var projection *dialogueHistory
 		if entry.submitted != nil {
-			projected, history, err := s.prepareSubmitted(l, *entry.submitted)
+			projected, history, err := s.prepareDialogueDelivery(ctx, run, l, func() (*events.SessionEvent, *dialogueHistory, error) {
+				return s.prepareSubmitted(l, *entry.submitted)
+			})
 			if err != nil {
 				s.fail(l, err)
 				continue
@@ -1180,7 +1230,9 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			continue
 		}
 		if e.Type() == string(agent.EventUserMessage) {
-			projected, history, err := s.prepareUserObservation(l, e)
+			projected, history, err := s.prepareDialogueDelivery(ctx, run, l, func() (*events.SessionEvent, *dialogueHistory, error) {
+				return s.prepareUserObservation(l, e)
+			})
 			if err != nil {
 				s.fail(l, err)
 				s.failLoad(ctx, run, l, "failed", err)
@@ -1191,6 +1243,23 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			}
 			e = *projected
 			entry.item.Event, projection = e, history
+		}
+		message, recovery := recoveredClaudeMessage(e)
+		if recovery && run.provider == "claude" {
+			if claudeMessages == nil {
+				findMessages := func() error {
+					var err error
+					claudeMessages, err = s.committedAssistantMessages(e.SessionID)
+					return err
+				}
+				if err := findMessages(); err != nil {
+					s.holdHistoryFailure(ctx, run, l, err, findMessages)
+				}
+			}
+			if old, exists := claudeMessages[e.ItemID]; exists && old.MessageID == message.MessageID &&
+				old.Phase == message.Phase && sameContent(old.Content, message.Content) {
+				continue
+			}
 		}
 		if e.Persistent() && !committed {
 			var batch []events.SessionEvent
@@ -1234,35 +1303,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				return nil
 			}
 			if err := s.retryHistoryCommit(appendBatch); err != nil {
-				s.telemetry.recordEventFailure(ctx, "history_commit")
-				retry := &historyCommitRetry{request: make(chan chan error), recovered: make(chan struct{})}
-				s.mu.Lock()
-				if l.err == nil {
-					l.err = &historyCommitFailure{cause: err}
-				}
-				l.commitErr = err
-				l.historyRetry = retry
-				run.signalHistoryChangedLocked()
-				if l.deliveryFailed != nil {
-					close(l.deliveryFailed)
-				}
-				s.mu.Unlock()
-				s.failLoad(ctx, run, l, "failed", err)
-				for {
-					response := <-retry.request
-					err = appendBatch()
-					if err == nil {
-						s.mu.Lock()
-						l.commitErr = nil
-						l.historyRetry = nil
-						l.deliveryFailed = nil
-						close(retry.recovered)
-						s.mu.Unlock()
-						response <- nil
-						break
-					}
-					response <- err
-				}
+				s.holdHistoryFailure(ctx, run, l, err, appendBatch)
 			}
 		}
 		if projection != nil {
@@ -1279,6 +1320,11 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		}
 		if duplicate {
 			continue
+		}
+		if claudeMessages != nil {
+			if message, ok := e.Payload().(events.AgentMessage); ok {
+				claudeMessages[e.ItemID] = message
+			}
 		}
 		if !publicationFailed {
 			err := s.publish(l.session, e)

@@ -63,7 +63,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		a.Status, a.ErrorCode = "delivered", ""
 		return a, nil
 	}
-	if batch.historyOnly || slices.ContainsFunc(batch.items, func(item internalEvent) bool { return item.deliveryStatus == "dispatching" }) {
+	if batch.historyOnly || hasUnapprovedDispatch(b, batch) {
 		a.Status, a.ErrorCode = "pending", "dispatch_effect_unconfirmed"
 		return a, nil
 	}

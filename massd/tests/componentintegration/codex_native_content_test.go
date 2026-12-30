@@ -71,9 +71,9 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 				s.False(e.Persistent())
 				diagnostics = append(diagnostics, e)
 			}
-		case events.UserMessage:
+		case agent.DialogueUser:
 			s.Require().NotEmpty(diagnostics, "the partial mapping must follow its original frame")
-			s.Equal("user-1", problem.MessageID)
+			s.NotEmpty(problem.Key)
 			s.Equal([]events.ContentBlock{events.Text("hello")}, problem.Content)
 			s.Nil(e.Native)
 			s.Empty(partialID)
@@ -131,7 +131,7 @@ settled:
 
 		wantAttrs := []attribute.KeyValue{
 			attribute.String("provider", "codex"),
-			attribute.String("session.id", ref.SessionID),
+			attribute.String("session.id", "codex-session"),
 			attribute.String("native.method", "item/completed"),
 			attribute.String("native.type", want.nativeType),
 		}

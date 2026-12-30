@@ -70,9 +70,13 @@ func (driver *readerProgressDriver) Observe(pipe *events.EventPipe) events.Strea
 }
 
 func (history *readerProgressStore) Append(id string, batch []events.SessionEvent) (*string, error) {
-	if id == "slow" {
+	if len(batch) != 0 && batch[0].SessionName == "slow" {
 		for _, event := range batch {
-			switch event.ItemID {
+			message, ok := event.Payload().(events.AgentMessage)
+			if !ok {
+				continue
+			}
+			switch message.MessageID {
 			case "fact-000":
 				history.markFirstAppendStarted()
 				<-history.first
@@ -207,8 +211,8 @@ func TestCloseReaderProgress(t *testing.T) {
 			defer cancel()
 			fixture := newReaderProgressFixture(t, ctx, scenario == "pause during driver stop")
 			svc, driver := fixture.service, fixture.driver
-			slow := resource.SessionRef{SessionID: "slow"}
-			fast := resource.SessionRef{SessionID: "fast"}
+			slow := resource.SessionRef{Namespace: "one", Name: "slow"}
+			fast := resource.SessionRef{Namespace: "one", Name: "fast"}
 			input := runtime.Input{Content: []events.ContentBlock{events.Text("probe")}}
 			recovering := scenario == "pause after handoff"
 			stopping := scenario == "stop before pause" || driver.pauseAtStop
@@ -316,7 +320,7 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 			fixture := newReaderProgressFixture(t, ctx, false, telemetry.configure)
 			svc, driver := fixture.service, fixture.driver
 			fixture.allowClose()
-			slow := resource.SessionRef{SessionID: "slow"}
+			slow := resource.SessionRef{Namespace: "one", Name: "slow"}
 			opening := resource.SessionRef{Namespace: "one", Name: "opening"}
 			broadcast, err := svc.EventBroadcast(slow)
 			require.NoError(t, err)
@@ -371,7 +375,7 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 			require.Contains(t, closeSpan.Attributes(), attribute.String("trigger", "overload"))
 			require.Contains(t, closeSpan.Attributes(), attribute.String("outcome", "outcome_unknown"))
 			require.Eventually(t, func() bool { return driver.factsRead.Load() >= 257 }, time.Second, time.Millisecond)
-			_, err = svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
+			_, err = svc.SendPrompt(ctx, resource.SessionRef{Namespace: "one", Name: "fast"}, input)
 			require.NoError(t, err)
 			driver.unknown.Store(false)
 			readAtPause := driver.factsRead.Load()
@@ -445,14 +449,15 @@ func (fixture readerProgressFixture) checkHistory(t *testing.T) {
 	last := fixture.driver.sent[fixture.driver.count-1]
 	page := massfixture.AwaitHistory(t, last.EventID, func(page *store.HistoryPage) error {
 		var err error
-		*page, err = fixture.service.ListHistoryEvents(resource.SessionRef{SessionID: "slow"}, store.HistoryQuery{Limit: 400})
+		*page, err = fixture.service.ListHistoryEvents(resource.SessionRef{Namespace: "one", Name: "slow"}, store.HistoryQuery{Limit: 400})
 		return err
 	})
 	require.Len(t, page.Events, fixture.driver.count)
+	current := mustSession(t, fixture.service, resource.SessionRef{Namespace: "one", Name: "slow"})
 	for index, fact := range page.Events {
 		require.Equal(t, fixture.driver.sent[index].EventID, fact.EventID)
-		require.Equal(t, fixture.driver.sent[index].SessionID, fact.SessionID)
-		require.Equal(t, fixture.driver.sent[index].ItemID, fact.ItemID)
+		require.Equal(t, current.Status.SessionID, fact.SessionID)
+		require.Equal(t, massfixture.ScopedItemID(current.Status.NativeID, fixture.driver.sent[index].ItemID), fact.ItemID)
 		require.Equal(t, fixture.driver.sent[index].Payload(), fact.Payload())
 	}
 	wantStreams := 2
@@ -467,7 +472,7 @@ func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
 	defer cancel()
 	fixture := newReaderProgressFixture(t, ctx, false)
 	svc, driver := fixture.service, fixture.driver
-	slow := resource.SessionRef{SessionID: "slow"}
+	slow := resource.SessionRef{Namespace: "one", Name: "slow"}
 	result := make(chan error, 1)
 	go func() {
 		_, err := svc.CloseSession(ctx, slow)
@@ -482,7 +487,7 @@ func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
 	_, err := driver.SendPrompt(ctx, "slow", input)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return driver.factsRead.Load() >= 129 }, time.Second, time.Millisecond)
-	_, err = svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
+	_, err = svc.SendPrompt(ctx, resource.SessionRef{Namespace: "one", Name: "fast"}, input)
 	require.NoError(t, err)
 	driver.unknown.Store(true)
 	fixture.allowClose()

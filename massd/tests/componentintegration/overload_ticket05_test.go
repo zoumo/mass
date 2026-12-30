@@ -36,7 +36,7 @@ type nativeOverloadGate struct {
 }
 
 func (g *nativeOverloadGate) Append(id string, records []events.SessionEvent) (*string, error) {
-	if id == g.id {
+	if id == g.id && len(records) > 0 && records[0].Type() == "agent.message" {
 		g.once.Do(func() { <-g.release })
 	}
 	return g.EventStore.Append(id, records)
@@ -105,7 +105,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			for _, name := range []string{"healthy", "damaged"} {
 				work := filepath.Join(ownedRoot, name)
 				require.NoError(t, os.Mkdir(work, 0o700))
-				r, e := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}})
+				r, e := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work, DisableNativeEvents: true}}})
 				require.NoError(t, e)
 				refs[name] = resource.SessionRef{SessionID: r.Status.SessionID}
 			}
@@ -137,37 +137,36 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			for {
 				e, eErr := watch.Next(fixture.Context(t))
 				require.NoError(t, eErr)
-				if e.Persistent() {
+				if e.Type() == "agent.message" {
 					healthyID = e.EventID
 				}
 				if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && healthyID != "" {
 					break
 				}
 			}
-			healthy := fixture.AwaitHistory(t, healthyID, func(page *store.HistoryPage) error {
-				return c.History(observation, refs["healthy"], store.HistoryQuery{}, page)
-			})
+			var healthy store.HistoryPage
+			require.Eventually(t, func() bool {
+				return c.History(observation, refs["healthy"], store.HistoryQuery{Types: []string{"agent.message"}}, &healthy) == nil && len(healthy.Events) == 1
+			}, 5*time.Second, 10*time.Millisecond)
 			require.Len(t, healthy.Events, 1)
 			require.Equal(t, healthyID, healthy.Events[0].EventID)
 			var slow store.HistoryPage
-			require.NoError(t, c.History(observation, refs["damaged"], store.HistoryQuery{}, &slow))
+			require.NoError(t, c.History(observation, refs["damaged"], store.HistoryQuery{Types: []string{"agent.message"}}, &slow))
 			require.Empty(t, slow.Events, "healthy native turn completed after saturation while slow storage remained gated")
 			release()
 			_, err = svc.CloseSession(observation, refs["damaged"])
 			require.NoError(t, err)
-			last, err := st.Events.ReadCommitted(refs["damaged"].SessionID, 160)
-			require.NoError(t, err)
-			slow = fixture.AwaitHistory(t, last.EventID, func(page *store.HistoryPage) error {
-				return c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200}, page)
-			})
+			require.Eventually(t, func() bool {
+				return c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200, Types: []string{"agent.message"}}, &slow) == nil && len(slow.Events) == 160
+			}, 5*time.Second, 10*time.Millisecond)
 			require.Len(t, slow.Events, 160)
-			require.Equal(t, last.EventID, slow.Events[159].EventID)
 			for i, e := range slow.Events {
 				message, ok := e.Payload().(events.AgentMessage)
 				require.True(t, ok)
 				expectedID := fixture.MessageItemID(kind, fmt.Sprintf("final-%d", i))
 				require.Equal(t, expectedID, message.MessageID)
 				require.Equal(t, []events.ContentBlock{events.Text("complete synthetic fact")}, message.Content)
+				requireCommittedFact(t, st.Events, e)
 			}
 			require.NoError(t, svc.Shutdown(observation))
 			t.Log("PASS synthetic native provider: healthy JSON-RPC/subscription/history completes after slow saturation before gate release; 160 ordered full facts retained; native processes reaped")

@@ -1,6 +1,7 @@
 package componentintegration_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
@@ -46,7 +48,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			key := regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(work, "-")
 			project := filepath.Join(config, "projects", key)
 			require.NoError(t, os.MkdirAll(project, 0o700))
-			var id string
+			var id, nativeID string
 			var ref resource.SessionRef
 			env := map[string]string{"PEER_KIND": kind, "PEER_DIR": native, "WORK_DIR": work, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project}
 			runtimeResource := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(env)}}}}
@@ -120,7 +122,8 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			firstInput := input("first explicit input")
 			created, err := svc.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{Metadata: resource.Metadata{Namespace: "default", Name: "first"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}, InitialInput: &firstInput})
 			require.NoError(t, err)
-			id = created.Status.SessionID
+			id, nativeID = created.Status.SessionID, created.Status.NativeID
+			require.NotEqual(t, id, nativeID)
 			ref = resource.SessionRef{SessionID: id}
 			_, err = uuid.Parse(id)
 			require.NoError(t, err)
@@ -152,8 +155,11 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			// Import the history actually written by those three native inputs into
 			// a fresh MASS authority; no preset transcript or metadata-only proof.
 			loaded, closeLoaded := open(t.TempDir(), true)
-			_, err = loaded.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "default", Name: "imported"}, RuntimeRef: "agent", Cwd: work, SessionID: id})
+			accepted, err := loaded.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "default", Name: "imported"}, RuntimeRef: "agent", Cwd: work, SessionID: nativeID})
 			require.NoError(t, err)
+			require.Equal(t, nativeID, accepted.Session.Status.NativeID)
+			require.NotEqual(t, id, accepted.Session.Status.SessionID)
+			ref = resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 			var state resource.Session
 			require.Eventually(t, func() bool {
 				state, err = loaded.GetSession(ref)
@@ -164,7 +170,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			imported := awaitServiceHistory(t, loaded, ref, state.Status.HistoryLoad.LastCommittedEventID)
 			require.Len(t, imported.Events, 6)
 			for i, text := range []string{"first explicit input", "after close resume", "after durable restart"} {
-				require.Equal(t, events.Text(text), imported.Events[2*i].Payload().(events.UserMessage).Content[0])
+				require.Equal(t, events.Text(text), imported.Events[2*i].Payload().(agent.DialogueUser).Content[0])
 				require.Equal(t, events.Text(text), imported.Events[2*i+1].Payload().(events.AgentMessage).Content[0])
 			}
 			_, err = loaded.SendPrompt(fixture.Context(t), ref, input("after native load"))
@@ -195,7 +201,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 				case "thread/read":
 					reads++
 				case "input":
-					require.Equal(t, id, call.Params["sessionId"])
+					require.Equal(t, nativeID, call.Params["sessionId"])
 					texts = append(texts, call.Params["text"].(string))
 				}
 			}
@@ -209,6 +215,55 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			for pid := range opened {
 				require.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH, "peer %d remains", pid)
 			}
+			if kind != "claude" {
+				return
+			}
+			transcript := filepath.Join(project, nativeID+".jsonl")
+			saved, err := os.ReadFile(transcript)
+			require.NoError(t, err)
+			var edited bytes.Buffer
+			for line := range strings.SplitSeq(strings.TrimSpace(string(saved)), "\n") {
+				var row map[string]any
+				require.NoError(t, json.Unmarshal([]byte(line), &row))
+				if row["uuid"] == "answer-2" || row["uuid"] == "answer-4" {
+					message := row["message"].(map[string]any)
+					message["content"].([]any)[0].(map[string]any)["text"] = "retained revision"
+				}
+				require.NoError(t, json.NewEncoder(&edited).Encode(row))
+			}
+			require.NoError(t, os.WriteFile(transcript, edited.Bytes(), 0o600))
+			ref = resource.SessionRef{SessionID: id}
+			revised, closeRevised := open(data, false)
+			sub, err := revised.SubscribeEvents(ref)
+			require.NoError(t, err)
+			defer sub.Close()
+			_, err = revised.ResumeSession(fixture.Context(t), ref)
+			require.NoError(t, err)
+			_, err = revised.CloseSession(fixture.Context(t), ref)
+			require.NoError(t, err)
+			var delivered []events.SessionEvent
+			for len(sub.Events()) > 0 {
+				event := <-sub.Events()
+				if event.Type() == "agent.message" {
+					delivered = append(delivered, event)
+				}
+			}
+			require.Len(t, delivered, 2, "unchanged overlapping answers are not republished")
+			require.Equal(t, restarted.Events[1].ItemID, delivered[0].ItemID)
+			require.NotEqual(t, restarted.Events[1].EventID, delivered[0].EventID)
+			require.Equal(t, fixture.ScopedItemID(nativeID, "answer-4:0"), delivered[1].ItemID)
+			require.NotEqual(t, delivered[0].EventID, delivered[1].EventID)
+			for _, item := range delivered {
+				require.Equal(t, []events.ContentBlock{events.Text("retained revision")}, item.Payload().(events.AgentMessage).Content)
+			}
+			closeRevised()
+			verified, closeVerified := open(data, false)
+			defer closeVerified()
+			history, err := verified.ListHistoryEvents(ref, store.HistoryQuery{Types: []string{"agent.message"}})
+			require.NoError(t, err)
+			require.Equal(t, []events.SessionEvent{
+				restarted.Events[0], delivered[0].WithoutNative(), restarted.Events[2], delivered[1].WithoutNative(),
+			}, history.Events)
 		})
 	}
 }

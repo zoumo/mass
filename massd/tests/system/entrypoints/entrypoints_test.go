@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -186,8 +187,12 @@ func (s *entrypointSuite) open(kind, mode string) (resource.SessionRef, resource
 
 func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.SessionRef, resource.Session, string) {
 	path, work := fixture.NativeScenario(s.T(), kind, mode)
-	if kind == "codex" && mode == "basic" {
-		path = fixture.ExpectCodexUserAttempts(s.T(), path, fixture.CodexNoCatchUp, nil)
+	if kind == "codex" {
+		catchUp := fixture.CodexNoCatchUp
+		if mode == "close-resume" {
+			catchUp = fixture.CodexMissingInitialPage
+		}
+		path = fixture.ExpectCodexUserAttempts(s.T(), path, catchUp, nil)
 	}
 	if kind == "claude" && filepath.Base(bin) == "claude-linked-replay" {
 		path = fixture.ReplaceClaudeScenarioSessionID(s.T(), path, "55555555-5555-4555-8555-555555555555")
@@ -255,12 +260,12 @@ func (s *entrypointSuite) observer(ref resource.SessionRef) (*exec.Cmd, *bufio.S
 	return cmd, scan
 }
 
-func (s *entrypointSuite) history(ref resource.SessionRef) store.HistoryPage {
+func (s *entrypointSuite) history(ref resource.SessionRef, types ...string) store.HistoryPage {
 	var all store.HistoryPage
 	after := ""
 	for {
 		var page store.HistoryPage
-		s.call("session.history", workflowParams{Session: ref, History: store.HistoryQuery{Limit: 2, After: after}}, &page)
+		s.call("session.history", workflowParams{Session: ref, History: store.HistoryQuery{Limit: 2, After: after, Types: types}}, &page)
 		all.Events = append(all.Events, page.Events...)
 		all.SyncedEventID = page.SyncedEventID
 		if page.Next == "" {
@@ -277,6 +282,25 @@ func (s *entrypointSuite) historyAt(ref resource.SessionRef, eventID string) sto
 		*page = s.history(ref)
 		return nil
 	})
+}
+
+func (s *entrypointSuite) historyContaining(ref resource.SessionRef, id string, types ...string) store.HistoryPage {
+	s.T().Helper()
+	s.Require().NotEmpty(id)
+	var page store.HistoryPage
+	s.Require().Eventually(func() bool {
+		page = s.history(ref, types...)
+		return slices.ContainsFunc(page.Events, func(event events.SessionEvent) bool { return event.EventID == id })
+	}, 5*time.Second, 10*time.Millisecond)
+	return page
+}
+
+func (s *entrypointSuite) nativeSessionID(ref resource.SessionRef) string {
+	s.T().Helper()
+	var session resource.Session
+	s.call("session.get", workflowParams{Session: ref}, &session)
+	s.Require().NotEmpty(session.Status.NativeID)
+	return session.Status.NativeID
 }
 
 func (s *entrypointSuite) runWork(ref resource.SessionRef, text string, question bool) []events.SessionEvent {
@@ -646,6 +670,9 @@ func (s *entrypointSuite) TestDualAgentDirectory() {
 	refs := map[string]resource.SessionRef{}
 	for _, kind := range []string{"codex", "claude"} {
 		path, work := fixture.NativeScenario(s.T(), kind, "basic")
+		if kind == "codex" {
+			path = fixture.ExpectCodexUserAttempts(s.T(), path, fixture.CodexNoCatchUp, nil)
+		}
 		bin := mock
 		if kind == "claude" {
 			bin = claudeMock
@@ -720,6 +747,9 @@ func (s *entrypointSuite) TestNamedSessionCommandWorkflow() {
 	for _, kind := range []string{"codex", "claude"} {
 		s.Run(kind, func() {
 			path, work := fixture.NativeScenario(s.T(), kind, "basic")
+			if kind == "codex" {
+				path = fixture.ExpectCodexUserAttempts(s.T(), path, fixture.CodexNoCatchUp, nil)
+			}
 			bin := mock
 			if kind == "claude" {
 				bin = claudeMock
@@ -760,11 +790,13 @@ func (s *entrypointSuite) TestOpaqueIDCommandRoundTrip() {
 		create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: name}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}
 		var created resource.Session
 		s.call("session.create", workflowParams{Create: &create}, &created)
-		s.Equal(id, created.Status.SessionID)
-		ref := resource.SessionRef{SessionID: id}
+		s.Equal(id, created.Status.NativeID)
+		s.Equal(created.Metadata.UID, created.Status.SessionID)
+		ref := resource.SessionRef{SessionID: created.Status.SessionID}
 		var got resource.Session
 		s.call("session.get", workflowParams{Session: ref}, &got)
-		s.Equal(id, got.Status.SessionID)
+		s.Equal(ref.SessionID, got.Status.SessionID)
+		s.Equal(id, got.Status.NativeID)
 		var history store.HistoryPage
 		s.call("session.history", workflowParams{Session: ref}, &history)
 		s.call("session.close", workflowParams{Session: ref}, nil)

@@ -368,9 +368,9 @@ func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing
 					core.cancelEntered = entered
 					core.loseCleanupAck = unknown
 				})
-				ref := resource.SessionRef{SessionID: "11111111-1111-4111-8111-111111111111"}
 				var accepted resource.SessionLoadAccepted
-				require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: ref.SessionID}, &accepted))
+				require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: "11111111-1111-4111-8111-111111111111"}, &accepted))
+				ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 				ticket08Wait(t, gate.entered)
 				var before store.HistoryPage
 				require.Eventually(t, func() bool {
