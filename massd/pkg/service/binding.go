@@ -151,8 +151,9 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 		var retained *retainedDelivery
 		if gap.EventID != "" {
 			entry := delivery{item: events.StreamItem{Event: gap}}
-			if !lane.offer(entry) {
+			if !lane.offerClosing(entry) {
 				retained = binding.pauseLocked(entry, lane, nil)
+				retained.terminal = true
 				retained.backpressure = true
 			}
 		}

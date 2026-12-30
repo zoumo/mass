@@ -173,10 +173,25 @@ func TestDialogueProjectionSharesDeliveryBudget(t *testing.T) {
 	require.Equal(t, want, streamed)
 	require.NoError(t, sub.Err())
 
+	_, end, err := svc.history.CommittedBounds(slowRef.SessionID, "")
+	require.NoError(t, err)
+	var committed []string
+	for position := uint64(1); position <= end; position++ {
+		event, err := svc.history.ReadCommitted(slowRef.SessionID, position)
+		require.NoError(t, err)
+		if _, private := event.Payload().(events.InputJournal); !private {
+			committed = append(committed, event.EventID)
+		}
+	}
+	require.Equal(t, want, committed)
 	checkHistory := func(reader *Service) {
 		t.Helper()
-		page, err := reader.ListHistoryEvents(slowRef, store.HistoryQuery{Limit: len(want) + 1})
-		require.NoError(t, err)
+		var page store.HistoryPage
+		require.Eventually(t, func() bool {
+			var readErr error
+			page, readErr = reader.ListHistoryEvents(slowRef, store.HistoryQuery{Limit: len(want) + 1})
+			return readErr == nil && page.SyncedEventID != nil && *page.SyncedEventID == tail.EventID
+		}, 3*time.Second, 10*time.Millisecond, "history projection did not reach the committed tail")
 		var ids []string
 		for _, event := range page.Events {
 			ids = append(ids, event.EventID)

@@ -113,6 +113,7 @@ type retainedDelivery struct {
 	binding      *sessionBinding
 	entry        delivery
 	diagnostic   *events.SessionEvent
+	terminal     bool
 	owner        *lane
 	opening      *opening
 	waiters      int
@@ -1596,8 +1597,14 @@ func (l *lane) occupiedDelivery() int {
 }
 
 func (l *lane) offer(entry delivery) bool {
-	queued := l.occupiedDelivery()
-	if queued >= cap(l.queue.items) || !l.overloaded && queued >= queueCapacity {
+	if !l.overloaded && l.occupiedDelivery() >= queueCapacity {
+		return false
+	}
+	return l.offerClosing(entry)
+}
+
+func (l *lane) offerClosing(entry delivery) bool {
+	if l.occupiedDelivery() >= cap(l.queue.items) {
 		return false
 	}
 	select {
@@ -1639,7 +1646,11 @@ func (retained *retainedDelivery) tryHandoffLocked(l *lane) bool {
 		}
 		retained.diagnostic = nil
 	}
-	if !l.offer(retained.entry) {
+	offer := l.offer
+	if retained.terminal {
+		offer = l.offerClosing
+	}
+	if !offer(retained.entry) {
 		return false
 	}
 	retained.resumeLocked()
