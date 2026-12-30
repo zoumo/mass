@@ -44,6 +44,8 @@ type ConfigNativePeer struct {
 	RejectClose   atomic.Bool
 	HoldInterrupt atomic.Bool
 	ExtraThreads  atomic.Bool
+	ModelCatalog  atomic.Bool
+	HoldModelList atomic.Bool
 	Session       runtime.Session
 	Kind, CWD, ID string
 	Executable    string
@@ -67,15 +69,20 @@ func NewConfigNativePeer(t *testing.T, bin, kind string, version ...string) *Con
 
 func NewConfigNativePeerAt(t *testing.T, bin, kind, cwd string, version ...string) *ConfigNativePeer {
 	t.Helper()
-	return newConfigNativePeer(t, bin, kind, cwd, false, version...)
+	return newConfigNativePeer(t, bin, kind, cwd, "", false, version...)
+}
+
+func NewConfigNativePeerWithID(t *testing.T, bin, kind, cwd, id string) *ConfigNativePeer {
+	t.Helper()
+	return newConfigNativePeer(t, bin, kind, cwd, id, false)
 }
 
 func NewContextUsageNativePeer(t *testing.T, bin string) *ConfigNativePeer {
 	t.Helper()
-	return newConfigNativePeer(t, bin, "claude", "", true)
+	return newConfigNativePeer(t, bin, "claude", "", "", true)
 }
 
-func newConfigNativePeer(t *testing.T, bin, kind, cwd string, contextUsage bool, version ...string) *ConfigNativePeer {
+func newConfigNativePeer(t *testing.T, bin, kind, cwd, id string, contextUsage bool, version ...string) *ConfigNativePeer {
 	t.Helper()
 	if cwd == "" {
 		cwd = t.TempDir()
@@ -85,13 +92,16 @@ func newConfigNativePeer(t *testing.T, bin, kind, cwd string, contextUsage bool,
 	var listenConfig net.ListenConfig
 	listener, err := listenConfig.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	p := &ConfigNativePeer{Kind: kind, CWD: cwd, ID: "native-thread", Executable: bin, Listener: listener, Calls: make(chan ConfigNativeCall, 64), Opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}, contextUsage: contextUsage}
+	if id == "" {
+		id = "native-thread"
+		if kind == "claude" {
+			id = "33333333-3333-4333-8333-333333333333"
+		}
+	}
+	p := &ConfigNativePeer{Kind: kind, CWD: cwd, ID: id, Executable: bin, Listener: listener, Calls: make(chan ConfigNativeCall, 64), Opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}, contextUsage: contextUsage}
 	p.version = nativeclaude.MinimumCLIVersion
 	if len(version) > 0 {
 		p.version = version[0]
-	}
-	if kind == "claude" {
-		p.ID = "33333333-3333-4333-8333-333333333333"
 	}
 	p.acceptWG.Go(func() {
 		for {
@@ -247,6 +257,30 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 		case "initialized":
 		case "config/read":
 			respond(testpeer.CodexConfigReadResult())
+		case "model/list":
+			if p.HoldModelList.Load() {
+				continue
+			}
+			if !p.ModelCatalog.Load() {
+				send(map[string]any{"id": v["id"], "error": map[string]any{"code": -32601, "message": "unknown method"}})
+				continue
+			}
+			respond(map[string]any{"data": []any{
+				map[string]any{"model": "codex-choice", "isDefault": true, "supportedReasoningEfforts": []any{
+					map[string]any{"reasoningEffort": "medium"}, map[string]any{"reasoningEffort": "high"},
+				}},
+			}})
+		case "list_models":
+			if !p.ModelCatalog.Load() {
+				send(map[string]any{"type": "control_response", "response": map[string]any{
+					"subtype": "error", "request_id": v["request_id"], "error": "Unsupported control request subtype",
+				}})
+				continue
+			}
+			respond(map[string]any{"models": []any{
+				map[string]any{"value": "claude-choice", "supportsEffort": true, "supportedEffortLevels": []string{"low", "high"}},
+				map[string]any{"value": "default", "supportsEffort": true, "supportedEffortLevels": []string{"low"}},
+			}})
 		case "thread/start", "thread/resume":
 			if p.RejectOpen.Load() {
 				reject()

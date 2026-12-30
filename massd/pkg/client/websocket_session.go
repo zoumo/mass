@@ -190,6 +190,19 @@ func (c *Client) HandoffSession(ctx context.Context, ref resource.SessionRef, op
 	if options.RuntimeRef == "" || options.Generation == 0 {
 		return invalid()
 	}
+	if err := (&runtime.InitialSessionConfig{Model: options.Model, Effort: options.Effort}).Validate(); err != nil {
+		return err
+	}
+	if options.InitialInput != nil {
+		input, err := runtime.CopyInput(*options.InitialInput)
+		if err != nil {
+			return err
+		}
+		if input.InputID == "" {
+			return invalid()
+		}
+		options.InitialInput = &input
+	}
 	params := struct {
 		Session resource.SessionRef     `json:"session"`
 		Input   resource.SessionHandoff `json:"input"`

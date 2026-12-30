@@ -49,7 +49,7 @@ func (o *options) sessionCommands() *cobra.Command {
 		}
 		var optionsInput sessionOptionsInput
 		var initialConfig runtime.InitialSessionConfig
-		if action == "create" || action == "load" {
+		if action == "create" || action == "load" || action == "handoff" {
 			cmd.Flags().StringVar(&initialConfig.Model, "model", "", "Initial native model (literal; empty omits)")
 			cmd.Flags().StringVar(&initialConfig.Effort, "effort", "", "Initial native effort (literal; empty omits)")
 		}
@@ -69,12 +69,12 @@ func (o *options) sessionCommands() *cobra.Command {
 				_ = cmd.MarkFlagRequired(flag)
 			}
 		}
-		if action == "create" || action == "resume" || action == "inject" {
+		if action == "create" || action == "resume" || action == "inject" || action == "handoff" {
 			cmd.Flags().StringVar(&text, "text", "", "New explicit user text for this operation only")
 			cmd.Flags().StringVar(&inputFile, "input-file", "", "UTF-8 SessionInput JSON file (- for stdin, never replayed)")
 			cmd.MarkFlagsMutuallyExclusive("text", "input-file")
 		}
-		if action == "create" || action == "resume" || action == "prompt" {
+		if action == "create" || action == "resume" || action == "prompt" || action == "handoff" {
 			cmd.Flags().StringVar(&inputID, "input-id", "", "Stable ID for the same input request")
 		}
 		if action == "inject" {
@@ -83,8 +83,8 @@ func (o *options) sessionCommands() *cobra.Command {
 			cmd.MarkFlagsOneRequired("text", "input-file")
 		}
 		if action == "handoff" {
-			cmd.Long += " Switch the target Runtime without sending input or stopping the source. Choose a trusted target: by default the first new prompt may include bounded conversation context. Use --without-history to skip sharing."
-			cmd.Example = "  massctl session handoff review -n demo --to claude\n  massctl session handoff SESSION_ID --to codex --without-history"
+			cmd.Long += " Switch to a trusted target Runtime, optionally with --model and --effort. Supply --text or --input-file to submit once after switching; omit both to send nothing. The first prompt may include bounded conversation context; use --without-history to skip sharing. After switching, massd attempts to stop and release the original attachment. If input fails, the command prints the switched Session and exits nonzero."
+			cmd.Example = "  massctl session handoff review -n demo --to claude\n  massctl session handoff SESSION_ID --to codex --model MODEL_ID --effort high --text 'Continue' --input-id continue-1"
 			cmd.Flags().StringVar(&runtimeRef, "to", "", "Target Runtime name (required)")
 			cmd.Flags().BoolVar(&withoutHistory, "without-history", false, "Do not carry conversation history into the target's first prompt")
 			_ = cmd.MarkFlagRequired("to")
@@ -174,7 +174,7 @@ func (o *options) sessionCommands() *cobra.Command {
 				}
 				initial = &input
 			}
-			if action == "create" || action == "resume" {
+			if action == "create" || action == "resume" || action == "handoff" {
 				if initial == nil && inputID != "" {
 					return invalid("--input-id requires input")
 				}
@@ -311,16 +311,33 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
 			case "handoff":
-				call = func(ctx context.Context, out any) error {
+				var result resource.SessionHandedOff
+				call = func(ctx context.Context, _ any) error {
 					var current resource.Session
 					if err := o.client.GetSession(ctx, ref, &current); err != nil {
 						return err
 					}
 					options := resource.SessionHandoff{
 						RuntimeRef: runtimeRef, Generation: current.Metadata.Generation, WithoutHistory: withoutHistory,
+						Model: initialConfig.Model, Effort: initialConfig.Effort, InitialInput: initial,
 					}
-					return o.client.HandoffSession(ctx, resource.SessionRef{SessionID: current.Status.SessionID}, options, out)
+					return o.client.HandoffSession(ctx, resource.SessionRef{SessionID: current.Status.SessionID}, options, &result)
 				}
+				if err := o.request(cmd, "session.handoff", call, nil); err != nil {
+					return err
+				}
+				raw, err := json.Marshal(result)
+				if err != nil {
+					return requestError(err, "session.handoff")
+				}
+				if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+					return err
+				}
+				if result.InitialInputError != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "The target Session is current, but the input did not succeed or could not be confirmed.")
+					return requestError(result.InitialInputError, "session.handoff.input")
+				}
+				return nil
 			case "resume":
 				options := resource.SessionResume{InitialInput: initial}
 				if cmd.Flags().Changed("system-prompt") {

@@ -895,6 +895,10 @@ func (s *Service) sendPrompt(ctx context.Context, session resource.Session, inpu
 		expected: expected, allowObservedUnknown: expected != nil || session.Recovery.Route != 0, route: &session,
 	}
 	return sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
+		if expected != nil {
+			lane.configMu.Lock()
+			defer lane.configMu.Unlock()
+		}
 		current, err := s.readSession(resource.SessionRef{SessionID: id})
 		if err != nil {
 			return notSent, err

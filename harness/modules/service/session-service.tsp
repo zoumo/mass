@@ -57,7 +57,7 @@ interface SessionService {
     | Session
     | OperationError;
 
-  /** 保留 S，仅在目标原生会话打开或接回后切换路由；旧端可继续工作。切换不发送输入。 */
+  /** 保留 S；先配置并打开或接回目标，再提交路由并尽力释放原附着。仅在提交后派发可选输入。 */
   handoffSession(session: SessionRef, input: SessionHandoff):
     | SessionHandedOff
     | OperationError;

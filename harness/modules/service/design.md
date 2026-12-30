@@ -4,8 +4,8 @@ title: Service 模块设计
 description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨运行操作编排。
 status: stable
 generated:
-  by: "codex"
-  at: "2026-12-26T00:19:30+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-31T00:16:05+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -121,7 +121,7 @@ Service 独占维护 Runtime 名称 → 当前运行绑定的映射，保留原 
 | `unsupported` | 当前 Core 没有模型发现能力，或 SDK 返回 `unsupported/list_models_unsupported`；省略 `models`。 |
 | `unavailable` | SDK 返回 `unavailable/list_models_unavailable`，无法取得原生目录；省略 `models`。 |
 
-只将上述模型发现错误映射为目录状态；参数、鉴权、资源、启动或停止、基础设施和取消仍按原有错误语义处理。结果和公开错误不暴露原生诊断或秘密。省略 `refresh` 等同 `false`；Service 仅透传刷新选项，不另行缓存或持久化目录。资源状态、Bootstrap、显式启动和业务 Session 操作均不枚举模型。目录用于发现，不限制手动填写模型。
+只将上述模型发现错误映射为目录状态；参数、鉴权、资源、启动或停止、基础设施和取消仍按原有错误语义处理。结果和公开错误不暴露原生诊断或秘密。省略 `refresh` 等同 `false`；Service 仅透传刷新选项，不另行缓存或持久化目录。资源状态、Bootstrap、显式启动及普通 Session 操作均不枚举模型，不限制手动填写。仅在[交接时显式选择模型或 effort](session.md#session-handoff)的路径复用目标 Core 的目录结果预检。
 
 ## 资源状态
 

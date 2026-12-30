@@ -32,6 +32,10 @@ func (s *Service) ListRuntimeModels(ctx context.Context, name string, refresh bo
 	if !active {
 		return resource.RuntimeModelCatalog{}, runtime.FailedPrecondition("runtime not running")
 	}
+	return listBoundRuntimeModels(ctx, run, refresh)
+}
+
+func listBoundRuntimeModels(ctx context.Context, run *runBinding, refresh bool) (resource.RuntimeModelCatalog, error) {
 	lister, ok := run.core.(agent.ModelLister)
 	if !ok {
 		return resource.RuntimeModelCatalog{Status: resource.RuntimeModelsUnsupported}, nil

@@ -4,12 +4,18 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
+	"time"
+
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
+
+const handoffCatalogBudget = 3 * time.Second
 
 func sameSessionRoute(before, after resource.Session) bool {
 	return sameSessionIdentity(before.Metadata, after) &&
@@ -25,6 +31,16 @@ func (s *Service) HandoffSession(ctx context.Context, ref resource.SessionRef, o
 	}
 	if !validName(options.RuntimeRef) || options.Generation == 0 {
 		return resource.SessionHandedOff{}, runtime.InvalidArgument("handoff requires a runtimeRef and a positive generation")
+	}
+	if err := (&runtime.InitialSessionConfig{Model: options.Model, Effort: options.Effort}).Validate(); err != nil {
+		return resource.SessionHandedOff{}, err
+	}
+	if options.InitialInput != nil {
+		input, err := runtime.CopyInput(*options.InitialInput)
+		if err != nil {
+			return resource.SessionHandedOff{}, err
+		}
+		options.InitialInput = new(input.WithID())
 	}
 	original, err := s.readSession(ref)
 	if err != nil {
@@ -45,10 +61,20 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	ctx, span := s.telemetry.start(ctx, "mass.session.handoff")
 	defer func() { finishOperation(span, resultErr, "") }()
 	var retired handoffSource
+	var inputLane *lane
 	defer func() {
-		if resultErr == nil {
-			result.SourceCleanup = s.stopHandoffSource(ctx, retired)
+		if resultErr != nil {
+			return
 		}
+		if options.InitialInput == nil || inputLane == nil {
+			result.SourceCleanup = s.stopHandoffSource(ctx, retired)
+			return
+		}
+		cleanup := make(chan string, 1)
+		go func() { cleanup <- s.stopHandoffSource(ctx, retired) }()
+		receipt, err := s.sendPrompt(ctx, result.Session, *options.InitialInput, inputLane)
+		result.InitialInputReceipt, result.InitialInputError = initialInputOutcome("handoff", receipt, err)
+		result.SourceCleanup = <-cleanup
 	}()
 	id := original.Status.SessionID
 	unlock, err := s.sessionOperation(id)
@@ -69,7 +95,25 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 		return resource.SessionHandedOff{}, runtime.FailedPrecondition("handoff requires an unmanaged, unarchived session with no unsettled lifecycle operation")
 	}
 	if current.Spec.RuntimeRef == options.RuntimeRef {
-		return resource.SessionHandedOff{Session: current, History: "unchanged"}, nil
+		result := resource.SessionHandedOff{Session: current, History: "unchanged"}
+		if !handoffConfigMatches(current.Spec.Config, options) {
+			return resource.SessionHandedOff{}, &runtime.OperationError{
+				Code: "conflict", Reason: "handoff_target_is_current", Message: "Handoff cannot reconfigure the current target; use session/setConfig",
+			}
+		}
+		if options.InitialInput != nil {
+			receipt, known, err := s.knownInitialInput(current, options.InitialInput)
+			if !known {
+				if err != nil {
+					return resource.SessionHandedOff{}, err
+				}
+				return resource.SessionHandedOff{}, &runtime.OperationError{
+					Code: "conflict", Reason: "handoff_target_is_current", Message: "Handoff cannot send new input to the current target; use session/prompt",
+				}
+			}
+			result.InitialInputReceipt, result.InitialInputError = initialInputOutcome("handoff", receipt, err)
+		}
+		return result, nil
 	}
 	address := runtime.Address{Namespace: current.Metadata.Namespace, SessionName: current.Metadata.Name}
 	key := addressKey(address)
@@ -87,6 +131,16 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	if target.Spec.Type != "codex" && target.Spec.Type != "claude" {
 		return resource.SessionHandedOff{}, runtime.Unsupported()
 	}
+	if options.InitialInput != nil {
+		if _, found, err := s.findInput(current, options.InitialInput.InputID); err != nil {
+			return resource.SessionHandedOff{}, err
+		} else if found {
+			return resource.SessionHandedOff{}, &runtime.OperationError{Code: "conflict", Reason: "input_identity_conflict", Message: "Input ID belongs to an existing request; do not send it to a different target"}
+		}
+		if err := s.registry.ValidateInitialInput(target.Spec.Type, options.RuntimeRef, *options.InitialInput); err != nil {
+			return resource.SessionHandedOff{}, err
+		}
+	}
 	saved, returning := current.Recovery.Previous[options.RuntimeRef]
 	if returning && (saved.RuntimeUID != target.Metadata.UID || saved.RuntimeGeneration != target.Metadata.Generation) {
 		return resource.SessionHandedOff{}, runtime.FailedPrecondition("saved target runtime identity or configuration changed")
@@ -99,6 +153,36 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 		return resource.SessionHandedOff{}, handoffConflict()
 	}
 
+	run.admission.RLock()
+	defer run.admission.RUnlock()
+	s.mu.Lock()
+	active := !s.closing && s.runs[options.RuntimeRef] == run && run.started && !run.stopping && run.admissionError() == nil
+	s.mu.Unlock()
+	if !active {
+		return resource.SessionHandedOff{}, handoffConflict()
+	}
+	spec := runtime.SessionSpec{Cwd: current.Spec.Cwd}
+	if returning {
+		spec = saved.Spec
+	}
+	configChanged := !handoffConfigMatches(spec.Config, options)
+	if options.Model != "" || options.Effort != "" {
+		config := runtime.InitialSessionConfig{}
+		if spec.Config != nil {
+			config = *spec.Config
+		}
+		if options.Model != "" {
+			config.Model = options.Model
+		}
+		if options.Effort != "" {
+			config.Effort = options.Effort
+		}
+		spec.Config = &config
+		if err := validateHandoffConfig(ctx, run, config, returning, options.Model != ""); err != nil {
+			return resource.SessionHandedOff{}, err
+		}
+	}
+
 	if returning {
 		s.mu.Lock()
 		var exited handoffSource
@@ -109,8 +193,6 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 		s.stopHandoffSource(ctx, exited)
 	}
 
-	run.admission.RLock()
-	defer run.admission.RUnlock()
 	s.mu.Lock()
 	existing := run.lanes[id]
 	if s.closing || s.runs[options.RuntimeRef] != run || run.stopping || run.admissionError() != nil ||
@@ -121,9 +203,10 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	}
 	s.mu.Unlock()
 
-	spec := runtime.SessionSpec{Cwd: current.Spec.Cwd}
-	if returning {
-		spec = saved.Spec
+	if existing != nil && configChanged {
+		return resource.SessionHandedOff{}, &runtime.OperationError{
+			Code: "conflict", Reason: "handoff_target_still_attached", Message: "Target attachment is still open; wait for it to release before changing its configuration",
+		}
 	}
 	resolved, err := s.resolveSessionSpec(run, spec, !returning)
 	if err != nil {
@@ -215,7 +298,38 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 		go s.process(context.WithoutCancel(ctx), run, activated)
 		s.watchSession(context.WithoutCancel(ctx), run, activated, id, native.Source)
 	}
+	inputLane = activated
 	return resource.SessionHandedOff{Session: savedSession, History: history, Resumed: returning}, nil
+}
+
+func handoffConfigMatches(config *runtime.InitialSessionConfig, options resource.SessionHandoff) bool {
+	saved := config.SDKConfig()
+	return (options.Model == "" || options.Model == saved.Model) && (options.Effort == "" || options.Effort == saved.Effort)
+}
+
+func validateHandoffConfig(ctx context.Context, run *runBinding, config runtime.InitialSessionConfig, returning, explicitModel bool) error {
+	query, cancel := context.WithTimeout(ctx, handoffCatalogBudget)
+	defer cancel()
+	catalog, err := listBoundRuntimeModels(query, run, false)
+	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil
+	}
+	if err != nil || catalog.Status != resource.RuntimeModelsAvailable {
+		return err
+	}
+	for _, model := range catalog.Models {
+		if config.Model != "" && model.ID == config.Model || config.Model == "" && !returning && model.IsDefault {
+			if config.Effort == "" || config.Effort == model.DefaultReasoningEffort ||
+				slices.ContainsFunc(model.ReasoningEfforts, func(effort agent.ReasoningEffort) bool { return effort.ID == config.Effort }) {
+				return nil
+			}
+			return runtime.UnsupportedOption("handoff_effort_unsupported", "Effort is not supported by the target model")
+		}
+	}
+	if explicitModel {
+		return runtime.UnsupportedOption("handoff_model_unlisted", "Model is not in the target Runtime catalog")
+	}
+	return nil
 }
 
 func handoffConflict() error {

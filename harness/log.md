@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-31
+
+- [TypeSpec v0.3.54](typespec/README.md)：[Session handoff](modules/service/session.md#session-handoff)可选目标模型、effort 和一次显式首问。切换与输入结果分别结算，沿用应用信封版本 5 和原存储格式。
+
 ## 2026-12-30
 
 - [TypeSpec v0.3.53](typespec/README.md)：切换提交后有界中断并释放旧附着，不等待源端确认才开放目标输入；结果新增 `sourceCleanup`。保护排队关闭的原路由与保留目标引用，自动引文排除可识别的凭据和禁止外传标记。

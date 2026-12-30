@@ -204,10 +204,19 @@ model SessionResume {
 /** 实际原生 ID/cwd 验证及绑定提交之后才公开；回执不是持久字段。 */
 model SessionResumed extends Session {
   /** 显式输入的本次证据。未知字段省略，失败时也保留已知关联。 */
-  initialInputReceipt?: InputReceipt;
+  initialInputReceipt?: SessionInitialInputReceipt;
 
   /** 已恢复后输入失败或结果未知。恢复本身失败走外层错误。 */
   initialInputError?: OperationError;
+}
+
+/** 已恢复或已切换后的输入证据；部分结果保留已知字段。 */
+model SessionInitialInputReceipt extends OmitProperties<
+  InputReceipt,
+  "submission" | "result"
+> {
+  submission?: InputReceipt.submission;
+  result?: InputReceipt.result;
 }
 
 model SessionHandoff {
@@ -218,6 +227,15 @@ model SessionHandoff {
 
   /** 默认选择有权限的历史文本；true 表示不补入目标首问。 */
   withoutHistory?: boolean;
+
+  /** 目标原生模型字面值；省略或空值沿用目标自身配置。 */
+  `model`?: string;
+
+  /** 目标原生 effort 字面值；省略或空值沿用目标自身配置。 */
+  effort?: string;
+
+  /** 仅在目标提交后派发的新问题；省略不发问。 */
+  initialInput?: SessionInput;
 }
 
 /** 将当前目标的持久快照与本次交接提示一起返回。 */
@@ -225,6 +243,10 @@ model SessionHandedOff extends Session {
   history: "pending" | "unavailable" | "skipped" | "unchanged";
   resumed: boolean;
   sourceCleanup: "notNeeded" | "released" | "unconfirmed";
+  initialInputReceipt?: SessionInitialInputReceipt;
+
+  /** 切换已成但输入失败或结果未知；切换失败走外层错误。 */
+  initialInputError?: OperationError;
 }
 
 /** 恢复已知原生会话并加载历史到新空目标；不发送业务输入。 */
