@@ -137,6 +137,14 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		return info, err
 	}
 	session.owned = true
+	var localCwd string
+	if workspace := core.options.LocalWorkspace; workspace != nil {
+		var err error
+		localCwd, err = workspace.prepare(request, &options)
+		if err != nil {
+			return info, err
+		}
+	}
 	if prepare := core.options.PrepareAttachment; prepare != nil {
 		if err := prepare(ctx, request, &options); err != nil {
 			return info, err
@@ -196,7 +204,7 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		session.release()
 		return info, errors.Join(runtime.ErrResourcesReleased, cause)
 	}
-	info = runtime.SessionInfo{SessionID: id, Source: session.source, Capabilities: native.Capabilities(), EffectiveTools: native.EffectiveTools()}
+	info = runtime.SessionInfo{SessionID: id, LocalCwd: localCwd, Source: session.source, Capabilities: native.Capabilities(), EffectiveTools: native.EffectiveTools()}
 	if recovered, ok := native.(agent.RecoverableSession); ok {
 		report := recovered.Coverage()
 		info.HistoryCoverage = &report
@@ -212,7 +220,9 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 			return info, runtime.FailedPrecondition("history source mismatch")
 		}
 		route := events.StreamRoute{Namespace: session.address.Namespace, SessionName: session.address.SessionName, SessionID: id, Source: session.source}
-		control := events.LoadControl{StreamRoute: route, LoadID: request.LoadID, Phase: "started", ResumedSession: &events.ResumedSession{SessionID: id, Capabilities: info.Capabilities, EffectiveTools: info.EffectiveTools}}
+		control := events.LoadControl{StreamRoute: route, LoadID: request.LoadID, Phase: "started", ResumedSession: &events.ResumedSession{
+			SessionID: id, LocalCwd: info.LocalCwd, Capabilities: info.Capabilities, EffectiveTools: info.EffectiveTools,
+		}}
 		if err := session.pipe.SendLoadControl(ctx, control); err != nil {
 			return info, err
 		}

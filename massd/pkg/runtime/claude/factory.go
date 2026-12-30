@@ -78,7 +78,14 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		return nil, err
 	}
 
-	launch := &agentclaude.LaunchOptions{Executable: o.Executable, Args: o.Args, Dir: o.Dir, Env: o.LaunchEnvironment(environment, "claude")}
+	launchDir := o.Dir
+	if launchDir != "" {
+		launchDir, err = agentrelay.ResolveLocalCwd(launchDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	launch := &agentclaude.LaunchOptions{Executable: o.Executable, Args: o.Args, Dir: launchDir, Env: o.LaunchEnvironment(environment, "claude")}
 	provider := agentclaude.New(agentclaude.Config{
 		Launch:                 launch,
 		DisableContextSampling: o.ContextSampling == runtime.ContextSamplingDisabled,
@@ -86,7 +93,8 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		MeterProvider:          f.MeterProvider,
 	})
 	core := agentrelay.NewCore(provider, agentrelay.Options{
-		Validate: validateClaudeInput,
+		Validate:       validateClaudeInput,
+		LocalWorkspace: &agentrelay.LocalWorkspace{LaunchDir: launchDir},
 		Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
 			config, err := claudeMCPServers(spec.MCPServers, environment)
 			options.MCPServers = config.servers

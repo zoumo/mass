@@ -690,6 +690,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			r.Status = resource.SessionStatus{SessionID: sessionID, NativeID: native.SessionID, State: binding.openingState(native.Source), AppliedGeneration: 1, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
 			r.Recovery.RuntimeUID = run.runtimeUID
 			r.Recovery.RuntimeGeneration = run.generation
+			r.Recovery.LocalCwd = native.LocalCwd
 			unlock, err := s.sessionOperation(sessionID)
 			if err != nil {
 				cleanup := s.releaseOpening(owner, op)

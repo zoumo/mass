@@ -16,6 +16,7 @@ type Options struct {
 	Validate          func(runtime.Input) error
 	Prepare           func(runtime.SessionSpec, *agent.OpenOptions) error
 	PrepareAttachment func(context.Context, runtime.OpenRequest, *agent.OpenOptions) error
+	LocalWorkspace    *LocalWorkspace
 	Override          func(context.Context, agent.ResumeOptions) (agent.Session, error)
 	KeepNativeRaw     bool
 }

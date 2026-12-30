@@ -63,6 +63,7 @@ func ProcessExitedUnexpectedly(ctx context.Context, process agent.LocalProcess) 
 
 type SessionInfo struct {
 	SessionID           string
+	LocalCwd            string
 	Capabilities        agent.Capabilities
 	EffectiveTools      agent.EffectiveTools
 	Source              events.Source

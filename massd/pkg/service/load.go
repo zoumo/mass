@@ -35,6 +35,7 @@ type historyLoad struct {
 	cleanupStatusErr  error
 	capabilities      agent.Capabilities
 	effectiveTools    agent.EffectiveTools
+	localCwd          string
 	completionSettled chan struct{}
 }
 
@@ -152,6 +153,9 @@ func (s *Service) writeLoad(l *lane) error {
 			return false
 		}
 		r.Status.HistoryLoad = &status
+		if status.Phase == "completed" {
+			r.Recovery.LocalCwd = l.load.localCwd
+		}
 		if r.Status.State == "closing" || r.Status.State == "offline" {
 			return true
 		}
@@ -320,6 +324,7 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 			h.status.NativeResumed = true
 			h.capabilities = p.ResumedSession.Capabilities
 			h.effectiveTools = p.ResumedSession.EffectiveTools
+			h.localCwd = p.ResumedSession.LocalCwd
 			if h.status.Error == nil && !h.status.NativeCompleted {
 				h.status.Phase = "replaying"
 			}

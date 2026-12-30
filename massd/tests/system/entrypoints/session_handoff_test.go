@@ -2,6 +2,7 @@ package entrypoints_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -766,9 +767,14 @@ func emitHandoffClaudeReply(call fixture.ConfigNativeCall, id, message string) {
 
 func waitHandoffHistory(t *testing.T, rpc *client.Client, ref resource.SessionRef, expected string) {
 	t.Helper()
+	waitHandoffHistoryContext(fixture.Context(t), t, rpc, ref, expected)
+}
+
+func waitHandoffHistoryContext(ctx context.Context, t *testing.T, rpc *client.Client, ref resource.SessionRef, expected string) {
+	t.Helper()
 	require.Eventually(t, func() bool {
 		var page store.HistoryPage
-		if err := rpc.History(fixture.Context(t), ref, store.HistoryQuery{Types: []string{"agent.message"}, Limit: 30}, &page); err != nil {
+		if err := rpc.History(ctx, ref, store.HistoryQuery{Types: []string{"agent.message"}, Limit: 30}, &page); err != nil {
 			return false
 		}
 		for _, event := range page.Events {

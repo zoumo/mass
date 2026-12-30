@@ -114,9 +114,12 @@ func TestLaunchAndConnectOwnership(t *testing.T) {
 				_, owned := client.(agent.LocalProcessOwner).LocalProcess()
 				assert.False(t, owned)
 				session := client.NewSession(runtime.Address{Namespace: "one", SessionName: "connected"})
-				info, err := session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: remoteCwd}})
+				info, err := session.Open(ctx, runtime.OpenRequest{
+					Spec: runtime.SessionSpec{Cwd: remoteCwd}, RequireLocalCwd: true,
+				})
 				require.NoError(t, err)
 				require.Equal(t, "native-thread", info.SessionID)
+				require.Empty(t, info.LocalCwd)
 				require.NoDirExists(t, remoteCwd)
 				require.NoError(t, session.Close(ctx))
 				require.NoError(t, client.Stop(ctx))

@@ -20,6 +20,7 @@ type LoadControl struct {
 
 type ResumedSession struct {
 	SessionID      string
+	LocalCwd       string
 	Capabilities   agent.Capabilities
 	EffectiveTools agent.EffectiveTools
 }

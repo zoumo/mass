@@ -238,7 +238,9 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 		s.mu.Unlock()
 		defer op.finish()
 		binding = s.bindOpening(nativeCtx, run, op)
-		native, err = binding.Open(nativeCtx, runtime.OpenRequest{Spec: resolved, ResumeID: saved.NativeID})
+		native, err = binding.Open(nativeCtx, runtime.OpenRequest{
+			Spec: resolved, ResumeID: saved.NativeID, ExpectedLocalCwd: current.Recovery.LocalCwd, RequireLocalCwd: !returning,
+		})
 		s.mu.Lock()
 		op.native = native
 		s.mu.Unlock()
@@ -413,6 +415,9 @@ func (s *Service) commitHandoff(ref resource.SessionRef, original resource.Sessi
 		}
 		next.Recovery.Route++
 		next.Recovery.RuntimeUID, next.Recovery.RuntimeGeneration = run.runtimeUID, run.generation
+		if current.Recovery.LocalCwd == "" {
+			next.Recovery.LocalCwd = native.LocalCwd
+		}
 		next.Recovery.Anchor, next.Recovery.HandoffHistory = previous.Anchor, window
 		next.Status = resource.SessionStatus{
 			SessionID: id, NativeID: native.SessionID, State: state,

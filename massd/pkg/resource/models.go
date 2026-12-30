@@ -182,6 +182,7 @@ type Session struct {
 
 type SessionRecovery struct {
 	RuntimeUID        string                       `json:"runtimeUid"`
+	LocalCwd          string                       `json:"localCwd,omitempty"`
 	RuntimeGeneration uint64                       `json:"runtimeGeneration,omitempty"`
 	Anchor            *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
 	InputJournalHead  string                       `json:"inputJournalHead,omitempty"`

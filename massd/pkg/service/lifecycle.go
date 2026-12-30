@@ -905,11 +905,12 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	binding := s.bindOpening(nativeCtx, run, op)
 	native, err := binding.Open(nativeCtx, runtime.OpenRequest{
-		ResumeID:       r.Status.NativeID,
-		Spec:           resolvedSpec,
-		OverridePrompt: options.SystemPrompt != nil,
-		RecoverHistory: true,
-		HistoryAnchor:  r.Recovery.Anchor,
+		ResumeID:         r.Status.NativeID,
+		Spec:             resolvedSpec,
+		OverridePrompt:   options.SystemPrompt != nil,
+		RecoverHistory:   true,
+		HistoryAnchor:    r.Recovery.Anchor,
+		ExpectedLocalCwd: r.Recovery.LocalCwd,
 	})
 	if err != nil {
 		// A failed open can still return a verified native connection.
@@ -999,6 +1000,9 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	openingState := binding.openingState(native.Source)
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
 		r.Recovery.RuntimeGeneration = run.generation
+		if r.Recovery.LocalCwd == "" {
+			r.Recovery.LocalCwd = native.LocalCwd
+		}
 		var lastWork events.SessionState
 		if !confirmedOnlineState(openingState) {
 			lastWork = workState(r.Status.LastWorkState)
