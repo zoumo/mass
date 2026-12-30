@@ -74,6 +74,8 @@ func (f *titleFixture) session(t *testing.T, binding sessionpkg.SessionBinding) 
 	t.Helper()
 	session, err := f.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
 	require.NoError(t, err)
+	require.Equal(t, binding.SessionUID, session.Metadata.UID)
+	require.Equal(t, binding.SessionID, session.Status.SessionID)
 	return session
 }
 
@@ -90,7 +92,10 @@ func (f *titleFixture) expectNativeWrite(t *testing.T, binding sessionpkg.Sessio
 	select {
 	case actual := <-f.writes:
 		require.Equal(t, title, actual.title)
-		require.Equal(t, binding.SessionID, actual.sessionID)
+		session := f.session(t, binding)
+		require.NotEmpty(t, session.Status.NativeID)
+		require.NotEqual(t, binding.SessionID, session.Status.NativeID)
+		require.Equal(t, session.Status.NativeID, actual.sessionID)
 	case <-time.After(7 * time.Second):
 		t.Fatalf("no title write for %s", binding.ID)
 	}
@@ -227,15 +232,16 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 	if goruntime.GOOS != "darwin" && goruntime.GOOS != "linux" {
 		return
 	}
+	nativeID := f.session(t, ticket).Status.NativeID
 	f.Driver.Mu.Lock()
 	f.Driver.AllowResume = true
-	source := f.Driver.Sources[ticket.SessionID]
+	source := f.Driver.Sources[nativeID]
 	f.Driver.Mu.Unlock()
 	corefixture.WaitObservedStop(t, f.process, "session-bindings", ticket.ID)
 	state := events.Idle
 	event, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Namespace: ticket.Namespace,
-		SessionName: ticket.Name, SessionID: ticket.SessionID, Time: time.Now(),
+		SessionName: ticket.Name, SessionID: nativeID, Time: time.Now(),
 	}, events.StateUpdate{State: state}, source)
 	require.NoError(t, err)
 	require.NoError(t, f.Driver.Pipe.Send(t.Context(), event))

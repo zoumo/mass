@@ -87,8 +87,10 @@ type behaviorDriver struct {
 	stop     func()
 	phase    func(string)
 	facts    behaviorFacts
+	prompts  []string
 
 	permissionReceipt string
+	legacyCodexResume bool
 }
 
 func (d *behaviorDriver) startDaemon(name string) {
@@ -171,28 +173,33 @@ func (d *behaviorDriver) create(spec resource.SessionSpec, initial string) resou
 		input := behaviorInput(initial)
 		require.NoError(t, d.api.CreateSessionWithInput(d.ctx, resource.SessionCreateInput{Metadata: metadata, Spec: spec, InitialInput: new(input.WithID())}, &result))
 		require.NotNil(t, result.InitialInputReceipt)
-		d.sent(*result.InitialInputReceipt)
+		d.sent(*result.InitialInputReceipt, input)
 		session = result.Session
 	} else {
 		require.NoError(t, d.api.CreateSession(d.ctx, resource.Session{Metadata: metadata, Spec: spec}, &session))
 	}
 	require.NotEmpty(t, session.Status.SessionID)
+	require.NotEmpty(t, session.Status.NativeID)
+	require.NotEqual(t, session.Status.SessionID, session.Status.NativeID)
+	d.facts.SessionID = session.Status.NativeID
 	require.Equal(t, spec.SystemPrompt, session.Spec.SystemPrompt)
 	return resource.SessionRef{SessionID: session.Status.SessionID}
 }
 
-func (d *behaviorDriver) sent(receipt runtime.InputReceipt) {
+func (d *behaviorDriver) sent(receipt runtime.InputReceipt, input runtime.Input) {
 	d.t.Helper()
 	require.NotEmpty(d.t, receipt.Submission)
 	require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.Sent)
 	d.facts.Inputs++
+	d.prompts = append(d.prompts, contentText(input.Content))
 }
 
 func (d *behaviorDriver) send(ref resource.SessionRef, prompt string) {
 	d.t.Helper()
 	var receipt runtime.InputReceipt
-	require.NoError(d.t, d.api.SendPrompt(d.ctx, ref, behaviorInput(prompt).WithID(), &receipt))
-	d.sent(receipt)
+	input := behaviorInput(prompt).WithID()
+	require.NoError(d.t, d.api.SendPrompt(d.ctx, ref, input, &receipt))
+	d.sent(receipt, input)
 }
 
 func (d *behaviorDriver) events(ref resource.SessionRef) []events.SessionEvent {
@@ -204,6 +211,9 @@ func (d *behaviorDriver) events(ref resource.SessionRef) []events.SessionEvent {
 			return d.api.History(ctx, ref, query, page)
 		}, nil)
 		require.NoError(d.t, err)
+		for _, event := range page.Events {
+			require.Equal(d.t, ref.SessionID, event.SessionID)
+		}
 		all = append(all, page.Events...)
 		if page.Next == "" {
 			return all
@@ -214,11 +224,19 @@ func (d *behaviorDriver) events(ref resource.SessionRef) []events.SessionEvent {
 }
 
 func recordedMessages(history []events.SessionEvent) []behaviorMessage {
+	return behaviorHistoryMessages(history, false, false)
+}
+
+func behaviorHistoryMessages(history []events.SessionEvent, imported, codex bool) []behaviorMessage {
 	var messages []behaviorMessage
 	for _, event := range history {
 		switch message := event.Payload().(type) {
-		case events.UserMessage:
-			messages = append(messages, behaviorMessage{Role: "user", Text: contentText(message.Content)})
+		case agent.DialogueUser:
+			unverified := (codex || imported && event.Replay != nil) && message.Source == agent.DialogueUserSourceNative &&
+				message.Kind == agent.DialogueUserKindUnverified && !message.Conflict && !message.Ambiguous
+			if (message.CountsAsMainlineHuman() || unverified) && message.AliasOf == "" {
+				messages = append(messages, behaviorMessage{Role: "user", Text: contentText(message.Content)})
+			}
 		case events.AgentMessage:
 			if text := contentText(message.Content); text != "" {
 				messages = append(messages, behaviorMessage{Role: "assistant", Text: text})
@@ -226,6 +244,16 @@ func recordedMessages(history []events.SessionEvent) []behaviorMessage {
 		}
 	}
 	return messages
+}
+
+func behaviorUserTexts(messages []behaviorMessage) []string {
+	var users []string
+	for _, message := range messages {
+		if message.Role == "user" {
+			users = append(users, message.Text)
+		}
+	}
+	return users
 }
 
 func (d *behaviorDriver) wait(ref resource.SessionRef, poll func(resource.Session, []events.SessionEvent) bool) []events.SessionEvent {
@@ -270,6 +298,7 @@ func (d *behaviorDriver) close(ref resource.SessionRef) {
 	var closed resource.Session
 	require.NoError(d.t, d.api.CloseSession(d.ctx, ref, &closed))
 	require.Equal(d.t, ref.SessionID, closed.Status.SessionID)
+	require.Equal(d.t, d.facts.SessionID, closed.Status.NativeID)
 	require.Equal(d.t, events.SessionState("offline"), closed.Status.State)
 }
 
@@ -293,10 +322,11 @@ func (d *behaviorDriver) resume(ref resource.SessionRef, spec resource.SessionSp
 	var resumed resource.SessionTransition
 	require.NoError(d.t, d.api.ResumeSessionWithOptions(d.ctx, ref, options, &resumed))
 	require.Equal(d.t, ref.SessionID, resumed.Status.SessionID)
+	require.Equal(d.t, d.facts.SessionID, resumed.Status.NativeID)
 	require.Equal(d.t, spec.SystemPrompt, resumed.Spec.SystemPrompt)
 	require.Nil(d.t, resumed.PromptError)
 	require.NotNil(d.t, resumed.PromptReceipt)
-	d.sent(*resumed.PromptReceipt)
+	d.sent(*resumed.PromptReceipt, *options.Prompt)
 }
 
 func (d *behaviorDriver) instructionReply(ref resource.SessionRef, prior []events.SessionEvent, expected string) []events.SessionEvent {
@@ -382,7 +412,6 @@ func (d *behaviorDriver) run() behaviorFacts {
 		}
 		d.send(ref, first)
 	}
-	d.facts.SessionID = ref.SessionID
 	if expectsInteraction {
 		decision := agent.PermissionAllow
 		switch {
@@ -473,6 +502,13 @@ func (d *behaviorDriver) run() behaviorFacts {
 	if key == "tools.call-external-mcp" || key == "tools.use-file-tool" || d.observesCodexCommandApproval() {
 		d.assertBehaviorTool(history)
 	}
+	if d.legacyCodexResume {
+		require.True(t, slices.ContainsFunc(history, func(event events.SessionEvent) bool {
+			coverage, ok := event.Payload().(events.HistoryCoverage)
+			return ok && coverage.Status == agent.HistoryCoverageGap && coverage.Reason == "missing_initial_turns_page"
+		}), "a legacy resume without a turns page must report the coverage gap")
+	}
+	requireSubsequence(t, behaviorUserTexts(recordedMessages(history)), d.prompts)
 	if key == "history.read-main-messages" {
 		d.close(ref)
 		d.stop()
@@ -484,10 +520,14 @@ func (d *behaviorDriver) run() behaviorFacts {
 		var accepted resource.SessionLoadAccepted
 		require.NoError(t, d.api.LoadSession(d.ctx, resource.SessionLoad{
 			Metadata: resource.Metadata{Namespace: "default", Name: "imported"}, RuntimeRef: "recording",
-			Cwd: d.plan.Project, SessionID: ref.SessionID, Config: spec.Config,
+			Cwd: d.plan.Project, SessionID: d.facts.SessionID, Config: spec.Config,
 		}, &accepted))
 		require.NotEmpty(t, accepted.LoadID)
-		require.Equal(t, ref.SessionID, accepted.Session.Status.SessionID)
+		require.Equal(t, d.facts.SessionID, accepted.Session.Status.NativeID)
+		require.NotEmpty(t, accepted.Session.Status.SessionID)
+		require.NotEqual(t, ref.SessionID, accepted.Session.Status.SessionID)
+		require.NotEqual(t, d.facts.SessionID, accepted.Session.Status.SessionID)
+		ref = resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 		history = d.wait(ref, func(session resource.Session, history []events.SessionEvent) bool {
 			load := session.Status.HistoryLoad
 			if load == nil {
@@ -510,7 +550,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 			{Role: "assistant", Text: firstReply},
 			{Role: "user", Text: second},
 			{Role: "assistant", Text: secondReply},
-		}, recordedMessages(history))
+		}, behaviorHistoryMessages(history, true, d.plan.Provider == "codex"))
 		d.facts.Loaded = true
 	}
 	if key == "session.stop-core" {
@@ -526,7 +566,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 	if key == "session.stop-core" || key == "session.close-and-release" {
 		require.Error(t, d.api.SendPrompt(d.ctx, ref, behaviorInput("This input must be rejected.").WithID(), nil))
 	}
-	d.facts.Messages = recordedMessages(history)
+	d.facts.Messages = behaviorHistoryMessages(history, d.facts.Loaded, d.plan.Provider == "codex")
 	d.stop()
 	return d.facts
 }

@@ -196,7 +196,7 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 	for _, tc := range initialCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var setup *ticket07Setup
-			_, url, cwd, evidence := ticket07HTTP(t, "", fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
+			_, url, cwd, evidence := ticket07HTTP(t, "no-startup-idle", fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
 				setup = s
 			})
 			c := fixture.NewRPCClient(t, url, "")
@@ -220,14 +220,31 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			var resumed resource.Session
 			require.NoError(t, c.ResumeSession(fixture.Context(t), ref, &resumed))
 			require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
+			require.Equal(t, id, resumed.Status.NativeID)
 			require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
 			require.Equal(t, created.Spec, resumed.Spec)
+			ctx := fixture.Context(t)
+			subscription, err := c.Subscribe(ctx, ref)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, subscription.Close()) })
 			var receipt runtime.InputReceipt
-			require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}).WithID(), &receipt))
-			require.Eventually(t, func() bool {
-				var r resource.Session
-				return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.State == events.Idle
-			}, time.Second, time.Millisecond)
+			require.NoError(t, c.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}).WithID(), &receipt))
+			require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
+			for sawReply, idle := false, false; !idle; {
+				event, err := subscription.Next(ctx)
+				require.NoError(t, err)
+				require.Equal(t, ref.SessionID, event.SessionID)
+				switch payload := event.Payload().(type) {
+				case events.AgentMessage:
+					metadata, _ := event.Meta["claude"].(map[string]any)
+					if event.Replay == nil && metadata["origin"] != "recovery" {
+						require.Equal(t, []events.ContentBlock{events.Text("same retained process")}, payload.Content)
+						sawReply = true
+					}
+				case events.StateUpdate:
+					idle = sawReply && payload.State == events.Idle
+				}
+			}
 			initialClaudeArgs(t, evidence, tc.config, 2, true)
 			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
 		})

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
@@ -515,6 +516,8 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		require.NoError(t, api.CreateSession(h.ctx, resource.Session{Metadata: resource.Metadata{Name: c.name, Namespace: "default"}, Spec: resource.SessionSpec{RuntimeRef: "recording", SessionSpec: runtime.SessionSpec{Cwd: c.project, Config: c.sessionConfig}}}, &session))
 	}
 	require.NotEmpty(t, session.Status.SessionID)
+	require.NotEmpty(t, session.Status.NativeID)
+	require.NotEqual(t, session.Status.SessionID, session.Status.NativeID)
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["native_open"] = "session_id_observed"
 	}
@@ -522,6 +525,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	var byName resource.Session
 	require.NoError(t, api.GetSession(h.ctx, resource.SessionRef{Namespace: "default", Name: c.name}, &byName))
 	require.Equal(t, session.Status.SessionID, byName.Status.SessionID)
+	require.Equal(t, session.Status.NativeID, byName.Status.NativeID)
 	observer, err := api.Subscribe(h.ctx, ref)
 	require.NoError(t, err)
 	defer observer.Close()
@@ -556,7 +560,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			writeJSON(t, filepath.Join(c.evidence, "subscription-events.json"), observedEvents)
 		}()
 	}
-	result := facts{SessionID: ref.SessionID, Accepted: true}
+	result := facts{SessionID: session.Status.NativeID, Accepted: true}
 	if provider == "claude" {
 		result.Input = &inputFacts{Sent: true, NativeAccepted: receipt.Acceptance.NativeAccepted}
 	}
@@ -653,18 +657,33 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		return api.History(h.ctx, ref, store.HistoryQuery{}, page)
 	})
 	require.Empty(t, history.Next)
-	require.Equal(t, persistent, history.Events, "public history must equal persistent subscription events")
+	historyFromSubscribe := history.Events
+	if c.initialInput && len(history.Events) == len(persistent)+1 {
+		require.Equal(t, events.DialogueUserType, history.Events[0].Type(), "only the initial input may precede subscription")
+		require.NotEqual(t, persistent[0].EventID, history.Events[0].EventID)
+		historyFromSubscribe = history.Events[1:]
+	}
+	require.Equal(t, persistent, historyFromSubscribe, "public history after subscription must equal persistent subscription events")
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["history_commit"] = "history_equals_relay"
 	}
-	user, assistant := false, false
+	userCount := 0
+	assistant := false
 	for _, event := range history.Events {
+		require.Equal(t, ref.SessionID, event.SessionID)
 		fact := factEvent{Kind: event.Type()}
 		switch payload := event.Payload().(type) {
-		case events.UserMessage:
+		case agent.DialogueUser:
+			if provider == "codex" && c.legacyPermissions {
+				require.Equal(t, agent.DialogueUserSourceNative, payload.Source)
+				require.Equal(t, agent.DialogueUserKindUnverified, payload.Kind)
+				require.False(t, payload.CountsAsMainlineHuman())
+			} else {
+				require.True(t, payload.CountsAsMainlineHuman())
+			}
 			fact.Text = contentText(payload.Content)
 			require.Equal(t, c.prompt, fact.Text)
-			user = true
+			userCount++
 		case events.ToolCall:
 			fact.Text = commandText(payload.RawInput)
 			fact.ToolCallID = payload.ToolCallID
@@ -680,9 +699,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		}
 		result.Events = append(result.Events, fact)
 	}
-	if provider != "claude" {
-		require.True(t, user)
-	}
+	require.Equal(t, 1, userCount)
 	require.True(t, assistant)
 	if result.Permission != nil {
 		require.True(t, result.Permission.Closed, "permission interaction must close")
@@ -870,7 +887,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 	peer := filepath.Join(session, "mock-peer")
 	script := "#!/bin/sh\nexec " + quote(h.peer) + " mock " + quote(session) + " \"$@\"\n"
 	require.NoError(h.t, os.WriteFile(peer, []byte(script), 0o700))
-	executable := peer
+	var executable string
 	if c.provider == "claude" {
 		require.NotEmpty(h.t, plan.CLIVersion)
 		executable = filepath.Join(session, "claude-mock-launcher")
@@ -898,14 +915,28 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		// still identifies the version that produced the historical frames.
 		script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf '%s\\n' " + quote(nativeclaude.MinimumCLIVersion) + "; exit 0; fi\nexec " + launcher + " \"$@\"\n"
 		require.NoError(h.t, os.WriteFile(executable, []byte(script), 0o700))
-	} else if c.legacyPermissions {
-		executable = filepath.Join(session, "codex-mock-launcher")
-		adapter := filepath.Join(session, "codex-replay")
-		h.buildFixture(adapter, "codex-replay", "../massd/tests/testsupport/recordingtest/cmd/codexreplay")
-		launcher := quote(adapter) + " " + quote(filepath.Join(session, codexReplayReceipt)) + " " + quote(peer)
-		require.NoError(h.t, os.WriteFile(executable, []byte("#!/bin/sh\nexec "+launcher+" \"$@\"\n"), 0o700))
+	} else {
+		var err error
+		c.project, err = filepath.EvalSymlinks(session)
+		require.NoError(h.t, err)
+		c.project = filepath.Join(c.project, "local-project")
+		require.NoError(h.t, makePrivateDir(c.project))
+		var mode []string
+		if !c.legacyPermissions {
+			mode = []string{"--workspace-only"}
+		}
+		executable = h.codexWorkspaceLauncher(session, material, c.project, prepared.ProtocolCwd, peer, mode...)
 	}
 	actual := h.flow(prepared, executable, c)
+	expected.Events = slices.Clone(expected.Events)
+	for idx := range expected.Events {
+		if expected.Events[idx].Kind == string(agent.EventUserMessage) {
+			expected.Events[idx].Kind = events.DialogueUserType
+		}
+	}
+	if c.initialInput && !slices.Contains(eventKinds(expected.Events), events.DialogueUserType) {
+		expected.Events = slices.Insert(expected.Events, 0, factEvent{Kind: events.DialogueUserType, Text: c.prompt})
+	}
 	if c.ignoreStreamKinds {
 		expected.StreamKinds = nil
 		actual.StreamKinds = nil
@@ -917,6 +948,11 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		expected.StreamKinds = slices.DeleteFunc(slices.Clone(expected.StreamKinds), func(kind string) bool {
 			return kind == "session.unsupported_native_event"
 		})
+		for idx, kind := range expected.StreamKinds {
+			if kind == string(agent.EventUserMessage) {
+				expected.StreamKinds[idx] = events.DialogueUserType
+			}
+		}
 		actual.StreamKinds = slices.DeleteFunc(actual.StreamKinds, func(kind string) bool {
 			return kind == string(agent.EventSessionNativeEvent)
 		})
@@ -935,14 +971,49 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		}
 	}
 	require.Equal(h.t, expectedForCompare, actual)
-	require.NoError(h.t, verifyExecution(session, material, c.legacyPermissions))
+	require.NoError(h.t, verifyExecution(session, material))
 	h.t.Logf("strict replay %s/%s matched public results and verified fullConsumption=true nativeLaunched=false cleanupComplete=true", plan.AgentType, c.name)
 	return session
 }
 
+func (h *harness) codexWorkspaceLauncher(session, material, local, recorded, peer string, mode ...string) string {
+	h.t.Helper()
+	adapter := filepath.Join(session, "codex-replay")
+	h.buildFixture(adapter, "codex-replay", "../massd/tests/testsupport/recordingtest/cmd/codexreplay")
+	launcher := filepath.Join(session, "codex-mock-launcher")
+	var attempts []string
+	readNativeProtocol(h.t, material, func(direction string, raw json.RawMessage) {
+		var request struct {
+			Method string
+			Params struct{ ClientUserMessageID string }
+		}
+		require.NoError(h.t, json.Unmarshal(raw, &request))
+		if direction != "c2s" || (request.Method != "turn/start" && request.Method != "turn/steer") {
+			return
+		}
+		id := request.Params.ClientUserMessageID
+		if id == "" {
+			id = "-"
+		} else {
+			parsed, err := uuid.Parse(id)
+			require.NoError(h.t, err)
+			require.Equal(h.t, parsed.String(), id)
+		}
+		attempts = append(attempts, id)
+	})
+	args := []string{adapter, "--workspace", local, recorded, "--user-ids", strings.Join(attempts, ",")}
+	args = append(args, mode...)
+	args = append(args, filepath.Join(session, codexReplayReceipt), peer)
+	for index := range args {
+		args[index] = quote(args[index])
+	}
+	require.NoError(h.t, os.WriteFile(launcher, []byte("#!/bin/sh\nexec "+strings.Join(args, " ")+" \"$@\"\n"), 0o700))
+	return launcher
+}
+
 const codexReplayReceipt = "codex-replay-complete"
 
-func verifyExecution(session, material string, legacyPermissions bool) error {
+func verifyExecution(session, material string) error {
 	canonicalSession, err := filepath.EvalSymlinks(session)
 	if err != nil {
 		return err
@@ -1082,20 +1153,16 @@ func verifyExecution(session, material string, legacyPermissions bool) error {
 	if plan.AgentType != fixture.AgentType || plan.DriverProfile != "consumer" {
 		return fmt.Errorf("plan agent/driver profile is %q/%q", plan.AgentType, plan.DriverProfile)
 	}
-	receiptName := ""
+	receiptName := codexReplayReceipt
 	if plan.AgentType == "claude" {
 		receiptName = claudeReplayReceipt
-	} else if legacyPermissions {
-		receiptName = codexReplayReceipt
 	}
-	if receiptName != "" {
-		receipt, err := os.ReadFile(filepath.Join(canonicalSession, receiptName))
-		if err != nil {
-			return fmt.Errorf("%s replay adapter receipt: %w", plan.AgentType, err)
-		}
-		if string(receipt) != "complete\n" {
-			return fmt.Errorf("%s replay adapter did not complete", plan.AgentType)
-		}
+	receipt, err := os.ReadFile(filepath.Join(canonicalSession, receiptName))
+	if err != nil {
+		return fmt.Errorf("%s replay adapter receipt: %w", plan.AgentType, err)
+	}
+	if string(receipt) != "complete\n" {
+		return fmt.Errorf("%s replay adapter did not complete", plan.AgentType)
 	}
 	return nil
 }
@@ -1469,13 +1536,13 @@ func RunCodexPermissionReplay(t *testing.T) {
 		},
 	}
 	session := h.replay(material, index.Facts, test)
-	require.NoError(t, verifyExecution(session, material, test.legacyPermissions))
+	require.NoError(t, verifyExecution(session, material))
 	receipt := executionReceiptPath(t, session)
 	var value map[string]any
 	readJSON(t, receipt, &value)
 	delete(value, "fullConsumption")
 	writeJSON(t, receipt, value)
-	require.ErrorContains(t, verifyExecution(session, material, test.legacyPermissions), "fullConsumption")
+	require.ErrorContains(t, verifyExecution(session, material), "fullConsumption")
 	// Fresh capture callers provide the current public facts and no historical override.
 	captured := index.Facts
 	currentPermission := *captured.Permission

@@ -69,18 +69,26 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			ref := resource.SessionRef{SessionID: opened.Status.SessionID}
 			committedTail := func() string {
 				t.Helper()
-				page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{Order: store.HistoryOrderDesc, Limit: 1})
-				require.NoError(t, err)
-				require.Len(t, page.Events, 1)
-				tail := page.Events[0].EventID
-				position, err := st.Events.CommittedPosition(ref.SessionID, tail)
-				require.NoError(t, err)
 				_, committed, err := st.Events.CommittedBounds(ref.SessionID, "")
 				require.NoError(t, err)
-				require.Positive(t, committed)
-				require.Equal(t, committed, position)
-				require.Equal(t, &tail, page.SyncedEventID)
-				return tail
+				for position := committed; position > 0; position-- {
+					fact, err := st.Events.ReadCommitted(ref.SessionID, position)
+					require.NoError(t, err)
+					if fact.Private() {
+						continue
+					}
+					require.True(t, events.PublicType(fact.Type()))
+					require.EventuallyWithT(t, func(check *assert.CollectT) {
+						page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{Order: store.HistoryOrderDesc, Limit: 1})
+						if assert.NoError(check, err) && assert.Len(check, page.Events, 1) {
+							assert.Equal(check, fact.EventID, page.Events[0].EventID)
+							assert.Equal(check, &fact.EventID, page.SyncedEventID)
+						}
+					}, time.Second, 10*time.Millisecond)
+					return fact.EventID
+				}
+				t.Fatal("no public facts in committed WAL")
+				return ""
 			}
 			fixture.PrepareClaudeSavedSession(t, config, cwd, opened.Status.NativeID)
 			// One subscription spans up to 16 inputs, not one ten-second call.
@@ -191,10 +199,13 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("linkage-" + mode)}})
 				require.NoError(t, err)
 				requireReleasedAfterExit(t, svc, ref, "agent", "running")
-				after, err := svc.ListHistoryEvents(ref, store.HistoryQuery{Types: types})
-				require.NoError(t, err)
+				tail := committedTail()
+				var after store.HistoryPage
+				require.Eventually(t, func() bool {
+					after, err = svc.ListHistoryEvents(ref, store.HistoryQuery{Types: types})
+					return err == nil && after.SyncedEventID != nil && *after.SyncedEventID == tail
+				}, time.Second, 10*time.Millisecond)
 				require.Equal(t, before.Events, after.Events)
-				require.Equal(t, new(committedTail()), after.SyncedEventID)
 				data, err := os.ReadFile(evidence)
 				require.NoError(t, err)
 				for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {

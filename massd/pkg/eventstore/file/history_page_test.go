@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -125,7 +126,10 @@ func TestHistoryResumeFromEmptyAndFilteredTail(t *testing.T) {
 	require.Equal(t, first.ResumeAfter, empty.ResumeAfter)
 
 	message := historyFact(t, session, 1, historyMessage())
-	nonmatching := historyFact(t, session, 2, events.UserMessage{MessageID: "user", Content: []events.ContentBlock{events.Text("user")}})
+	nonmatching := historyFact(t, session, 2, agent.DialogueUser{
+		Key: "user", Root: "root", Source: agent.DialogueUserSourceLocal, Kind: agent.DialogueUserKindHuman,
+		Content: []events.ContentBlock{events.Text("user")},
+	})
 	_, err = st.Append(session, []events.SessionEvent{message, nonmatching})
 	require.NoError(t, err)
 	awaitProjected(t, st, session, nonmatching.EventID)
@@ -159,12 +163,12 @@ func TestHistoryResumeFromEmptyAndFilteredTail(t *testing.T) {
 	require.NotEmpty(t, tail.ResumeAfter)
 
 	mixed := readHistoryPage(t, st, session, store.HistoryQuery{
-		Order: store.HistoryOrderDesc, Types: []string{"agent.message", "user.message", "agent.message"}, Limit: 1,
+		Order: store.HistoryOrderDesc, Types: []string{"agent.message", events.DialogueUserType, "agent.message"}, Limit: 1,
 	})
 	requireHistoryIDs(t, mixed, last)
 	require.NotEmpty(t, mixed.Next)
 	older := readHistoryPage(t, st, session, store.HistoryQuery{
-		Order: store.HistoryOrderDesc, Types: []string{"user.message", "agent.message"}, After: mixed.Next,
+		Order: store.HistoryOrderDesc, Types: []string{events.DialogueUserType, "agent.message"}, After: mixed.Next,
 	})
 	requireHistoryIDs(t, older, moreNonmatching, nonmatching, message)
 }

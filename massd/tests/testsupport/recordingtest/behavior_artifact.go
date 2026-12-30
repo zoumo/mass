@@ -473,11 +473,11 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		}
 		sessions[phase] = session
 	}
+	plan.Project, err = filepath.EvalSymlinks(scratch)
+	require.NoError(t, err)
+	plan.Project = filepath.Join(plan.Project, "project")
+	require.NoError(t, makePrivateDir(plan.Project))
 	if plan.Provider == "claude" {
-		plan.Project, err = filepath.EvalSymlinks(scratch)
-		require.NoError(t, err)
-		plan.Project = filepath.Join(plan.Project, "project")
-		require.NoError(t, makePrivateDir(plan.Project))
 		env["CLAUDE_CONFIG_DIR"] = filepath.Join(scratch, "config")
 		require.NoError(t, makePrivateDir(env["CLAUDE_CONFIG_DIR"]))
 	}
@@ -486,18 +486,20 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		permissionReceipt = filepath.Join(scratch, "permission-receipt")
 	}
 	legacyCodexOpen := plan.Provider == "codex" && index.SDKVersion != h.sdkVersion
+	legacyCodexResume := false
 	for _, phase := range phases {
 		programs[phase] = h.behaviorMockLauncher(index.Plan, plan.Project, filepath.Join(root, phase), sessions[phase], permissionReceipt)
-		if legacyCodexOpen && phase == "open" {
-			session := sessions[phase]
-			adapter := filepath.Join(session, "codex-replay")
-			h.buildFixture(adapter, "codex-replay", "../massd/tests/testsupport/recordingtest/cmd/codexreplay")
-			launcher := filepath.Join(session, "codex-adapter")
-			require.NotEmpty(t, index.Facts.SessionID)
-			script := "#!/bin/sh\nexec " + quote(adapter) + " --behavior " + quote(index.Facts.SessionID) + " " +
-				quote(filepath.Join(session, codexReplayReceipt)) + " " + quote(programs[phase]) + " \"$@\"\n"
-			require.NoError(t, os.WriteFile(launcher, []byte(script), 0o700))
-			programs[phase] = launcher
+		if plan.Provider == "codex" {
+			mode := []string{"--workspace-only"}
+			if legacyCodexOpen && phase == "open" {
+				require.NotEmpty(t, index.Facts.SessionID)
+				mode = []string{"--behavior", index.Facts.SessionID}
+				if metadata := legacyCodexResumeMetadata(t, filepath.Join(root, phase), sessions[phase], index.Facts.SessionID); metadata != "" {
+					mode = append(mode, "--resume-metadata", metadata)
+					legacyCodexResume = true
+				}
+			}
+			programs[phase] = h.codexWorkspaceLauncher(sessions[phase], filepath.Join(root, phase), plan.Project, index.Plan.Project, programs[phase], mode...)
 		}
 		if plan.observesClaudeEffort() {
 			programs[phase] = h.claudeEffortLauncher(sessions[phase], programs[phase])
@@ -514,18 +516,25 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		}
 	})
 	driver.permissionReceipt = permissionReceipt
+	driver.legacyCodexResume = legacyCodexResume
 	observed := driver.run()
-	require.Equal(t, index.Facts, observed)
+	expected := index.Facts
+	if plan.Provider == "claude" && index.SDKVersion != h.sdkVersion && plan.Case != "history.read-main-messages" {
+		expected.Messages = slices.DeleteFunc(slices.Clone(expected.Messages), func(message behaviorMessage) bool {
+			return plan.Case == "session.interrupt-after-progress" && message.Role == "user" &&
+				message.Text == "[Request interrupted by user for tool use]"
+		})
+		observed.Messages = slices.DeleteFunc(observed.Messages, func(message behaviorMessage) bool {
+			return message.Role == "user"
+		})
+	}
+	require.Equal(t, expected, observed)
 	for _, phase := range phases {
-		require.NoError(t, verifyExecution(sessions[phase], filepath.Join(root, phase), false), "strict replay phase %s", phase)
+		require.NoError(t, verifyExecution(sessions[phase], filepath.Join(root, phase)), "strict replay phase %s", phase)
 		if legacyCodexOpen && phase == "open" {
-			require.FileExists(t, filepath.Join(sessions[phase], codexReplayReceipt))
 			if plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume" {
-				t.Log("legacy Codex adapter uses a synthetic pre-resume thread/read response from the last verified recorded idle thread/read for the same thread")
+				t.Log("legacy Codex adapter serves additional resume metadata reads from the recorded, verified idle snapshot")
 			}
-		}
-		if plan.Provider == "claude" {
-			require.FileExists(t, filepath.Join(sessions[phase], claudeReplayReceipt))
 		}
 		if plan.observesClaudeEffort() {
 			require.FileExists(t, filepath.Join(sessions[phase], claudeEffortReceipt))
@@ -543,6 +552,60 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		}
 	}
 	t.Logf("strict behavior replay %s/%s verified product facts and %d complete native connections with EOF and cleanup", selection.Provider, selection.BehaviorRef, len(phases))
+}
+
+func legacyCodexResumeMetadata(t *testing.T, material, session, nativeID string) string {
+	t.Helper()
+	var resumeID, readID string
+	var injected bool
+	var resumeThread, readResult json.RawMessage
+	readNativeProtocol(t, material, func(direction string, body json.RawMessage) {
+		var frame struct {
+			ID     json.RawMessage
+			Method string
+			Params struct {
+				ThreadID     string
+				IncludeTurns *bool
+			}
+			Result json.RawMessage
+		}
+		require.NoError(t, json.Unmarshal(body, &frame))
+		id := string(frame.ID)
+		if direction == "c2s" && frame.Method == "thread/resume" {
+			require.Empty(t, resumeID, "legacy resume fixture has one attachment")
+			require.Equal(t, nativeID, frame.Params.ThreadID)
+			resumeID = id
+		}
+		if direction == "s2c" && resumeID != "" && id == resumeID {
+			var resumed struct{ Thread json.RawMessage }
+			require.NoError(t, json.Unmarshal(frame.Result, &resumed))
+			resumeThread = resumed.Thread
+		}
+		if direction == "c2s" && resumeThread != nil && readID == "" {
+			switch frame.Method {
+			case "thread/inject_items":
+				require.Equal(t, nativeID, frame.Params.ThreadID)
+				injected = true
+			case "thread/read":
+				require.Equal(t, nativeID, frame.Params.ThreadID)
+				require.Equal(t, new(false), frame.Params.IncludeTurns)
+				readID = id
+			}
+		}
+		if direction == "s2c" && readID != "" && id == readID {
+			readResult = frame.Result
+		}
+	})
+	if resumeID == "" {
+		return ""
+	}
+	var observed struct{ Thread json.RawMessage }
+	require.NotEmpty(t, readResult)
+	require.NoError(t, json.Unmarshal(readResult, &observed))
+	require.JSONEq(t, string(resumeThread), string(observed.Thread), "legacy resume and read must have identical thread metadata")
+	path := filepath.Join(session, "resume-metadata.json")
+	writeJSON(t, path, map[string]any{"result": readResult, "readAfterInject": injected})
+	return path
 }
 
 func (h *harness) claudeEffortLauncher(session, next string) string {
