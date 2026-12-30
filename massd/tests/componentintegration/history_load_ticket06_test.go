@@ -33,7 +33,7 @@ func ticket06Service(t *testing.T, mode string, extraEnv ...map[string]string) (
 }
 
 func lostAttachmentOutput(mode string) bool {
-	return mode == "resume-drift" || strings.Contains(mode, ":resume:") || strings.HasPrefix(mode, "cold-materialized:pre:") || strings.HasPrefix(mode, "cold-materialized-direct:pre:") && !strings.HasSuffix(mode, "directString") && !strings.HasSuffix(mode, "directNumber") || mode == "cold:pre:directTrue"
+	return mode == "resume-drift" || mode == "conflicting-resume-cwd" || strings.Contains(mode, ":resume:") || strings.HasPrefix(mode, "cold-materialized:pre:") || strings.HasPrefix(mode, "cold-materialized-direct:pre:") && !strings.HasSuffix(mode, "directString") && !strings.HasSuffix(mode, "directNumber") || mode == "cold:pre:directTrue"
 }
 
 func requireLoadRelease(t *testing.T, svc *service.Service, mode string) {
@@ -107,6 +107,70 @@ func TestTicket06CodexPagedLoadAndSameConnectionInput(t *testing.T) {
 	}, time.Second, time.Millisecond)
 	_, err = svc.CancelHistoryLoad(fixture.Context(t), ref, receipt.LoadID)
 	require.Error(t, err, "stale cancellation must not close continued work")
+}
+
+func TestCodexHistoryLoadCwdAlias(t *testing.T) {
+	for _, example := range []struct {
+		name, mode string
+		wrongDir   bool
+		resumes    int
+		phase      string
+	}{
+		{name: "same-directory", mode: "echo-resume-cwd", resumes: 1, phase: "completed"},
+		{name: "different-directory", mode: "echo-resume-cwd", wrongDir: true, phase: "failed"},
+		{name: "different-response-cwd", mode: "conflicting-resume-cwd", resumes: 1, phase: "failed"},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			evidence := filepath.Join(t.TempDir(), "peer.jsonl")
+			svc, cwd := ticket06Service(t, example.mode, map[string]string{"LOAD_EVIDENCE": evidence})
+			requested := filepath.Join(t.TempDir(), "workspace")
+			dir := cwd
+			if example.wrongDir {
+				dir = t.TempDir()
+			}
+			require.NoError(t, os.Symlink(dir, requested))
+			ctx := fixture.Context(t)
+			accepted, err := svc.LoadSession(ctx, resource.SessionLoad{
+				Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: requested, SessionID: "native-thread",
+			})
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
+			var current resource.Session
+			require.Eventually(t, func() bool {
+				var err error
+				current, err = svc.GetSession(ref)
+				if err != nil {
+					return false
+				}
+				load := current.Status.HistoryLoad
+				return load.Phase == "completed" || load.Phase == "failed" && load.CleanupCompleted
+			}, 5*time.Second, time.Millisecond)
+			require.Equal(t, requested, current.Spec.Cwd)
+			require.Equal(t, example.phase, current.Status.HistoryLoad.Phase)
+			if example.phase == "completed" {
+				require.Equal(t, "native-thread", current.Status.NativeID)
+				require.NotEqual(t, current.Status.NativeID, ref.SessionID)
+				require.True(t, current.Status.HistoryLoad.DeliveryCompleted)
+				page := awaitServiceHistory(t, svc, ref, current.Status.HistoryLoad.LastCommittedEventID)
+				require.Len(t, page.Events, 3)
+				require.Equal(t, events.Text("saved answer"), page.Events[1].Payload().(events.AgentMessage).Content[0])
+			} else {
+				require.False(t, current.Status.HistoryLoad.NativeCompleted)
+				require.False(t, current.Status.HistoryLoad.DeliveryCompleted)
+				requireLoadHistory(t, svc, ref, current.Status.HistoryLoad, 0)
+			}
+			var resumes int
+			for _, call := range fixture.ReadNativeCalls(t, evidence) {
+				require.NotEqual(t, "turn/start", call.Method)
+				if call.Method == "thread/resume" {
+					resumes++
+					require.Equal(t, cwd, call.Params["cwd"])
+					require.Equal(t, "native-thread", call.Params["threadId"])
+				}
+			}
+			require.Equal(t, example.resumes, resumes)
+		})
+	}
 }
 
 func TestTicket06CodexLoadPassesEffectiveMCPToSDK(t *testing.T) {

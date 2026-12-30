@@ -18,7 +18,8 @@ import (
 func TestAdditionalSystemPromptOpenResumeAndLoad(t *testing.T) {
 	executable, err := os.Executable()
 	require.NoError(t, err)
-	cwd := t.TempDir()
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	trace := filepath.Join(t.TempDir(), "peer.jsonl")
 	core, err := (Factory{}).New("agent", runtime.Config{"launch": map[string]any{
 		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$"},

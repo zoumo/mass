@@ -12,11 +12,12 @@ import (
 )
 
 type Options struct {
-	SharedConnection bool
-	Validate         func(runtime.Input) error
-	Prepare          func(runtime.SessionSpec, *agent.OpenOptions) error
-	Override         func(context.Context, agent.ResumeOptions) (agent.Session, error)
-	KeepNativeRaw    bool
+	SharedConnection  bool
+	Validate          func(runtime.Input) error
+	Prepare           func(runtime.SessionSpec, *agent.OpenOptions) error
+	PrepareAttachment func(context.Context, runtime.OpenRequest, *agent.OpenOptions) error
+	Override          func(context.Context, agent.ResumeOptions) (agent.Session, error)
+	KeepNativeRaw     bool
 }
 
 type Core struct {

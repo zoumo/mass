@@ -46,6 +46,7 @@ type ConfigNativePeer struct {
 	ExtraThreads  atomic.Bool
 	ModelCatalog  atomic.Bool
 	HoldModelList atomic.Bool
+	EchoResumeCWD atomic.Bool
 	Session       runtime.Session
 	Kind, CWD, ID string
 	Executable    string
@@ -295,7 +296,11 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 					id = fmt.Sprintf("%s-%d", p.ID, threadStarts)
 				}
 			}
-			respond(map[string]any{"thread": thread(id), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": p.CWD, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
+			cwd := any(p.CWD)
+			if method == "thread/resume" && p.EchoResumeCWD.Load() {
+				cwd = params["cwd"]
+			}
+			respond(map[string]any{"thread": thread(id), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": cwd, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}}})
 		case "thread/read":
 			id, _ := params["threadId"].(string)

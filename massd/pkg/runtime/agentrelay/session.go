@@ -137,6 +137,11 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		return info, err
 	}
 	session.owned = true
+	if prepare := core.options.PrepareAttachment; prepare != nil {
+		if err := prepare(ctx, request, &options); err != nil {
+			return info, err
+		}
+	}
 	resume := agent.ResumeOptions{
 		SessionID:   request.ResumeID,
 		OpenOptions: options,

@@ -59,12 +59,16 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		}
 	}
 	provider := agentcodex.New(config)
-	return agentrelay.NewCore(provider, agentrelay.Options{
+	relay := agentrelay.Options{
 		SharedConnection: true, Validate: runtime.ValidateTextInput,
 		Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
 			servers, err := codexMCPServers(spec.MCPServers, environment)
 			options.MCPServers = servers
 			return err
 		},
-	}), nil
+	}
+	if o.connect == nil {
+		relay.PrepareAttachment = localAttachment(provider)
+	}
+	return agentrelay.NewCore(provider, relay), nil
 }

@@ -172,6 +172,12 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 	cmd.Stderr = &stderr
 	v, e := cmd.Output()
 	s.Require().NoError(e, "%s: %s\n%s", op, v, stderr.String())
+	if session, ok := out.(*resource.Session); op == "session.resume" && ok {
+		var transition resource.SessionTransition
+		s.Require().NoError(json.Unmarshal(v, &transition))
+		*session = transition.Session
+		return
+	}
 	if out != nil {
 		s.Require().NoError(json.Unmarshal(v, out))
 	}
