@@ -20,6 +20,17 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
+type transitionInputID string
+
+func (id *transitionInputID) UnmarshalJSON(raw []byte) error {
+	var value string
+	if json.Unmarshal(raw, &value) != nil || !runtime.ValidInputID(value) {
+		return invalid("Invalid SessionInput JSON")
+	}
+	*id = transitionInputID(value)
+	return nil
+}
+
 func (o *options) sessionCommands() *cobra.Command {
 	root := group("session", "Manage Sessions and observe future events")
 	for _, action := range []string{"create", "load", "set-config", "get", "list", "archive", "unarchive", "close", "resume", "handoff", "cancel", "cancel-load", "inject", "prompt", "history", "watch"} {
@@ -154,6 +165,7 @@ func (o *options) sessionCommands() *cobra.Command {
 			if systemFile == "-" && inputFile == "-" {
 				return invalid("Only one file may read stdin")
 			}
+			isTransition := action == "resume" || action == "handoff"
 			var initial *runtime.Input
 			if cmd.Flags().Changed("text") {
 				initial = &runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
@@ -163,23 +175,37 @@ func (o *options) sessionCommands() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				var input runtime.Input
+				var input struct {
+					runtime.Input
+					ExplicitID transitionInputID `json:"inputId"`
+				}
+				target := any(&input.Input)
+				if isTransition {
+					target = &input
+				}
 				decoder := json.NewDecoder(bytes.NewReader(raw))
 				decoder.DisallowUnknownFields()
-				if err = decoder.Decode(&input); err != nil {
+				if err = decoder.Decode(target); err != nil {
 					return invalid("Invalid SessionInput JSON")
 				}
 				if decoder.Decode(new(any)) != io.EOF {
 					return invalid("Expected one SessionInput JSON value")
 				}
-				initial = &input
+				if isTransition {
+					input.InputID = string(input.ExplicitID)
+				}
+				initial = &input.Input
 			}
-			if action == "create" || action == "resume" || action == "handoff" {
-				if initial == nil && inputID != "" {
+			if action == "create" || isTransition {
+				hasInputID := inputID != "" || isTransition && cmd.Flags().Changed("input-id")
+				if initial == nil && hasInputID {
 					return invalid("--input-id requires input")
 				}
 				if initial != nil {
-					if inputID != "" {
+					if hasInputID {
+						if isTransition && !runtime.ValidInputID(inputID) {
+							return invalid("Invalid SessionInput")
+						}
 						initial.InputID = inputID
 					}
 					if action == "create" {

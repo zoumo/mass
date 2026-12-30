@@ -448,7 +448,8 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 				expectedBlocks = 2
 			}
 			require.NoError(t, os.WriteFile(path, []byte(input), 0o600))
-			cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", fixture.RPCEndpoint(server.URL), "-o", "json", "session", "resume", "original", "-n", "default", "--input-file", path)
+			args := []string{"--url", fixture.RPCEndpoint(server.URL), "-o", "json", "session", "resume", "original", "-n", "default", "--input-file", path}
+			cmd := exec.CommandContext(fixture.Context(t), ctl, args...)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			raw, err := cmd.Output()
@@ -460,6 +461,15 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			requireCLIInputID(t, stderr.String(), resumed.PromptReceipt.InputID)
 			before := ticket20Wait(t, f, 2)
 			require.Equal(t, events.Text("new explicit input"), before.Events[1].Payload().(events.AgentMessage).Content[0])
+			retry := exec.CommandContext(fixture.Context(t), ctl, append(args, "--input-id", resumed.PromptReceipt.InputID)...)
+			stderr.Reset()
+			retry.Stderr = &stderr
+			retried, err := retry.Output()
+			require.NoError(t, err, "%s", stderr.String())
+			var known resource.SessionTransition
+			require.NoError(t, json.Unmarshal(retried, &known))
+			require.Nil(t, known.PromptError)
+			require.Equal(t, resumed.PromptReceipt, known.PromptReceipt)
 			for _, call := range ticket20Wire(t, f) {
 				if call.Method == "input" && call.Params["text"] == "new explicit input" {
 					if kind == "claude" {

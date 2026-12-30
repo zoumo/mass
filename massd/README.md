@@ -61,12 +61,14 @@ For a consistent backup, stop the writer and copy the directory with its layout 
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
+For the v4-to-v6 release, follow the [fresh-directory cutover](../docs/upgrading.md#cut-over-from-mass-json-rpc-v4-to-v6).
+
 For the current RuntimeCore, `launch`/`connect` configuration, `envPolicy` removal, and WAL schema upgrade, follow [Cut over to RuntimeCore, launch and connect config, and current WAL](../docs/upgrading.md#cut-over-to-runtimecore-launch-and-connect-config-and-current-wal).
 See [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools) and [earlier `massd` upgrades](../docs/upgrading.md#massd-upgrades) for the `archived` Session check, the SQLite format upgrade, and the WebSocket route change.
 
 ## Operate a Session
 
-Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover operations. Use `bin/massctl session get review -n demo` to read a Session by name, or `bin/massctl session get "$SESSION_ID"` to read it by its raw native ID.
+Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover operations. Use `bin/massctl session get review -n demo` to read a Session by name, or `bin/massctl session get "$SESSION_ID"` to read it by its MASS ID (`status.sessionId`), not its native ID.
 
 Install and sign in to the native Agent CLI in the daemon environment. Use an absolute `--cwd` on the Agent host. To observe a newly created Session, start `massctl session watch` and wait for `subscription.ready` on stderr before sending input. Use `session history` to read committed events and `--after` to continue with the returned cursor. Closing a watch or ending an RPC wait leaves admitted work running.
 
