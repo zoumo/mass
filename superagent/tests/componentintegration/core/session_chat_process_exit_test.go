@@ -81,6 +81,9 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		require.NoError(t, rpc.GetRuntime(ctx, "agent", &current))
 		return current
 	}
+	selectedNativeID := getSession(selected).Status.NativeID
+	require.NotEmpty(t, selectedNativeID)
+	require.NotEqual(t, selected.SessionID, selectedNativeID)
 	waitIdle := func(ref resource.SessionRef) {
 		t.Helper()
 		require.Eventually(t, func() bool {
@@ -106,12 +109,12 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		return fixture.ReadNativeCalls(t, pidPath+".calls")
 	}
 	waitIdle(selected)
-	require.NoError(t, rpc.SendPrompt(ctx, selected, input("before exit"), nil))
+	require.NoError(t, rpc.SendPrompt(ctx, selected, input("before exit").WithID(), nil))
 	waitIdle(selected)
 	subscription, err := rpc.Subscribe(ctx, selected)
 	require.NoError(t, err)
 	var interrupted runtime.InputReceipt
-	require.NoError(t, rpc.SendPrompt(ctx, selected, input("hold after tool"), &interrupted))
+	require.NoError(t, rpc.SendPrompt(ctx, selected, input("hold after tool").WithID(), &interrupted))
 	require.Equal(t, runtime.Bool(true), interrupted.Acceptance.Sent)
 	approvalCtx, cancelApproval := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelApproval()
@@ -169,10 +172,13 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		require.Equal(t, resource.SessionReasonOwnerReleased, state.Reason)
 	}
 	var public *runtime.OperationError
-	require.ErrorAs(t, rpc.SendPrompt(ctx, selected, input("must not send"), nil), &public)
+	require.ErrorAs(t, rpc.SendPrompt(ctx, selected, input("must not send").WithID(), nil), &public)
 	require.Equal(t, "session_resume_required", public.Reason)
 	require.Equal(t, calls, audit(), "neither settlement nor rejected prompt starts or sends anything")
-	require.Equal(t, before, chatHistory().Events)
+	afterExit := chatHistory().Events
+	require.Len(t, afterExit, len(before)+1)
+	require.Equal(t, before, afterExit[:len(before)])
+	require.Equal(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "observation_interrupted"}, afterExit[len(before)].Payload())
 
 	require.NoError(t, rpc.StartRuntime(ctx, "agent", nil))
 	require.Equal(t, "running", getRuntime().Status.State)
@@ -199,11 +205,23 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	var after []events.SessionEvent
 	require.Eventually(t, func() bool {
 		after = chatHistory().Events
-		return len(after) > len(before)
+		if len(after) <= len(afterExit) {
+			return false
+		}
+		for _, event := range after[len(afterExit):] {
+			if _, ok := event.Payload().(events.AgentMessage); ok {
+				return true
+			}
+		}
+		return false
 	}, 5*time.Second, 10*time.Millisecond)
-	require.Len(t, after, len(before)+1)
+	require.Len(t, after, len(afterExit)+1, "Codex does not synthesize a user row without native observation")
 	require.Equal(t, before, after[:len(before)])
-	reply, ok := after[len(before)].Payload().(events.AgentMessage)
+	gap := after[len(before)]
+	require.Equal(t, afterExit[len(before)].ItemID, gap.ItemID)
+	require.NotEqual(t, afterExit[len(before)].EventID, gap.EventID)
+	require.Equal(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "missing_initial_turns_page"}, gap.Payload())
+	reply, ok := after[len(afterExit)].Payload().(events.AgentMessage)
 	require.True(t, ok)
 	require.Equal(t, []events.ContentBlock{events.Text("reply: new chat prompt")}, reply.Content)
 
@@ -216,18 +234,18 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	for _, call := range finalCalls[len(afterStart):] {
 		if call.Method == "thread/inject_items" {
 			require.Equal(t, "developer", call.Params["role"], "resume must not inject old user input")
-			require.Equal(t, issue.SessionID, call.Params["threadId"])
+			require.Equal(t, selectedNativeID, call.Params["threadId"])
 			continue
 		}
 		recovery = append(recovery, call)
 	}
-	require.Len(t, recovery, 4)
+	require.Len(t, recovery, 5)
 	require.Equal(t, "process/start", recovery[0].Method)
-	for i, method := range []string{"thread/read", "thread/resume", "turn/start"} {
+	for i, method := range []string{"thread/read", "thread/resume", "thread/read", "turn/start"} {
 		call := recovery[i+1]
 		require.Equal(t, method, call.Method)
 		require.Equal(t, recovery[0].PID, call.PID)
-		require.Equal(t, issue.SessionID, call.Params["threadId"])
+		require.Equal(t, selectedNativeID, call.Params["threadId"])
 	}
-	require.Equal(t, "new chat prompt", recovery[3].Params["text"])
+	require.Equal(t, "new chat prompt", recovery[4].Params["text"])
 }

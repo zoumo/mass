@@ -15,6 +15,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
@@ -140,7 +142,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				}}
 			}, func(meta metastore.MetaStore) metastore.MetaStore {
 				if test.bindingFails {
-					meta = failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
+					meta = failResumeBindingStore{MetaStore: meta, sessionID: serviceTestSessionID(id), err: bindingErr}
 				}
 				if test.faultsHistory {
 					meta = resumeOpeningBurstMeta{MetaStore: meta, allowClosing: allowClosing}
@@ -152,7 +154,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			exit := sync.OnceFunc(func() { close(d.exit) })
 			allowNative := sync.OnceFunc(func() { close(d.returnNative) })
 			allowClose := sync.OnceFunc(func() { close(d.continueClose) })
-			ref := resource.SessionRef{SessionID: id}
+			ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 			t.Cleanup(func() {
 				allowNative()
 				allowClose()
@@ -161,7 +163,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				exit()
 			})
 			close(d.release)
-			original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+			original, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 			require.NoError(t, err)
 			broadcast, err := svc.EventBroadcast(ref)
 			require.NoError(t, err)
@@ -169,7 +171,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			require.NoError(t, broadcast.AddHandler(delivered))
 			result := make(chan error, 1)
 			go func() {
-				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 				result <- err
 			}()
 			select {
@@ -230,7 +232,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
 					run := svc.runs["agent"]
-					lane := run.lanes[id]
+					lane := run.lanes[serviceTestSessionID(id)]
 					if lane == nil || lane.historyRetry == nil || run.retained() == nil || run.retained().owner != lane {
 						return false
 					}
@@ -274,6 +276,426 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 type resumeWithPeerDriver struct {
 	*resumeOpeningBurstDriver
 	peer runtime.SessionInfo
+}
+
+type resumeOpeningLookupMeta struct {
+	metastore.MetaStore
+	notFound *atomic.Bool
+}
+
+func (s resumeOpeningLookupMeta) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if ref.Namespace == "one" && ref.Name == "original" && s.notFound.Load() {
+		return resource.Session{}, store.ErrNotFound
+	}
+	return s.MetaStore.GetSession(ref)
+}
+
+type reconcileResumeDriver struct {
+	*resumeOpeningBurstDriver
+	replacement *resumeOpeningBurstDriver
+	attempts    atomic.Int32
+}
+
+func (d *reconcileResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	switch d.attempts.Add(1) {
+	case 1:
+		return d.resumeOpeningBurstDriver.Open(ctx, address, request)
+	case 2:
+		if d.replacement != nil {
+			return d.replacement.Open(ctx, address, request)
+		}
+	}
+	return runtime.SessionInfo{SessionID: request.ResumeID, Source: events.NewSource()}, nil
+}
+
+type reconcileLookupGate struct {
+	metastore.MetaStore
+	address  runtime.Address
+	read     chan struct{}
+	proceed  chan struct{}
+	notFound bool
+	entered  atomic.Bool
+}
+
+func (s *reconcileLookupGate) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	r, err := s.MetaStore.GetSession(ref)
+	if ref.Namespace != s.address.Namespace || ref.Name != s.address.SessionName || s.entered.Swap(true) {
+		return r, err
+	}
+	close(s.read)
+	<-s.proceed
+	if s.notFound {
+		return resource.Session{}, store.ErrNotFound
+	}
+	return r, err
+}
+
+func TestReconcileOpeningDoesNotRetireAnotherOwner(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		close    bool
+		replace  bool
+		notFound bool
+	}{
+		{name: "Close completes during lookup", close: true},
+		{name: "replacement pending after found lookup", close: true, replace: true},
+		{name: "replacement pending after NotFound", close: true, replace: true, notFound: true},
+		{name: "normal reconciliation"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const nativeID = "thread-original"
+			address := runtime.Address{Namespace: "one", SessionName: "original"}
+			shared := &sharedProcessDriver{
+				pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+				exit:               make(chan struct{}), release: make(chan struct{}),
+			}
+			close(shared.release)
+			t.Cleanup(func() { close(shared.exit) })
+			newAttempt := func() *resumeOpeningBurstDriver {
+				return &resumeOpeningBurstDriver{
+					sharedProcessDriver: shared,
+					native:              runtime.SessionInfo{SessionID: nativeID, Source: events.NewSource()},
+					resumeErr:           &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"},
+					sent:                make(chan struct{}), returnNative: make(chan struct{}),
+				}
+			}
+			driver := &reconcileResumeDriver{resumeOpeningBurstDriver: newAttempt()}
+			if test.replace {
+				driver.replacement = newAttempt()
+			}
+			var fact events.SessionEvent
+			if !test.close {
+				fact = acceptedExitFact(t, nativeID, address.SessionName, driver.native.Source)
+				driver.initial = []events.SessionEvent{fact}
+			}
+			lookup := &reconcileLookupGate{
+				address: address, read: make(chan struct{}), proceed: make(chan struct{}), notFound: test.notFound,
+			}
+			svc, ctx := newProcessServiceWithMeta(t, driver, nil, func(meta metastore.MetaStore) metastore.MetaStore {
+				lookup.MetaStore = meta
+				return lookup
+			})
+			releaseLookup := sync.OnceFunc(func() { close(lookup.proceed) })
+			defer releaseLookup()
+			original, err := svc.meta.CreateSession(failedResumeSession(t, svc, nativeID))
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: original.Status.SessionID}
+			key := addressKey(address)
+			failedResume := func(attempt *resumeOpeningBurstDriver, eof bool) *opening {
+				t.Helper()
+				allowOpen := sync.OnceFunc(func() { close(attempt.returnNative) })
+				defer allowOpen()
+				result := make(chan error, 1)
+				go func() {
+					_, err := svc.ResumeSession(ctx, ref)
+					result <- err
+				}()
+				select {
+				case <-attempt.sent:
+				case err := <-result:
+					t.Fatalf("Resume returned before native open: %v", err)
+				case <-ctx.Done():
+					t.Fatalf("native resume did not start: %v", ctx.Err())
+				}
+				require.NoError(t, shared.pipe.Flush(ctx))
+				svc.mu.Lock()
+				op := svc.runs["agent"].pending[key]
+				svc.mu.Unlock()
+				require.NotNil(t, op)
+				if eof {
+					shared.pipe.End(nil)
+					awaitPeerResumeStep(t, ctx, op.binding.readerDone, "reader did not observe EOF")
+				}
+				allowOpen()
+				select {
+				case err := <-result:
+					require.ErrorContains(t, err, "outcome_unknown")
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				return op
+			}
+			first := failedResume(driver.resumeOpeningBurstDriver, test.close)
+			require.EqualValues(t, 1, shared.closes.Load())
+			reconciled := make(chan error, 1)
+			go func() {
+				reconciled <- svc.ReconcileOpening(ctx, "agent", address)
+			}()
+			awaitPeerResumeStep(t, ctx, lookup.read, "reconciliation did not read the original address")
+			var originalGap string
+			assertSettled := func(gaps uint64) {
+				t.Helper()
+				current, err := svc.GetSession(ref)
+				require.NoError(t, err)
+				require.Equal(t, original.Metadata.UID, current.Metadata.UID)
+				require.Equal(t, events.SessionState("offline"), current.Status.State)
+				_, end, err := svc.history.CommittedBounds(ref.SessionID, "")
+				require.NoError(t, err)
+				if test.close {
+					require.Equal(t, gaps, end)
+					for position := uint64(1); position <= end; position++ {
+						event, err := svc.history.ReadCommitted(ref.SessionID, position)
+						require.NoError(t, err)
+						require.Equal(t, ref.SessionID, event.SessionID)
+						require.Equal(t, events.HistoryCoverage{Status: "gap", Reason: "observation_interrupted"}, event.Payload())
+						if position == 1 {
+							if originalGap == "" {
+								originalGap = event.EventID
+							}
+							require.Equal(t, originalGap, event.EventID)
+						} else {
+							require.NotEqual(t, originalGap, event.EventID)
+						}
+					}
+				} else {
+					require.EqualValues(t, 1, end)
+					awaitServiceHistory(t, svc, ref, fact)
+				}
+			}
+			if test.close {
+				_, err := svc.CloseSession(ctx, ref)
+				require.NoError(t, err)
+				assertSettled(1)
+			}
+			var replacement *opening
+			if test.replace {
+				replacement = failedResume(driver.replacement, true)
+				require.NotSame(t, first, replacement)
+			}
+			releaseLookup()
+			var reconcileErr error
+			select {
+			case reconcileErr = <-reconciled:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			svc.mu.Lock()
+			run := svc.runs["agent"]
+			pending, staleLane := run.pending[key], run.lanes[ref.SessionID]
+			svc.mu.Unlock()
+			if test.replace {
+				require.Same(t, replacement, pending, "stale reconciliation changed the new opening")
+				require.Nil(t, staleLane, "stale reconciliation installed the old lane")
+				_, err := svc.CloseSession(ctx, ref)
+				require.NoError(t, err)
+				assertSettled(2)
+				require.EqualValues(t, 2, shared.closes.Load())
+			} else {
+				require.EqualValues(t, 1, shared.closes.Load())
+			}
+			resumed, err := svc.ResumeSession(ctx, ref)
+			require.NoError(t, err, "settled Session must admit another restore")
+			require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
+			require.Equal(t, ref.SessionID, resumed.Status.SessionID)
+			require.Equal(t, nativeID, resumed.Status.NativeID)
+			require.Nil(t, staleLane, "previous lane survived settlement")
+			if !test.replace {
+				require.Nil(t, pending, "previous opening survived settlement")
+			}
+			if test.close {
+				require.ErrorContains(t, reconcileErr, "original opening responsibility changed")
+			} else {
+				require.NoError(t, reconcileErr)
+			}
+			_, err = svc.CloseSession(ctx, ref)
+			require.NoError(t, err)
+			if test.replace {
+				assertSettled(2)
+				require.EqualValues(t, 3, shared.closes.Load())
+			} else {
+				assertSettled(1)
+				require.EqualValues(t, 2, shared.closes.Load())
+			}
+		})
+	}
+}
+
+func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		before    bool
+		after     bool
+		empty     bool
+		wrongTail bool
+		failed    bool
+		noSource  bool
+		wrongID   bool
+		stop      bool
+		notFound  bool
+	}{
+		{name: "before-installation", before: true},
+		{name: "before-installation-empty", before: true, empty: true},
+		{name: "after-handoff", after: true},
+		{name: "active-close"},
+		{name: "wrong-source-active-close", wrongTail: true},
+		{name: "failed-before-installation-empty", failed: true, before: true, empty: true},
+		{name: "failed-before-installation-prefix", failed: true, before: true, wrongTail: true},
+		{name: "failed-before-installation-stop", failed: true, before: true, empty: true, stop: true},
+		{name: "failed-before-installation-missing-reconcile-lookup", failed: true, before: true, empty: true, notFound: true},
+		{name: "failed-active-close", failed: true, empty: true},
+		{name: "failed-unverified-source", failed: true, before: true, empty: true, noSource: true},
+		{name: "failed-replacement-id", failed: true, before: true, empty: true, wrongID: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const nativeID = "thread-original"
+			driver := &resumeOpeningBurstDriver{
+				sharedProcessDriver: &sharedProcessDriver{
+					pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+					exit:               make(chan struct{}), release: make(chan struct{}),
+				},
+				native: runtime.SessionInfo{SessionID: nativeID, Source: events.NewSource()},
+				sent:   make(chan struct{}), returnNative: make(chan struct{}),
+			}
+			close(driver.release)
+			if test.failed {
+				driver.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
+			}
+			if test.noSource {
+				driver.native.Source = events.Source{}
+			}
+			if test.wrongID {
+				driver.native.SessionID = "replacement"
+			}
+			var prefix []events.SessionEvent
+			if !test.empty {
+				for range 2 {
+					prefix = append(prefix, acceptedExitFact(t, nativeID, "original", driver.native.Source))
+				}
+			}
+			driver.initial = append(driver.initial, prefix...)
+			if test.wrongTail {
+				driver.initial = append(driver.initial, acceptedExitFact(t, nativeID, "original", events.NewSource()))
+			}
+			t.Cleanup(func() { close(driver.exit) })
+			dir := t.TempDir()
+			var notFound atomic.Bool
+			svc, ctx := newProcessServiceIn(t, dir, driver, nil, func(meta metastore.MetaStore) metastore.MetaStore {
+				return resumeOpeningLookupMeta{MetaStore: meta, notFound: &notFound}
+			})
+			allowNative := sync.OnceFunc(func() { close(driver.returnNative) })
+			t.Cleanup(allowNative)
+			original, err := svc.meta.CreateSession(failedResumeSession(t, svc, nativeID))
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: original.Status.SessionID}
+			sub, err := svc.SubscribeEvents(ref)
+			require.NoError(t, err)
+			defer sub.Close()
+			resumed := make(chan error, 1)
+			go func() {
+				_, err := svc.ResumeSession(ctx, ref)
+				resumed <- err
+			}()
+			select {
+			case <-driver.sent:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			require.NoError(t, driver.pipe.Flush(ctx))
+			svc.mu.Lock()
+			run := svc.runs["agent"]
+			op := run.pending[addressKey(runtime.Address{Namespace: "one", SessionName: "original"})]
+			count := len(op.events)
+			readerDone := op.binding.readerDone
+			svc.mu.Unlock()
+			require.Equal(t, len(driver.initial), count)
+			end := func() {
+				driver.pipe.End(nil)
+				select {
+				case <-readerDone:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+			if test.before {
+				end()
+			}
+			allowNative()
+			select {
+			case err = <-resumed:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			switch {
+			case test.failed:
+				var rejection *runtime.OperationError
+				require.ErrorAs(t, err, &rejection)
+				require.Equal(t, "outcome_unknown", rejection.Code)
+				require.EqualValues(t, 1, driver.closes.Load())
+				_, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}})
+				require.ErrorAs(t, err, &rejection)
+				require.Equal(t, "session_resume_required", rejection.Reason)
+			case test.before:
+				require.ErrorContains(t, err, "session_stream_unexpected_eof")
+			case test.wrongTail:
+				require.ErrorContains(t, err, "opening event source mismatch")
+			default:
+				require.NoError(t, err)
+			}
+			if test.after {
+				end()
+			}
+			if test.notFound {
+				notFound.Store(true)
+				err := svc.ReconcileOpening(ctx, "agent", runtime.Address{Namespace: "one", SessionName: "original"})
+				notFound.Store(false)
+				var unsettled *runtime.OperationError
+				require.ErrorAs(t, err, &unsettled)
+				require.Equal(t, "restore_facts_unsettled", unsettled.Reason)
+			}
+			if test.stop {
+				stopped, err := svc.StopRuntime(ctx, "agent")
+				require.NoError(t, err)
+				require.Equal(t, "stopped", stopped.Status.State)
+			}
+			for range 2 {
+				closed, err := svc.CloseSession(ctx, ref)
+				require.NoError(t, err)
+				require.Equal(t, original.Metadata.UID, closed.Metadata.UID)
+				require.Equal(t, ref.SessionID, closed.Status.SessionID)
+				require.Equal(t, nativeID, closed.Status.NativeID)
+				require.Equal(t, events.SessionState("offline"), closed.Status.State)
+			}
+			require.EqualValues(t, 1, driver.closes.Load())
+			expectedCount := len(prefix)
+			if (test.before || test.after) && !test.noSource && !test.wrongID {
+				expectedCount++
+			}
+			_, endPosition, err := svc.history.CommittedBounds(ref.SessionID, "")
+			require.NoError(t, err)
+			require.EqualValues(t, expectedCount, endPosition)
+			wal := make([]events.SessionEvent, 0, expectedCount)
+			for position := uint64(1); position <= endPosition; position++ {
+				event, err := svc.history.ReadCommitted(ref.SessionID, position)
+				require.NoError(t, err)
+				require.Equal(t, ref.SessionID, event.SessionID)
+				if int(position) <= len(prefix) {
+					require.Equal(t, prefix[position-1].EventID, event.EventID)
+				} else {
+					require.Equal(t, events.HistoryCoverage{Status: "gap", Reason: "observation_interrupted"}, event.Payload())
+				}
+				select {
+				case observed := <-sub.Events():
+					require.Equal(t, event.EventID, observed.EventID)
+					require.Equal(t, ref.SessionID, observed.SessionID)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				wal = append(wal, event)
+			}
+			require.NoError(t, sub.Close())
+			for extra := range sub.Events() {
+				t.Errorf("unexpected extra event: %s", extra.EventID)
+			}
+			require.NoError(t, sub.Err())
+			awaitServiceHistory(t, svc, ref, wal...)
+			reopened, err := massdtest.OpenFileStores(dir, true)
+			require.NoError(t, err)
+			defer reopened.Close()
+			reader := NewWithOptions(reopened.Meta, reopened.Events, nil, Options{})
+			defer func() { require.NoError(t, reader.Shutdown(context.Background())) }()
+			awaitServiceHistory(t, reader, ref, wal...)
+		})
+	}
 }
 
 func (d *resumeWithPeerDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
@@ -354,7 +776,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				}}
 			}, func(meta metastore.MetaStore) metastore.MetaStore {
 				if test.bindingFails {
-					return failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
+					return failResumeBindingStore{MetaStore: meta, sessionID: serviceTestSessionID(id), err: bindingErr}
 				}
 				return meta
 			})
@@ -373,22 +795,21 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				exit()
 			})
 			close(d.release)
-			peerRef := resource.SessionRef{SessionID: peer}
 			peerSession, err := svc.CreateSession(ctx, resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: peer},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 			})
 			require.NoError(t, err)
-			original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+			original, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 			require.NoError(t, err)
-			broadcast, err := svc.EventBroadcast(peerRef)
+			broadcast, err := svc.EventBroadcast(resource.SessionRef{SessionID: peerSession.Status.SessionID})
 			require.NoError(t, err)
 			entered := make(chan struct{})
 			require.NoError(t, broadcast.AddHandler(&firstFactGate{first: peerFirst.EventID, wait: unblockPeer, entered: entered}))
-			ref := resource.SessionRef{SessionID: id}
+			ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 			resumed := make(chan error, 1)
 			go func() {
-				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 				resumed <- err
 			}()
 			awaitPeerResumeStep(t, ctx, d.sent, "native resume did not start")
@@ -408,10 +829,10 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				svc.mu.Lock()
 				defer svc.mu.Unlock()
 				run := svc.runs["agent"]
-				return run.retained() != nil && run.retained().ownedBy(run, run.lanes[peer])
+				return run.retained() != nil && run.retained().ownedBy(run, run.lanes[peerSession.Status.SessionID])
 			}, time.Second, time.Millisecond)
 			require.Eventually(t, func() bool {
-				current, err := svc.GetSession(peerRef)
+				current, err := svc.GetSession(resource.SessionRef{SessionID: peerSession.Status.SessionID})
 				if err != nil || current.Status.Reason != sessionCloseFailed {
 					return false
 				}
@@ -440,7 +861,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
-					return svc.runs["agent"].lanes[peer].historyRetry != nil
+					return svc.runs["agent"].lanes[peerSession.Status.SessionID].historyRetry != nil
 				}, time.Second, time.Millisecond)
 				_, err = svc.StopRuntime(ctx, "agent")
 				require.ErrorIs(t, err, historyErr)
@@ -469,7 +890,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			}
 			require.EqualValues(t, 2, d.closes.Load())
 			awaitServiceHistory(t, svc, ref, resumeFirst, resumeLast)
-			awaitServiceHistory(t, svc, peerRef, peerFirst, peerSecond, peerLast)
+			awaitServiceHistory(t, svc, resource.SessionRef{SessionID: peerSession.Status.SessionID}, peerFirst, peerSecond, peerLast)
 		})
 	}
 }
@@ -517,14 +938,14 @@ func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
 		// A required publication failure is permanent. Clear only the injected
 		// evidence after assertions so the fixture can release its process.
 		svc.mu.Lock()
-		if run := svc.runs["agent"]; run != nil && run.lanes[id] != nil {
-			run.lanes[id].publicationErr = nil
+		if run := svc.runs["agent"]; run != nil && run.lanes[serviceTestSessionID(id)] != nil {
+			run.lanes[serviceTestSessionID(id)].publicationErr = nil
 		}
 		svc.mu.Unlock()
 		close(d.exit)
 	})
-	ref := resource.SessionRef{SessionID: id}
-	original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
+	original, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 	require.NoError(t, err)
 	_, err = svc.ArchiveSession(ref)
 	require.NoError(t, err)
@@ -535,7 +956,7 @@ func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}
 	result := make(chan error, 1)
 	go func() {
-		_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+		_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &input})
 		result <- err
 	}()
 	awaitPeerResumeStep(t, ctx, d.sent, "native resume did not start")
@@ -555,7 +976,7 @@ func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
 	require.NotZero(t, current.Status.AppliedGeneration)
 	awaitServiceHistory(t, svc, ref, fact)
 
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &input})
 	var rejection *runtime.OperationError
 	require.ErrorAs(t, err, &rejection)
 	require.Equal(t, runtime.ResumeReasonOwnerConflict, rejection.Reason)

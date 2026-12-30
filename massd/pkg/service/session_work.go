@@ -34,6 +34,7 @@ func sessionResumeRequired(state events.SessionState) error {
 
 type sessionWorkOptions struct {
 	expected             *lane
+	route                *resource.Session
 	operation            string
 	input                bool
 	canceling            bool
@@ -49,6 +50,9 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 	r, err := s.readSession(ref)
 	if err != nil {
 		return rejected, err
+	}
+	if opts.route != nil && !sameSessionRoute(*opts.route, r) {
+		return rejected, runtime.FailedPrecondition("work target changed before admission")
 	}
 	run, l, err := s.controlWork(ctx, r, opts)
 	if err != nil {

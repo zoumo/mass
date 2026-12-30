@@ -42,7 +42,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 		input.Message.Content = append(input.Message.Content, events.ContentBlock{Image: &events.ContentBlockImage{Data: imageData, MIMEType: "image/png"}})
 		receipt := corefixture.SubmitTriggerInput(t, process, fixture, input)
 		call := peer.next(t, "turn/start")
-		require.Equal(t, issueBinding.SessionID, call.session)
+		require.Equal(t, peer.nativeID(t, issueBinding.SessionID), call.session)
 		decodeInternalBatch(t, call, receipt.EventID)
 		call.answer <- nativeSubmitAnswer{complete: true}
 		corefixture.WaitWorkEvent(t, process, receipt.EventID, "sent")
@@ -64,11 +64,11 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	process = fixture.Start()
 	oldBinding := corefixture.WaitBinding(t, process, "ticket", old.SessionBinding.ID, "ready")
 	initialCall := peer.next(t, "turn/start")
-	require.Equal(t, oldBinding.SessionID, initialCall.session)
+	require.Equal(t, peer.nativeID(t, oldBinding.SessionID), initialCall.session)
 	decodeInternalBatch(t, initialCall, old.SessionBinding.StartEventID)
 	initialCall.accept()
 	corefixture.WaitWorkEvent(t, process, old.SessionBinding.StartEventID, "sent")
-	prompt, found := peer.initialPrompts.Load(oldBinding.SessionID)
+	prompt, found := peer.initialPrompts.Load(peer.nativeID(t, oldBinding.SessionID))
 	require.True(t, found)
 	var closed resource.Session
 	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: oldBinding.SessionID}, &closed))
@@ -87,17 +87,17 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	require.Equal(t, "pending", restarted.State)
 	require.Equal(t, "session_offline", restarted.LastError)
 	require.Equal(t, oldBinding.SessionUID, restarted.SessionUID)
-	_, alreadyResumed := peer.resumePrompts.Load(oldBinding.SessionID)
+	_, alreadyResumed := peer.resumePrompts.Load(peer.nativeID(t, oldBinding.SessionID))
 	require.False(t, alreadyResumed)
 	issue = startRoleMCP(t, fixture, issueBinding)
 	resume := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "markdown-resume", TicketID: old.Ticket.ID, ExpectedRevision: old.Ticket.Revision, Content: corefixture.WorkContent("Resume"), Refs: create.Refs,
 	})
 	resumed := peer.next(t, "turn/start")
-	require.Equal(t, oldBinding.SessionID, resumed.session)
+	require.Equal(t, peer.nativeID(t, oldBinding.SessionID), resumed.session)
 	decodeInternalBatch(t, resumed, resume.NotificationEventID)
 	require.Equal(t, initialCall.blocks[1:], resumed.blocks[1:])
-	resumedPrompt, found := peer.resumePrompts.Load(oldBinding.SessionID)
+	resumedPrompt, found := peer.resumePrompts.Load(peer.nativeID(t, oldBinding.SessionID))
 	require.True(t, found)
 	require.Equal(t, prompt, resumedPrompt)
 	resumed.accept()
@@ -110,7 +110,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	current := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
 	binding := corefixture.WaitBinding(t, process, "ticket", current.SessionBinding.ID, "ready")
 	call := peer.next(t, "turn/start")
-	require.Equal(t, binding.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, binding.SessionID), call.session)
 	require.True(t, strings.HasPrefix(call.text, "# Ticket Session 输入"))
 	event := decodeInternalBatch(t, call, current.SessionBinding.StartEventID)[0]
 	require.Empty(t, event.Ticket)
@@ -123,7 +123,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	require.Equal(t, initialCall.blocks[2], call.blocks[2])
 	require.Equal(t, "image", call.blocks[1].Type)
 	require.NotContains(t, call.text, "\n### 引用 2\n")
-	prompt, found = peer.initialPrompts.Load(binding.SessionID)
+	prompt, found = peer.initialPrompts.Load(peer.nativeID(t, binding.SessionID))
 	require.True(t, found)
 	require.Contains(t, prompt, "Read each attachment at its inputIndex")
 	require.Contains(t, prompt, "reply_issue")
@@ -140,7 +140,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 		},
 	})
 	injected := peer.next(t, "thread/inject_items")
-	require.Equal(t, binding.SessionID, injected.session)
+	require.Equal(t, peer.nativeID(t, binding.SessionID), injected.session)
 	injectedEvent := decodeInternalBatch(t, injected, supplement.NotificationEventID)[0]
 	require.Equal(t, options, injectedEvent.Content)
 	require.Nil(t, readTicketBatchSnapshot(t, injected.text))
@@ -164,7 +164,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	checkPlain := func(method, session, id string, content *model.StructuredContent, refs []ticketpkg.EventReference, quotes int) {
 		t.Helper()
 		input := peer.next(t, method)
-		require.Equal(t, session, input.session)
+		require.Equal(t, peer.nativeID(t, session), input.session)
 		event := decodeInternalBatch(t, input, id)[0]
 		require.Equal(t, content, event.Content)
 		assertPublicRefs(t, event, refs)
@@ -231,7 +231,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	reply.Refs = reply.Refs[:2]
 	selectedReply := mcpWork[ticketpkg.ReplyReceipt](t, ticket, "reply_issue", reply)
 	selected := peer.next(t, "turn/start")
-	require.Equal(t, issueBinding.SessionID, selected.session)
+	require.Equal(t, peer.nativeID(t, issueBinding.SessionID), selected.session)
 	assertPublicRefs(t, decodeInternalBatch(t, selected, selectedReply.EventID)[0], corefixture.MessageRefs(initial.MessageID, mixed.MessageID))
 	require.Contains(t, selected.text, `"inlineRefs":[2]`)
 	require.NotContains(t, selected.text, "Original input ticket-prompt-media")

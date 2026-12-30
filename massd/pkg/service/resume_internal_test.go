@@ -213,7 +213,8 @@ func plainResumeFixture(t *testing.T) (*Service, context.Context, *plainResumeDr
 	release := sync.OnceFunc(func() { close(d.release) })
 	t.Cleanup(release)
 	session := stopCloseSession(t, "original")
-	session.Status = resource.SessionStatus{SessionID: "thread-original", State: "offline"}
+	session.Status = resource.SessionStatus{SessionID: serviceTestSessionID("thread-original"), NativeID: "thread-original", State: "offline"}
+	session.Recovery = serviceTestRecovery(t, svc)
 	original, err := svc.meta.CreateSession(session)
 	require.NoError(t, err)
 	return svc, ctx, d, original, release
@@ -359,17 +360,17 @@ func TestResumeInputsShareOnlyOpening(t *testing.T) {
 		}
 		return runtime.InputReceipt{Submission: text, Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 	}
-	_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{}})
+	_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{}})
 	require.Error(t, err)
 	require.Zero(t, d.opens.Load())
 	type outcome struct {
-		value resource.SessionResumed
+		value resource.SessionTransition
 		err   error
 	}
 	start := func(ctx context.Context, text string) <-chan outcome {
 		done := make(chan outcome, 1)
 		go func() {
-			value, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text(text)}}})
+			value, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text(text)}}})
 			done <- outcome{value, err}
 		}()
 		return done
@@ -398,15 +399,15 @@ func TestResumeInputsShareOnlyOpening(t *testing.T) {
 	require.NoError(t, b.err)
 	require.Equal(t, original.Metadata.UID, a.value.Metadata.UID)
 	require.Equal(t, original.Metadata.UID, b.value.Metadata.UID)
-	require.NotNil(t, a.value.InitialInputError)
-	require.Equal(t, "input_not_applied", a.value.InitialInputError.Reason)
-	require.Equal(t, runtime.Bool(false), a.value.InitialInputReceipt.Acceptance.NativeAccepted)
-	require.Nil(t, b.value.InitialInputError)
-	require.Equal(t, "accepted", b.value.InitialInputReceipt.Submission)
+	require.NotNil(t, a.value.PromptError)
+	require.Equal(t, "input_not_applied", a.value.PromptError.Reason)
+	require.Equal(t, runtime.Bool(false), a.value.PromptReceipt.Acceptance.NativeAccepted)
+	require.Nil(t, b.value.PromptError)
+	require.Equal(t, "accepted", b.value.PromptReceipt.Submission)
 	plain, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{})
 	require.NoError(t, err)
-	require.Nil(t, plain.InitialInputReceipt)
-	require.Nil(t, plain.InitialInputError)
+	require.Nil(t, plain.PromptReceipt)
+	require.Nil(t, plain.PromptError)
 	require.EqualValues(t, 1, d.opens.Load())
 	require.EqualValues(t, 2, calls.Load(), "replayed resume input")
 }
@@ -428,19 +429,19 @@ func TestResumeInputUnknownAllowsIndependentPrompt(t *testing.T) {
 		return receipt, nil
 	}
 	initial := runtime.Input{Content: []events.ContentBlock{events.Text("A")}}
-	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &initial})
+	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &initial})
 	require.NoError(t, err)
 	require.Equal(t, ref.SessionID, resumed.Status.SessionID)
-	require.NotNil(t, resumed.InitialInputError)
-	require.Equal(t, "outcome_unknown", resumed.InitialInputError.Code)
-	require.NotNil(t, resumed.InitialInputReceipt)
-	require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)
-	require.Nil(t, resumed.InitialInputReceipt.Acceptance.NativeAccepted)
+	require.NotNil(t, resumed.PromptError)
+	require.Equal(t, "outcome_unknown", resumed.PromptError.Code)
+	require.NotNil(t, resumed.PromptReceipt)
+	require.Equal(t, runtime.Bool(true), resumed.PromptReceipt.Acceptance.Sent)
+	require.Nil(t, resumed.PromptReceipt.Acceptance.NativeAccepted)
 
 	next, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("B")}})
 	require.NoError(t, err)
 	require.Equal(t, "B", next.Submission)
-	require.Equal(t, "A", resumed.InitialInputReceipt.Submission)
+	require.Equal(t, "A", resumed.PromptReceipt.Submission)
 	require.EqualValues(t, 2, calls.Load())
 	require.EqualValues(t, 1, d.opens.Load())
 }
@@ -463,9 +464,9 @@ func TestResumeInputLateReplyAndReplacement(t *testing.T) {
 	caller, cancel := context.WithCancel(ctx)
 	defer cancel()
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("once")}}
-	done := make(chan resource.SessionResumed, 1)
+	done := make(chan resource.SessionTransition, 1)
 	go func() {
-		result, err := svc.ResumeSessionWithOptions(caller, ref, resource.SessionResume{InitialInput: &input})
+		result, err := svc.ResumeSessionWithOptions(caller, ref, resource.SessionResume{Prompt: &input})
 		if err != nil {
 			t.Errorf("resume: %v", err)
 		}
@@ -479,9 +480,9 @@ func TestResumeInputLateReplyAndReplacement(t *testing.T) {
 	cancel()
 	result := <-done
 	require.Equal(t, ref.SessionID, result.Status.SessionID)
-	require.Nil(t, result.InitialInputReceipt)
-	require.NotNil(t, result.InitialInputError)
-	require.Equal(t, "outcome_unknown", result.InitialInputError.Code)
+	require.Nil(t, result.PromptReceipt)
+	require.NotNil(t, result.PromptError)
+	require.Equal(t, "outcome_unknown", result.PromptError.Code)
 	svc.mu.Lock()
 	old := svc.runs[original.Spec.RuntimeRef].lanes[ref.SessionID]
 	svc.mu.Unlock()
@@ -492,11 +493,11 @@ func TestResumeInputLateReplyAndReplacement(t *testing.T) {
 	require.NoError(t, err)
 	_, err = svc.ResumeSession(ctx, ref)
 	require.NoError(t, err)
-	stale := svc.submitResumeInput(ctx, resource.SessionResumed{Session: result.Session}, old, input)
-	require.NotNil(t, stale.InitialInputError)
-	require.Equal(t, runtime.Bool(false), stale.InitialInputReceipt.Acceptance.Sent)
+	stale := svc.submitResumeInput(ctx, resource.SessionTransition{Session: result.Session}, old, input)
+	require.NotNil(t, stale.PromptError)
+	require.Equal(t, runtime.Bool(false), stale.PromptReceipt.Acceptance.Sent)
 	require.EqualValues(t, 1, calls.Load())
-	require.Nil(t, result.InitialInputReceipt)
+	require.Nil(t, result.PromptReceipt)
 }
 
 func TestResumeInputOnConfirmedLaneWithUnknownObservation(t *testing.T) {
@@ -518,10 +519,10 @@ func TestResumeInputOnConfirmedLaneWithUnknownObservation(t *testing.T) {
 	svc.mu.Unlock()
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("once")}}
 	result = svc.submitResumeInput(ctx, result, confirmed, input)
-	require.Nil(t, result.InputError())
+	require.Nil(t, result.PromptError)
 	_, err = svc.SendPrompt(ctx, ref, input)
 	require.ErrorContains(t, err, "explicitly resume")
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &input})
 	require.Error(t, err)
 	require.EqualValues(t, 1, calls.Load())
 }
@@ -586,7 +587,7 @@ func TestPlainResumeWhileProjectionBlocked(t *testing.T) {
 	previous := events.Unknown
 	for _, state := range []events.SessionState{events.Running, events.RequiresAction, events.Idle} {
 		event, err := events.NewEvent(events.EventBase{
-			EventID: uuid.NewString(), SessionID: id.SessionID, Namespace: name.Namespace,
+			EventID: uuid.NewString(), SessionID: original.Status.NativeID, Namespace: name.Namespace,
 			SessionName: name.Name, Time: time.Now(),
 		}, events.StateUpdate{State: state}, old.source)
 		require.NoError(t, err)
@@ -633,12 +634,12 @@ func TestPlainResumeWhileProjectionBlocked(t *testing.T) {
 	unblock()
 	_, err = svc.CloseSession(ctx, id)
 	require.NoError(t, err)
-	_, err = svc.waitForResume(ctx, original, attempt, false)
+	_, err = svc.waitForResume(ctx, original, attempt, nil)
 	require.ErrorContains(t, err, runtime.ResumeReasonOwnerConflict)
 	next, err := svc.ResumeSession(ctx, name)
 	require.NoError(t, err)
 	require.Equal(t, events.Unknown, next.Status.State)
-	_, err = svc.waitForResume(ctx, original, attempt, false)
+	_, err = svc.waitForResume(ctx, original, attempt, nil)
 	require.ErrorContains(t, err, runtime.ResumeReasonOwnerConflict)
 	require.EqualValues(t, 2, d.opens.Load())
 	require.Zero(t, inputs.Load())

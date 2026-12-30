@@ -98,7 +98,7 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	t.Cleanup(handler.Shutdown)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := fixture.NewRPCClient(t, server.URL, "")
+	client := fixture.NewRPCClient(t, server.URL, "", 64)
 	opened := openNative(t, svc, "claude", "basic", "forwarding")
 	_, err = uuid.Parse(opened.Status.SessionID)
 	require.NoError(t, err)
@@ -120,7 +120,7 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, page.Events)
 	var receipt runtime.InputReceipt
-	require.NoError(t, client.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, &receipt))
+	require.NoError(t, client.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), &receipt))
 	require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
 	answered := false
 	for {

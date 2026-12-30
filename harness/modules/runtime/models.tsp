@@ -113,8 +113,8 @@ model SessionInfo {
   /** SDK Session.effectiveTools() 返回的本次工具配置。 */
   effectiveTools: AgentSDK.EffectiveTools;
 
-  /** 仅显式输入创建或恢复返回，不持久、不代表工作完成。 */
-  initialInputReceipt?: InputReceipt;
+  /** 普通恢复可能提供 SDK 补读报告；报告不证明 MASS 已收到并持久化该范围。 */
+  historyCoverage?: AgentSDK.HistoryCoverageReport;
 }
 
 /** Service 在构造并打开 RuntimeSession（对应创建、恢复与历史回放的 RuntimeSession.open）时传入；adapter 只保存当前运行绑定，不查询资源目录。 */

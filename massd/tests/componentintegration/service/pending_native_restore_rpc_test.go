@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,12 +36,6 @@ func newPendingRestoreRPCFixture(t *testing.T) *pendingRestoreRPCFixture {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
-	original, err := st.Meta.CreateSession(resource.Session{
-		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
-		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
-		Status:   resource.SessionStatus{SessionID: "original", State: "offline"},
-	})
-	require.NoError(t, err)
 	driver := &pendingRestoreDriver{
 		recoveryDriver: &recoveryDriver{pipe: runtimefixture.NewOutputs(16)},
 		entered:        make(chan struct{}),
@@ -69,9 +64,16 @@ func newPendingRestoreRPCFixture(t *testing.T) *pendingRestoreRPCFixture {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
-	_, err = svc.CreateRuntime(resource.Runtime{
+	owner, err := svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec:     resource.RuntimeSpec{Type: "fault", Config: runtime.Config{}},
+	})
+	require.NoError(t, err)
+	original, err := st.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+		Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "original", State: "offline"},
+		Recovery: resource.SessionRecovery{RuntimeUID: owner.Metadata.UID},
 	})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")

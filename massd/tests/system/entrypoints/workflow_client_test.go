@@ -22,6 +22,7 @@ type workflowParams struct {
 	SessionQuery resource.SessionQuery
 	History      store.HistoryQuery
 	Input        runtime.Input
+	SystemPrompt *string
 	Interaction  string
 	Answer       any
 }
@@ -49,7 +50,7 @@ func workflowHTTP(c *client.Client, ctx context.Context, op string, p workflowPa
 	case "session.get":
 		return c.GetSession(ctx, p.Session, out)
 	case "session.input":
-		return c.SendPrompt(ctx, p.Session, p.Input, out)
+		return c.SendPrompt(ctx, p.Session, p.Input.WithID(), out)
 	case "session.answer":
 		return c.Answer(ctx, p.Session, p.Interaction, p.Answer, out)
 	case "session.history":

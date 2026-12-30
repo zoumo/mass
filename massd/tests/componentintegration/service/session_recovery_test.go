@@ -172,10 +172,11 @@ func (m *recoveryMeta) UpdateSession(r resource.Session) (resource.Session, erro
 type RecoverySuite struct {
 	meta *recoveryMeta
 	suite.Suite
-	history *recoveryHistory
-	svc     *service.Service
-	d       *recoveryDriver
-	release func()
+	history    *recoveryHistory
+	svc        *service.Service
+	d          *recoveryDriver
+	release    func()
+	runtimeUID string
 }
 
 func (s *RecoverySuite) SetupTest() {
@@ -202,8 +203,9 @@ func (s *RecoverySuite) SetupTest() {
 		defer cancel()
 		s.Require().NoError(s.svc.Shutdown(c))
 	})
-	_, err = s.svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
+	runtimeRecord, err := s.svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 	s.Require().NoError(err)
+	s.runtimeUID = runtimeRecord.Metadata.UID
 	_, err = s.svc.StartRuntime(context.Background(), "agent")
 	s.Require().NoError(err)
 	for _, name := range []string{"slow", "fast"} {
@@ -217,18 +219,18 @@ func (s *RecoverySuite) SetupTest() {
 }
 
 func (s *RecoverySuite) TestEffectiveToolsProjectedAndCleared() {
-	r, err := s.svc.GetSession(resource.SessionRef{SessionID: "fast"})
+	r, err := s.svc.GetSession(resource.SessionRef{Namespace: "one", Name: "fast"})
 	s.Require().NoError(err)
 	s.Require().NotNil(r.Status.EffectiveTools)
 	s.False(r.Status.EffectiveTools.Elicitation)
 
-	_, err = s.svc.CloseSession(context.Background(), resource.SessionRef{SessionID: "fast"})
+	_, err = s.svc.CloseSession(context.Background(), resource.SessionRef{Namespace: "one", Name: "fast"})
 	s.Require().NoError(err)
-	r, err = s.svc.GetSession(resource.SessionRef{SessionID: "fast"})
+	r, err = s.svc.GetSession(resource.SessionRef{Namespace: "one", Name: "fast"})
 	s.Require().NoError(err)
 	s.Nil(r.Status.EffectiveTools)
 
-	r, err = s.svc.ResumeSession(context.Background(), resource.SessionRef{SessionID: "fast"})
+	r, err = s.svc.ResumeSession(context.Background(), resource.SessionRef{Namespace: "one", Name: "fast"})
 	s.Require().NoError(err)
 	s.Require().NotNil(r.Status.EffectiveTools)
 	s.False(r.Status.EffectiveTools.Elicitation)
@@ -237,7 +239,7 @@ func (s *RecoverySuite) TestEffectiveToolsProjectedAndCleared() {
 func (s *RecoverySuite) TestSlowCloseDoesNotBlockAnotherSessionsLifecycle() {
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.svc.CloseSession(context.Background(), resource.SessionRef{SessionID: "slow"})
+		_, err := s.svc.CloseSession(context.Background(), resource.SessionRef{Namespace: "one", Name: "slow"})
 		done <- err
 	}()
 	select {
@@ -247,9 +249,9 @@ func (s *RecoverySuite) TestSlowCloseDoesNotBlockAnotherSessionsLifecycle() {
 	}
 	fast := make(chan error, 1)
 	go func() {
-		_, err := s.svc.CloseSession(context.Background(), resource.SessionRef{SessionID: "fast"})
+		_, err := s.svc.CloseSession(context.Background(), resource.SessionRef{Namespace: "one", Name: "fast"})
 		if err == nil {
-			_, err = s.svc.ResumeSession(context.Background(), resource.SessionRef{SessionID: "fast"})
+			_, err = s.svc.ResumeSession(context.Background(), resource.SessionRef{Namespace: "one", Name: "fast"})
 		}
 		fast <- err
 	}()
@@ -259,7 +261,7 @@ func (s *RecoverySuite) TestSlowCloseDoesNotBlockAnotherSessionsLifecycle() {
 	case <-time.After(time.Second):
 		s.Fail("unrelated Session lifecycle blocked")
 	}
-	r, err := s.svc.GetSession(resource.SessionRef{SessionID: "slow"})
+	r, err := s.svc.GetSession(resource.SessionRef{Namespace: "one", Name: "slow"})
 	s.Require().NoError(err)
 	s.Equal(events.SessionState("closing"), r.Status.State)
 	s.release()
@@ -282,12 +284,13 @@ func (s *RecoverySuite) TestResumeValidatesCommittedWALEvenWhenSQLIsBehind() {
 			id := uuid.NewString()
 			ref := resource.SessionRef{SessionID: id}
 			original, err := s.meta.CreateSession(resource.Session{
-				Metadata: resource.Metadata{Namespace: "one", Name: id},
+				Metadata: resource.Metadata{Namespace: "one", Name: "wal-" + id},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
-				Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+				Status:   resource.SessionStatus{SessionID: id, NativeID: "wal-" + id, State: "offline"},
+				Recovery: resource.SessionRecovery{RuntimeUID: s.runtimeUID},
 			})
 			s.Require().NoError(err)
-			records := []events.SessionEvent{s.historyFact(id, "first"), s.historyFact(id, "middle"), s.historyFact(id, "tail")}
+			records := []events.SessionEvent{s.historyFact(original, "first"), s.historyFact(original, "middle"), s.historyFact(original, "tail")}
 			_, err = s.history.Append(id, records)
 			s.Require().NoError(err)
 
@@ -337,15 +340,15 @@ func (s *RecoverySuite) TestResumeValidatesCommittedWALEvenWhenSQLIsBehind() {
 
 func (s *RecoverySuite) TestResumeLargeCommittedHistory() {
 	ctx := s.T().Context()
-	ref := resource.SessionRef{SessionID: "fast"}
+	ref := resource.SessionRef{Namespace: "one", Name: "fast"}
 	offline, err := s.svc.CloseSession(ctx, ref)
 	s.Require().NoError(err)
 	payload := strings.Repeat("x", 512<<10)
 	batch := make([]events.SessionEvent, 65)
 	for index := range batch {
-		batch[index] = s.historyFact(ref.SessionID, payload)
+		batch[index] = s.historyFact(offline, payload)
 	}
-	_, err = s.history.Append(ref.SessionID, batch)
+	_, err = s.history.Append(offline.Status.SessionID, batch)
 	s.Require().NoError(err)
 
 	// The committed prefix is larger than a public history page can hold.
@@ -356,11 +359,11 @@ func (s *RecoverySuite) TestResumeLargeCommittedHistory() {
 	s.NotEqual(offline.Status.State, resumed.Status.State)
 }
 
-func (s *RecoverySuite) historyFact(id, text string) events.SessionEvent {
+func (s *RecoverySuite) historyFact(session resource.Session, text string) events.SessionEvent {
 	s.T().Helper()
 	itemID := uuid.NewString()
 	fact, err := events.NewEvent(events.EventBase{
-		EventID: uuid.NewString(), SessionID: id, Namespace: "one", SessionName: id, ItemID: itemID, Time: time.Now().UTC(),
+		EventID: uuid.NewString(), SessionID: session.Status.SessionID, Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name, ItemID: itemID, Time: time.Now().UTC(),
 	}, events.AgentMessage{MessageID: itemID, Content: []events.ContentBlock{events.Text(text)}}, events.NewSource())
 	s.Require().NoError(err)
 	return fact
@@ -370,7 +373,10 @@ func (s *RecoverySuite) TestCloseCallerCancellationOnlyEndsWait() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := s.svc.CloseSession(ctx, resource.SessionRef{SessionID: "slow"}); done <- err }()
+	go func() {
+		_, err := s.svc.CloseSession(ctx, resource.SessionRef{Namespace: "one", Name: "slow"})
+		done <- err
+	}()
 	var owner context.Context
 	select {
 	case owner = <-s.d.closeEntered:
@@ -387,18 +393,18 @@ func (s *RecoverySuite) TestCloseCallerCancellationOnlyEndsWait() {
 		s.FailNow("caller wait did not end")
 	}
 	s.Require().NoError(owner.Err(), "original release must outlive HTTP/caller cancellation")
-	r, err := s.svc.GetSession(resource.SessionRef{SessionID: "slow"})
+	r, err := s.svc.GetSession(resource.SessionRef{Namespace: "one", Name: "slow"})
 	s.Require().NoError(err)
 	s.Equal(events.SessionState("closing"), r.Status.State)
 	s.release()
 	s.Eventually(func() bool {
-		r, err := s.svc.GetSession(resource.SessionRef{SessionID: "slow"})
+		r, err := s.svc.GetSession(resource.SessionRef{Namespace: "one", Name: "slow"})
 		return err == nil && r.Status.State == "offline"
 	}, time.Second, time.Millisecond)
 }
 
 func (s *RecoverySuite) TestResumePublishesOpeningAndRestoresReleasedFailure() {
-	ref := resource.SessionRef{SessionID: "fast"}
+	ref := resource.SessionRef{Namespace: "one", Name: "fast"}
 	original, err := s.svc.CloseSession(context.Background(), ref)
 	s.Require().NoError(err)
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -433,7 +439,8 @@ func (s *RecoverySuite) TestRecoveryMissingRequiresConfirmedOwnerRelease() {
 	detached, err := s.meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "detached"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
-		Status:   resource.SessionStatus{SessionID: "detached", State: events.Unknown},
+		Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "detached", State: events.Unknown},
+		Recovery: resource.SessionRecovery{RuntimeUID: s.runtimeUID},
 	})
 	s.Require().NoError(err)
 	s.d.onResume = func() error {
@@ -442,11 +449,11 @@ func (s *RecoverySuite) TestRecoveryMissingRequiresConfirmedOwnerRelease() {
 	for _, test := range []struct {
 		id, closeReason, failureReason string
 	}{
-		{id: detached.Status.SessionID},
+		{id: detached.Metadata.Name},
 		{id: "fast", closeReason: resource.SessionReasonOwnerReleased, failureReason: resource.SessionReasonRecoveryMissing},
 	} {
 		s.Run(test.id, func() {
-			ref := resource.SessionRef{SessionID: test.id}
+			ref := resource.SessionRef{Namespace: "one", Name: test.id}
 			released, err := s.svc.CloseSession(ctx, ref)
 			s.Require().NoError(err)
 			s.Equal(events.SessionState("offline"), released.Status.State)
@@ -492,7 +499,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 		s.Run(tc.name, func() {
 			ctx := s.T().Context()
 			name := "detached-" + uuid.NewString()
-			ref := resource.SessionRef{SessionID: name}
+			ref := resource.SessionRef{Namespace: "one", Name: name}
 			initialState := tc.initialState
 			if initialState == "" {
 				initialState = events.Unknown
@@ -500,7 +507,8 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			original, err := s.meta.CreateSession(resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: name},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
-				Status:   resource.SessionStatus{SessionID: name, State: initialState},
+				Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: name, State: initialState},
+				Recovery: resource.SessionRecovery{RuntimeUID: s.runtimeUID},
 			})
 			s.Require().NoError(err)
 			s.d.onResume = func() error { return tc.result }
@@ -513,7 +521,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			s.meta.failRestoration.Store(tc.status)
 			var options resource.SessionResume
 			if tc.input {
-				options.InitialInput = &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
+				options.Prompt = &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
 			}
 			result, err := s.svc.ResumeSessionWithOptions(ctx, ref, options)
 			s.d.closeErr = nil
@@ -522,8 +530,8 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			public := transport.PublicError(err)
 			s.Equal(tc.code, public.Code)
 			s.Equal(tc.reason, public.Reason)
-			s.Nil(result.InitialInputReceipt)
-			s.Nil(result.InitialInputError)
+			s.Nil(result.PromptReceipt)
+			s.Nil(result.PromptError)
 			current, err := s.svc.GetSession(ref)
 			s.Require().NoError(err)
 			s.Equal(original.Metadata.UID, current.Metadata.UID)
@@ -548,7 +556,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 }
 
 func (s *RecoverySuite) TestUnknownCloseRetainsOwnershipAndPreventsRestore() {
-	ref := resource.SessionRef{SessionID: "fast"}
+	ref := resource.SessionRef{Namespace: "one", Name: "fast"}
 	s.d.closeErr = errors.New("release unconfirmed")
 	_, err := s.svc.CloseSession(context.Background(), ref)
 	s.Require().Error(err)
@@ -565,15 +573,16 @@ func (s *RecoverySuite) TestUnknownCloseRetainsOwnershipAndPreventsRestore() {
 	s.Equal(events.SessionState("offline"), r.Status.State)
 	r, err = s.svc.ResumeSession(context.Background(), ref)
 	s.Require().NoError(err)
-	s.Equal("fast", r.Status.SessionID)
+	s.Equal("fast", r.Status.NativeID)
+	s.Equal(r.Metadata.UID, r.Status.SessionID)
 }
 
 func (s *RecoverySuite) TestLateReleasedEventDoesNotPoisonRuntime() {
 	old := s.d.source
-	fast := resource.SessionRef{SessionID: "fast"}
+	fast := resource.SessionRef{Namespace: "one", Name: "fast"}
 	_, err := s.svc.CloseSession(context.Background(), fast)
 	s.Require().NoError(err)
-	sub, err := s.svc.SubscribeEvents(resource.SessionRef{SessionID: "slow"})
+	sub, err := s.svc.SubscribeEvents(resource.SessionRef{Namespace: "one", Name: "slow"})
 	s.Require().NoError(err)
 	defer sub.Close()
 	state := events.Running
@@ -596,7 +605,7 @@ func (s *RecoverySuite) TestLateReleasedEventDoesNotPoisonRuntime() {
 }
 
 func (s *RecoverySuite) TestResumePublicationFailureSettlesWithoutReplacingIdentity() {
-	ref := resource.SessionRef{SessionID: "fast"}
+	ref := resource.SessionRef{Namespace: "one", Name: "fast"}
 	original, err := s.svc.CloseSession(context.Background(), ref)
 	s.Require().NoError(err)
 	s.meta.failPublication.Store(true)
@@ -616,7 +625,7 @@ func (s *RecoverySuite) TestResumePublicationFailureSettlesWithoutReplacingIdent
 
 func (s *RecoverySuite) TestReconcileOpeningRetriesOfflineCommitWithoutClosingAgain() {
 	ctx := context.Background()
-	ref := resource.SessionRef{SessionID: "fast"}
+	ref := resource.SessionRef{Namespace: "one", Name: "fast"}
 	address := runtime.Address{Namespace: "one", SessionName: "fast"}
 	original, err := s.svc.CloseSession(ctx, ref)
 	s.Require().NoError(err)
@@ -643,7 +652,7 @@ func (s *RecoverySuite) TestReconcileOpeningRetriesOfflineCommitWithoutClosingAg
 }
 
 func (s *RecoverySuite) TestSameSessionCloseAndResumeHaveOneController() {
-	ref := resource.SessionRef{SessionID: "slow"}
+	ref := resource.SessionRef{Namespace: "one", Name: "slow"}
 	closed := make(chan error, 1)
 	restored := make(chan error, 1)
 	go func() { _, err := s.svc.CloseSession(context.Background(), ref); closed <- err }()
@@ -666,12 +675,13 @@ func (s *RecoverySuite) TestSameSessionCloseAndResumeHaveOneController() {
 	s.Require().NoError(err)
 	r, err := s.svc.GetSession(ref)
 	s.Require().NoError(err)
-	s.Equal("slow", r.Status.SessionID)
+	s.Equal("slow", r.Status.NativeID)
+	s.Equal(r.Metadata.UID, r.Status.SessionID)
 	s.NotZero(r.Status.AppliedGeneration)
 }
 
 func (s *RecoverySuite) TestLateOriginalFactsCannotEnterNewRun() {
-	ref := resource.SessionRef{SessionID: "fast"}
+	ref := resource.SessionRef{Namespace: "one", Name: "fast"}
 	old := s.d.source
 	sub, err := s.svc.SubscribeEvents(ref)
 	s.Require().NoError(err)
@@ -703,7 +713,7 @@ func (s *RecoverySuite) TestLateOriginalFactsCannotEnterNewRun() {
 }
 
 func (s *RecoverySuite) TestRestoreBacklogDoesNotBlockAnotherSession() {
-	ref := resource.SessionRef{SessionID: "fast"}
+	ref := resource.SessionRef{Namespace: "one", Name: "fast"}
 	_, err := s.svc.CloseSession(s.T().Context(), ref)
 	s.Require().NoError(err)
 	s.d.resumeSource = events.NewSource()
@@ -746,7 +756,7 @@ func (s *RecoverySuite) TestRestoreBacklogDoesNotBlockAnotherSession() {
 	s.release()
 	unrelated := make(chan error, 1)
 	go func() {
-		_, err := s.svc.CloseSession(context.Background(), resource.SessionRef{SessionID: "slow"})
+		_, err := s.svc.CloseSession(context.Background(), resource.SessionRef{Namespace: "one", Name: "slow"})
 		unrelated <- err
 	}()
 	select {
@@ -765,9 +775,9 @@ func (s *RecoverySuite) TestRestoreBacklogDoesNotBlockAnotherSession() {
 }
 
 func (s *RecoverySuite) assertFailedRestoreKeepsOldFact(mode string) {
-	ref := resource.SessionRef{SessionID: "fast"}
+	ref := resource.SessionRef{Namespace: "one", Name: "fast"}
 	old := s.d.source
-	barrier, err := s.svc.SubscribeEvents(resource.SessionRef{SessionID: "slow"})
+	barrier, err := s.svc.SubscribeEvents(resource.SessionRef{Namespace: "one", Name: "slow"})
 	s.Require().NoError(err)
 	defer barrier.Close()
 	message, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "fast", SessionID: "fast", ItemID: "late-original", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "late-original", Content: []events.ContentBlock{events.Text("original accepted fact")}}, old)

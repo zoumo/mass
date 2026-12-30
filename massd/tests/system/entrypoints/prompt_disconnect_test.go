@@ -29,12 +29,14 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		require.NotNil(t, call.Disconnect)
 		defer call.Disconnect()
 		require.Equal(t, "turn/start", call.Method)
-		require.Equal(t, ref.SessionID, call.Params["threadId"])
+		var opened resource.Session
+		require.NoError(t, c.GetSession(fixture.Context(t), ref, &opened))
+		require.Equal(t, opened.Status.NativeID, call.Params["threadId"])
 		require.Equal(t, []any{map[string]any{"type": "text", "text": "uncertain input"}}, call.Params["input"])
 
 		// The peer has the whole input frame and withholds the native reply.
 		// A second caller cannot enter while the first dispatch still owns it.
-		err := c.SendPrompt(fixture.Context(t), ref, input, nil)
+		err := c.SendPrompt(fixture.Context(t), ref, input.WithID(), nil)
 		var problem *runtime.OperationError
 		require.ErrorAs(t, err, &problem)
 		require.Equal(t, "conflict", problem.Code)
@@ -95,7 +97,7 @@ func sendDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef, i
 	done := make(chan daemonPromptResult, 1)
 	go func() {
 		var receipt runtime.InputReceipt
-		err := c.SendPrompt(request, ref, input, &receipt)
+		err := c.SendPrompt(request, ref, input.WithID(), &receipt)
 		done <- daemonPromptResult{receipt: receipt, err: err}
 	}()
 	return done
@@ -151,7 +153,7 @@ func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.Sessi
 		var instance resource.Runtime
 		return c.GetRuntime(request, "agent", &instance) == nil && instance.Status.State == runtimeState
 	}, 3*time.Second, 10*time.Millisecond)
-	err := c.SendPrompt(request, ref, input, nil)
+	err := c.SendPrompt(request, ref, input.WithID(), nil)
 	var problem *runtime.OperationError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, "conflict", problem.Code)
@@ -169,6 +171,7 @@ func openHealthyDaemonSession(t *testing.T, c *client.Client) resource.SessionRe
 	// A Codex process may serve multiple Sessions in one Runtime. The second
 	// Runtime has its own peer and tests isolation across that fault boundary.
 	path, work := fixture.NativeScenario(t, "codex", "close-resume")
+	path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexMissingInitialPage, nil)
 	r := resource.Runtime{Metadata: resource.Metadata{Name: healthyRuntimeName}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{
 		"executable": mock, "scenario": path, "env": testpeer.RuntimeEnv(nil),
 	}}}}
@@ -188,7 +191,7 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 	require.NoError(t, err)
 	defer func() { require.NoError(t, watch.Close()) }()
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(request, ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, &receipt))
+	require.NoError(t, c.SendPrompt(request, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), &receipt))
 	require.Equal(t, agent.InputApplied, receipt.Result)
 	require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
 	var answer events.SessionEvent

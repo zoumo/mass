@@ -26,11 +26,15 @@ type ArchiveInterrupter interface {
 }
 
 type OpenRequest struct {
-	Spec           SessionSpec
-	ResumeID       string
-	LoadID         string
-	InitialInput   *Input
-	OverridePrompt bool
+	Spec             SessionSpec
+	ResumeID         string
+	LoadID           string
+	InitialInput     *Input
+	OverridePrompt   bool
+	RecoverHistory   bool
+	HistoryAnchor    *agent.HistoryCoverageAnchor
+	ExpectedLocalCwd string
+	RequireLocalCwd  bool
 }
 
 type Session interface {

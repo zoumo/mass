@@ -8,6 +8,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
@@ -84,7 +85,19 @@ func (s *Store) deleteRuntimeSQL(name, version string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := readRuntimeSQL(ctx, tx, name); err != nil {
+	saved, err := readRuntimeSQL(ctx, tx, name)
+	if err != nil {
+		return err
+	}
+	if saved.Metadata.ResourceVersion != version {
+		return store.ErrConflict
+	}
+	if err := checkSessionRecordsSQL(ctx, tx, func(session resource.Session) error {
+		if sessionReferencesRuntime(session, name) {
+			return runtime.FailedPrecondition("runtime has persistent session references")
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	if err := execSQLVersioned(ctx, tx, "DELETE FROM runtime WHERE name = ? AND resource_version = ?", name, version); err != nil {

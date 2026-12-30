@@ -380,7 +380,15 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		for _, state := range []agent.SessionState{agent.StateIdle, agent.StateUnknown, agent.StateRunning} {
 			native.setStatus(state)
 			native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{State: state}, ""))
-			require.Equal(t, state, nextSubEvent(t, sub).Payload().(events.StateUpdate).State)
+			for {
+				event := nextSubEvent(t, sub)
+				if coverage, ok := event.Payload().(events.HistoryCoverage); ok {
+					require.Equal(t, "delivery_boundary_unverified", coverage.Reason)
+					continue
+				}
+				require.Equal(t, state, event.Payload().(events.StateUpdate).State)
+				break
+			}
 			waitSessionState(t, svc, ref, state)
 		}
 	})
@@ -755,7 +763,11 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 
 	resumed, err := svc.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{})
 	require.NoError(t, err)
-	require.Equal(t, sessionID, resumed.Session.Status.SessionID)
+	require.Equal(t, ref.SessionID, resumed.Session.Status.SessionID)
+	require.Equal(t, sessionID, resumed.Session.Status.NativeID)
+	coverage, ok := nextSubEvent(t, sub).Payload().(events.HistoryCoverage)
+	require.True(t, ok)
+	require.Equal(t, "delivery_boundary_unverified", coverage.Reason)
 	att2Native := sdk.latest()
 	require.NotSame(t, att1Native, att2Native)
 	require.Zero(t, att1Native.sendCount.Load())
@@ -845,6 +857,9 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 		sdk2.latest().emit(newSDKEvent("wrong-thread-id", agent.MessageChunk{
 			MessageID: "spoof", Content: []agent.ContentBlock{events.Text("must not forward")},
 		}, uuid.NewString()))
+		coverage, ok := nextSubEvent(t, sub2).Payload().(events.HistoryCoverage)
+		require.True(t, ok)
+		require.Equal(t, "observation_interrupted", coverage.Reason)
 		assertNoSubEvent(t, sub2, 150*time.Millisecond)
 		require.Eventually(t, func() bool {
 			r, getErr := svc2.GetSession(ref2)

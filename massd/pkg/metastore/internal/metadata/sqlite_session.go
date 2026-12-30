@@ -22,10 +22,14 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 	if err != nil {
 		return r, err
 	}
-	saved, payload, err := encodeSQLRecord(r)
+	if err := checkNativeReservationSQL(ctx, tx, r); err != nil {
+		return resource.Session{}, err
+	}
+	record, payload, err := encodeSQLRecord(storedSession(r))
 	if err != nil {
 		return resource.Session{}, err
 	}
+	saved := resource.Session(record)
 	m := saved.Metadata
 	_, err = tx.ExecContext(ctx, `INSERT INTO session
 		(key, session_id, namespace, name, runtime_ref, state, archived, payload, resource_version)
@@ -39,6 +43,36 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 		return resource.Session{}, err
 	}
 	return saved, nil
+}
+
+func checkNativeReservationSQL(ctx context.Context, tx *sql.Tx, candidate resource.Session) error {
+	return checkSessionRecordsSQL(ctx, tx, func(session resource.Session) error {
+		if nativeReservationConflict(candidate, session) {
+			return store.ErrConflict
+		}
+		return nil
+	})
+}
+
+func checkSessionRecordsSQL(ctx context.Context, tx *sql.Tx, check func(resource.Session) error) error {
+	rows, err := tx.QueryContext(ctx, "SELECT "+sessionSQLColumns+", resource_version FROM session")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		key, session, err := scanSessionSQL(rows, true)
+		if err != nil {
+			return err
+		}
+		if err := validateSessionRecord(key, session); err != nil {
+			return err
+		}
+		if err := check(session); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func (s *Store) updateSessionSQL(r resource.Session) (resource.Session, error) {
@@ -63,10 +97,16 @@ func (s *Store) updateSessionSQL(r resource.Session) (resource.Session, error) {
 	if !changed {
 		return old, nil
 	}
-	saved, payload, err := encodeSQLRecord(r)
+	if r.Recovery.Route != old.Recovery.Route {
+		if err := checkNativeReservationSQL(ctx, tx, r); err != nil {
+			return r, err
+		}
+	}
+	record, payload, err := encodeSQLRecord(storedSession(r))
 	if err != nil {
 		return resource.Session{}, err
 	}
+	saved := resource.Session(record)
 	err = execSQLVersioned(ctx, tx, `UPDATE session SET runtime_ref = ?, state = ?, archived = ?, payload = ?, resource_version = ?
 		WHERE key = ? AND resource_version = ?`,
 		saved.Spec.RuntimeRef, saved.Status.State, saved.Spec.Archived, payload, saved.Metadata.ResourceVersion,

@@ -52,7 +52,7 @@ func TestServiceLastWorkStateQueryReadback(t *testing.T) {
 		_, err = st.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: seed.name},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
-			Status:   resource.SessionStatus{SessionID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
+			Status:   resource.SessionStatus{SessionID: serviceTestSessionID(seed.sessionID), NativeID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
 		})
 		require.NoError(t, err)
 	}
@@ -66,7 +66,7 @@ func TestServiceLastWorkStateQueryReadback(t *testing.T) {
 		listed[item.Status.SessionID] = item.Status.LastWorkState
 	}
 	for _, seed := range seeds {
-		byID, err := svc.GetSession(resource.SessionRef{SessionID: seed.sessionID})
+		byID, err := svc.GetSession(resource.SessionRef{SessionID: serviceTestSessionID(seed.sessionID)})
 		require.NoError(t, err)
 		require.Equal(t, seed.lastWorkState, byID.Status.LastWorkState)
 
@@ -74,6 +74,6 @@ func TestServiceLastWorkStateQueryReadback(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, seed.lastWorkState, byName.Status.LastWorkState)
 
-		require.Equal(t, seed.lastWorkState, listed[seed.sessionID])
+		require.Equal(t, seed.lastWorkState, listed[serviceTestSessionID(seed.sessionID)])
 	}
 }

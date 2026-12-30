@@ -28,7 +28,9 @@ function example(model) {
 }
 
 function* branchTypes(union) {
-  for (const { type } of union.variants.values()) {
+  for (const variant of union.variants.values()) {
+    let type = variant.type;
+    while (type.kind === "UnionVariant") type = type.type;
     if (type.kind === "Union") {
       yield* branchTypes(type);
     } else {
@@ -59,16 +61,33 @@ checkCoverage(getProperty(sdkModel, "events").type.indexer.value, sdk.events);
 checkCoverage(getProperty(sdkModel, "contentBlocks").type.indexer.value, sdk.contentBlocks, true);
 
 const mass = example(domain.namespaces.get("Examples").models.get("SessionEventExamples"));
+const sdkUserObservation = sdk.events.find(({ type }) => type === "user.message");
+const encodeCoordinate = (value) => Buffer.from(value).toString("base64url");
+function sessionEvent(event) {
+  const address = event.type === "agent.message" ? mass.replayAddress : mass.address;
+  const sessionId = mass.sessionUid;
+  if (event === sdkUserObservation) {
+    return {
+      ...address,
+      sessionId,
+      itemId: `${encodeCoordinate(event.sessionId)}.${encodeCoordinate(mass.user.key)}`,
+      type: "dialogue.user",
+      time: event.time,
+      payload: { ...mass.user, content: event.payload.content },
+      eventId: event.eventId,
+    };
+  }
+  const itemId = event.itemId && `${encodeCoordinate(event.sessionId)}.${encodeCoordinate(event.itemId)}`;
+  return { ...address, ...event, sessionId, ...(itemId && { itemId }) };
+}
 const preview = {
-  events: sdk.events.map((event) => ({
-    ...(event.type === "agent.message" ? mass.replayAddress : mass.address),
-    ...event,
-  })),
+  events: [...sdk.events.map(sessionEvent), mass.coverage],
   interactionRequests: sdk.interactionRequests,
   contentBlocks: sdk.contentBlocks,
+  sdkUserObservation,
 };
-const [sessionEvent] = program.resolveTypeReference("MASS.Design.SessionEvent");
-checkCoverage(sessionEvent, preview.events);
+const [sessionEventType] = program.resolveTypeReference("MASS.Design.SessionEvent");
+checkCoverage(sessionEventType, preview.events);
 const ids = new Set();
 for (const event of preview.events) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event.eventId)) {

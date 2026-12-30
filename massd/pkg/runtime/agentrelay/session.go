@@ -137,6 +137,19 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		return info, err
 	}
 	session.owned = true
+	var localCwd string
+	if workspace := core.options.LocalWorkspace; workspace != nil {
+		var err error
+		localCwd, err = workspace.prepare(request, &options)
+		if err != nil {
+			return info, err
+		}
+	}
+	if prepare := core.options.PrepareAttachment; prepare != nil {
+		if err := prepare(ctx, request, &options); err != nil {
+			return info, err
+		}
+	}
 	resume := agent.ResumeOptions{
 		SessionID:   request.ResumeID,
 		OpenOptions: options,
@@ -158,6 +171,12 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		native, err = core.provider.Open(dispatch, options)
 	case request.OverridePrompt && core.options.Override != nil:
 		native, err = core.options.Override(dispatch, resume)
+	case request.RecoverHistory:
+		if provider, ok := core.provider.(agent.CoverageCore); ok {
+			native, err = provider.ResumeWithCoverage(dispatch, agent.RecoveryOptions{ResumeOptions: resume, Anchor: request.HistoryAnchor})
+		} else {
+			native, err = core.provider.Resume(dispatch, resume)
+		}
 	default:
 		native, err = core.provider.Resume(dispatch, resume)
 	}
@@ -185,7 +204,15 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		session.release()
 		return info, errors.Join(runtime.ErrResourcesReleased, cause)
 	}
-	info = runtime.SessionInfo{SessionID: id, Source: session.source, Capabilities: native.Capabilities(), EffectiveTools: native.EffectiveTools()}
+	info = runtime.SessionInfo{SessionID: id, LocalCwd: localCwd, Source: session.source, Capabilities: native.Capabilities(), EffectiveTools: native.EffectiveTools()}
+	if recovered, ok := native.(agent.RecoverableSession); ok {
+		report := recovered.Coverage()
+		info.HistoryCoverage = &report
+	} else if request.ResumeID != "" && request.RecoverHistory && request.LoadID == "" {
+		info.HistoryCoverage = &agent.HistoryCoverageReport{
+			Status: agent.HistoryCoverageUnknown, GapReason: "delivery_boundary_unverified",
+		}
+	}
 	var replay *ReplayConfig
 	if request.LoadID != "" {
 		source := native.(agent.ReplaySession).ReplaySource()
@@ -193,7 +220,9 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 			return info, runtime.FailedPrecondition("history source mismatch")
 		}
 		route := events.StreamRoute{Namespace: session.address.Namespace, SessionName: session.address.SessionName, SessionID: id, Source: session.source}
-		control := events.LoadControl{StreamRoute: route, LoadID: request.LoadID, Phase: "started", ResumedSession: &events.ResumedSession{SessionID: id, Capabilities: info.Capabilities, EffectiveTools: info.EffectiveTools}}
+		control := events.LoadControl{StreamRoute: route, LoadID: request.LoadID, Phase: "started", ResumedSession: &events.ResumedSession{
+			SessionID: id, LocalCwd: info.LocalCwd, Capabilities: info.Capabilities, EffectiveTools: info.EffectiveTools,
+		}}
 		if err := session.pipe.SendLoadControl(ctx, control); err != nil {
 			return info, err
 		}

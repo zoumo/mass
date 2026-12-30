@@ -48,6 +48,7 @@ func TestStandaloneMASSOperatorAccess(t *testing.T) {
 	config := strings.Replace(string(saved), "massd:\n  endpoint: ws://127.0.0.1:1\n", "", 1)
 	data := filepath.Join(f.Dir, "standalone-mass")
 	endpoint, rpc, token, stopMASS := startStandaloneMassd(t, corefixture.BuildMASSD(t), data)
+	peer.mass = rpc
 	createNativeRuntime(t, rpc, relay, peer.listener.Addr().String())
 	corefixture.WriteFile(t, filepath.Join(f.Dir, "external.token"), token)
 	corefixture.WriteFile(t, f.Config, config+"massd:\n  endpoint: "+endpoint+"\n  tokenFile: ./external.token\n")
@@ -115,7 +116,7 @@ func TestStandaloneMASSOperatorAccess(t *testing.T) {
 	require.NotContains(t, string(observed), token)
 	require.Contains(t, string(observed), "[redacted]")
 	call := peer.next(t, "turn/start")
-	require.Equal(t, router.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, router.SessionID), call.session)
 	decodeInternalBatch(t, call, receipt.EventID)
 	const final = "message through the independent MASS endpoint"
 	call.answer <- nativeSubmitAnswer{workID: "standalone-mass", complete: true, final: final}

@@ -33,7 +33,7 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 	input := corefixture.TriggerInput("publish-note")
 	input.Message.Content[0].Text.Text = request + note
 	first := corefixture.SubmitTriggerInput(t, sys.p, sys.f, input)
-	assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, router, first.EventID, "route_trigger_messages")
+	sys.assertAgentStep(t, router, first.EventID, "route_trigger_messages")
 
 	page := corefixture.Page(t, sys.p, "issues")
 	require.Len(t, page.Items, 1)
@@ -75,7 +75,7 @@ func TestSystemIssueDirectCompletion(t *testing.T) {
 	require.Empty(t, corefixture.Page(t, sys.p, "tickets").Items)
 	require.Len(t, corefixture.Bindings(t, sys.p), 2)
 	require.Empty(t, corefixture.WorkEvents(t, sys.p, "ticket_reply"))
-	assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, result.event, "publish_and_complete")
+	sys.assertAgentStep(t, result.binding, result.event, "publish_and_complete")
 }
 
 func TestSystemIssueMixedDelegation(t *testing.T) {
@@ -103,9 +103,9 @@ func TestSystemIssueMixedDelegation(t *testing.T) {
 	sys.assertDormantTicket(t, ticket, corefixture.RoleToken(t, sys.f, binding))
 	require.NotEqual(t, result.binding.SessionID, binding.SessionID)
 	require.Len(t, corefixture.Bindings(t, sys.p), 3)
-	issuePID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, result.event, "publish_and_delegate")
-	ticketPID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, binding, binding.StartEventID, "reply_note")
+	issuePID := sys.assertAgentStep(t, result.binding, result.event, "publish_and_delegate")
+	ticketPID := sys.assertAgentStep(t, binding, binding.StartEventID, "reply_note")
 	require.NotEqual(t, issuePID, ticketPID)
-	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, first.ID, "request_digest"))
-	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, final.ID, "accept_and_complete"))
+	require.Equal(t, issuePID, sys.assertAgentStep(t, result.binding, first.ID, "request_digest"))
+	require.Equal(t, issuePID, sys.assertAgentStep(t, result.binding, final.ID, "accept_and_complete"))
 }

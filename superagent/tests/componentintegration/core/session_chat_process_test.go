@@ -116,12 +116,13 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-reissue", fixture.Dir, message))
 	binding := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
 	path := "/apis/core/v1/session-bindings/" + binding.ID
+	nativeID := boundary.NativeID(t, binding.SessionID)
 	boundary.Driver.Mu.Lock()
-	source := boundary.Driver.Sources[binding.SessionID]
+	source := boundary.Driver.Sources[nativeID]
 	boundary.Driver.Mu.Unlock()
 	base := events.EventBase{
 		EventID: uuid.NewString(), Time: time.Now().UTC(),
-		Namespace: binding.Namespace, SessionName: binding.Name, SessionID: binding.SessionID,
+		Namespace: binding.Namespace, SessionName: binding.Name, SessionID: nativeID,
 	}
 	request, err := events.NewEvent(base, events.InteractionRequested{
 		Interaction: "original-approval", Request: events.InteractionRequest{
@@ -216,6 +217,7 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	closePreview()
 
 	historyBase := base
+	historyBase.SessionID = binding.SessionID
 	historyBase.EventID = uuid.NewString()
 	historyBase.ItemID = uuid.NewString()
 	persisted, err := events.NewEvent(historyBase, events.AgentMessage(events.MessagePayload{
@@ -332,8 +334,9 @@ func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
 				t.Fatal("Core did not reach the post-subscribe identity check")
 			}
 
+			nativeID := boundary.NativeID(t, router.SessionID)
 			boundary.Driver.Mu.Lock()
-			source := boundary.Driver.Sources[router.SessionID]
+			source := boundary.Driver.Sources[nativeID]
 			boundary.Driver.Mu.Unlock()
 			decodeNative := func(raw json.RawMessage) any {
 				t.Helper()
@@ -347,7 +350,7 @@ func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
 				t.Helper()
 				base := events.EventBase{
 					EventID: id, Time: time.Now().UTC(), Native: native,
-					Namespace: router.Namespace, SessionName: router.Name, SessionID: router.SessionID,
+					Namespace: router.Namespace, SessionName: router.Name, SessionID: nativeID,
 				}
 				if _, ok := payload.(events.MessageChunk); ok {
 					base.ItemID = uuid.NewString()
@@ -539,8 +542,9 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	corefixture.WaitDelivered(t, process, message.MessageID, "issue", binding.OwnerID)
 	gate.target.Store(&binding.SessionID)
 
+	nativeID := boundary.NativeID(t, binding.SessionID)
 	boundary.Driver.Mu.Lock()
-	source := boundary.Driver.Sources[binding.SessionID]
+	source := boundary.Driver.Sources[nativeID]
 	boundary.Driver.Mu.Unlock()
 	const burst = 33
 	wait, finish := context.WithTimeout(ctx, 5*time.Second)
@@ -569,7 +573,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 		}
 		event, err := events.NewEvent(events.EventBase{
 			EventID: eventID, ItemID: itemID, Time: time.Now().UTC(),
-			Namespace: binding.Namespace, SessionName: binding.Name, SessionID: binding.SessionID,
+			Namespace: binding.Namespace, SessionName: binding.Name, SessionID: nativeID,
 		}, payload, source)
 		require.NoError(t, err)
 		want = append(want, event)

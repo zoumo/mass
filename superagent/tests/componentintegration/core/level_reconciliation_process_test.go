@@ -93,7 +93,7 @@ func (api *reconciliationBoundary) SendPrompt(ctx context.Context, ref resource.
 	return receipt, err
 }
 
-func reconciliationFixture(t *testing.T) (*corefixture.Fixture, *corefixture.RouteDriver, *reconciliationBoundary) {
+func reconciliationFixture(t *testing.T) (*corefixture.Fixture, *corefixture.RouteBoundary, *reconciliationBoundary) {
 	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
 	api := &reconciliationBoundary{API: boundary.Svc}
@@ -103,7 +103,7 @@ func reconciliationFixture(t *testing.T) (*corefixture.Fixture, *corefixture.Rou
 	t.Cleanup(func() { rpc.Shutdown(); http.Close() })
 	fixture := corefixture.New(t)
 	fixture.ConfigureExecution("ws" + strings.TrimPrefix(http.URL, "http") + "/jsonrpc")
-	return fixture, boundary.Driver, api
+	return fixture, boundary, api
 }
 
 func reconciliationTicket(t *testing.T, fixture *corefixture.Fixture, process *corefixture.Process, token, name string) (ticketpkg.WorkReceipt, sessionpkg.SessionBinding) {
@@ -116,11 +116,11 @@ func reconciliationTicket(t *testing.T, fixture *corefixture.Fixture, process *c
 	return work, binding
 }
 
-func reconciliationDeliveryCount(driver *corefixture.RouteDriver, sessionID, eventID string) int {
+func reconciliationDeliveryCount(driver *corefixture.RouteDriver, nativeID, eventID string) int {
 	driver.Mu.Lock()
 	defer driver.Mu.Unlock()
 	count := 0
-	for _, input := range driver.Inputs[sessionID] {
+	for _, input := range driver.Inputs[nativeID] {
 		for _, block := range input.Content {
 			if block.Text != nil && strings.Contains(block.Text.Text, eventID) {
 				count++
@@ -132,7 +132,8 @@ func reconciliationDeliveryCount(driver *corefixture.RouteDriver, sessionID, eve
 
 func TestReconciliationDiscoversPersistedInputAfterRestart(t *testing.T) {
 	t.Parallel()
-	fixture, driver, api := reconciliationFixture(t)
+	fixture, boundary, api := reconciliationFixture(t)
+	driver := boundary.Driver
 	process := fixture.Start()
 	owner, token := workBoundaryIssue(t, fixture, process)
 	var bindings []sessionpkg.SessionBinding
@@ -181,7 +182,7 @@ func TestReconciliationDiscoversPersistedInputAfterRestart(t *testing.T) {
 	}
 	require.Equal(t, stalled, entered)
 	for index := 4; index < len(bindings); index++ {
-		require.Zero(t, reconciliationDeliveryCount(driver, bindings[index].SessionID, fmt.Sprintf("evt-rescan-%d-z", index)))
+		require.Zero(t, reconciliationDeliveryCount(driver, boundary.NativeID(t, bindings[index].SessionID), fmt.Sprintf("evt-rescan-%d-z", index)))
 	}
 	gate.open()
 	for _, binding := range bindings[:4] {
@@ -193,17 +194,18 @@ func TestReconciliationDiscoversPersistedInputAfterRestart(t *testing.T) {
 	}
 	for index := 4; index < len(bindings); index++ {
 		binding := bindings[index]
+		nativeID := boundary.NativeID(t, binding.SessionID)
 		for _, suffix := range []string{"z", "a"} {
 			eventID := fmt.Sprintf("evt-rescan-%d-%s", index, suffix)
 			corefixture.WaitWorkEvent(t, process, eventID, "sent")
-			require.Equal(t, 1, reconciliationDeliveryCount(driver, binding.SessionID, eventID))
+			require.Equal(t, 1, reconciliationDeliveryCount(driver, nativeID, eventID))
 		}
 		current := corefixture.WaitBinding(t, process, "ticket", binding.ID, "ready")
 		require.Equal(t, binding.SessionUID, current.SessionUID)
 		require.Equal(t, binding.Generation, current.Generation)
 		driver.Mu.Lock()
 		var delivered strings.Builder
-		for _, input := range driver.Inputs[binding.SessionID] {
+		for _, input := range driver.Inputs[nativeID] {
 			for _, block := range input.Content {
 				if block.Text != nil {
 					delivered.WriteString(block.Text.Text)
@@ -224,7 +226,7 @@ func TestReconciliationDiscoversPersistedInputAfterRestart(t *testing.T) {
 	require.Equal(t, firstResult, corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, token, "send_to_ticket", first))
 	for _, saved := range []ticketpkg.WorkReceipt{firstResult, secondResult} {
 		corefixture.WaitWorkEvent(t, process, saved.NotificationEventID, "sent")
-		require.Equal(t, 1, reconciliationDeliveryCount(driver, bindings[5].SessionID, saved.NotificationEventID))
+		require.Equal(t, 1, reconciliationDeliveryCount(driver, boundary.NativeID(t, bindings[5].SessionID), saved.NotificationEventID))
 	}
 	process.Stop(t, false)
 }
@@ -233,7 +235,7 @@ func TestReconciliationCancellationFencesConcurrentInput(t *testing.T) {
 	t.Parallel()
 	for _, phase := range []string{"before_claim", "before_receipt"} {
 		t.Run(phase, func(t *testing.T) {
-			fixture, driver, api := reconciliationFixture(t)
+			fixture, boundary, api := reconciliationFixture(t)
 			process := fixture.Start()
 			_, token := workBoundaryIssue(t, fixture, process)
 			work, binding := reconciliationTicket(t, fixture, process, token, phase)
@@ -272,7 +274,7 @@ func TestReconciliationCancellationFencesConcurrentInput(t *testing.T) {
 			var attempts int
 			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts) FROM internal_events WHERE event_id=?`, eventID).Scan(&attempts))
 			require.Equal(t, wantCount, attempts)
-			require.Equal(t, wantCount, reconciliationDeliveryCount(driver, binding.SessionID, eventID))
+			require.Equal(t, wantCount, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, binding.SessionID), eventID))
 			process.Stop(t, false)
 		})
 	}

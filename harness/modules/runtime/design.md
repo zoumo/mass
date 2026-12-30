@@ -4,8 +4,8 @@ title: Runtime 模块设计
 description: 按类型校验配置，构造 Runtime 并管理实际运行资源。
 status: stable
 generated:
-  by: "codex"
-  at: "2026-12-26T01:16:52+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-30T19:21:30+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -80,7 +80,7 @@ Runtime spec 的 Session 默认值独立于类型专属 `config` 及其运行快
 
 RuntimeSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、tools 和 mcpServers。Service 模块 SessionSpec 复用同一组字段并增加 runtimeRef。工具的默认值、合并和生效规则见 [Runtime Session 默认配置](session-defaults.md#tools)。mcpServers 已由 Service 合并。非 nil 时是本次 Session 声明的有效列表，nil 时保留未声明状态。adapter 校验本类型支持的 transport、字段与名称约束，并按 [MCP 合并与隔离规则](session-defaults.md#mcpservers)配置原生会话。SDK 决定本次工具选项的生效值和错误。
 
-创建和恢复不隐式发送输入。RuntimeCore.newSession 接收 SessionAddress（namespace、sessionName）；Service 在副作用前传入名称，adapter 固定在原运行绑定中。地址不是 Session spec，不参与配置版本。RuntimeSession.open 仅在创建时接收独立于 spec 的显式 SessionInput 并返回 initialInputReceipt。提供 resumeId 时禁止同时传入输入。Service 在恢复提交后向同一附着发送各调用的显式输入。普通恢复、load 和重启不重放旧输入。SessionInfo 返回 sessionId、实际能力和实际功能值，配置 generation 由 Service 模块的运行绑定记录。详见 [Service 恢复合同](../service/session.md#恢复)。原生身份由 [SDK 创建和恢复合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md)确认。
+创建和恢复不隐式发送输入。RuntimeCore.newSession 接收 SessionAddress（namespace、sessionName），adapter 固定在原运行绑定中。RuntimeSession.open 仅空开或按原生 ID 恢复，返回 SDK 确认的原生标识、实际能力和工具配置，可携带补读报告。Service 持久提交应用 S 及其绑定后才在同一附着提交显式输入。普通恢复、load 和重启不重放旧输入。详见 [Service 恢复合同](../service/session.md#恢复)；原生身份由 [SDK 创建和恢复合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md)确认。
 
 ## 远端安全要求
 

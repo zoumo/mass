@@ -6,9 +6,34 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 )
+
+func TestDialogueObserverOnlyKeepsSourceIdentity(t *testing.T) {
+	base := events.EventBase{
+		EventID: uuid.NewString(), Namespace: "test", SessionName: "chat", SessionID: "session",
+		Time: time.Now(), ItemID: "prompt",
+		Meta: map[string]any{
+			"codex":      map[string]any{"sourceThreadId": "child", "parentThreadId": "root", "clientId": "private"},
+			"claude":     map[string]any{"agentId": "unsafe\nidentifier", "parentToolUseId": 12},
+			"userRecord": map[string]any{"attemptId": "private"},
+		},
+	}
+	event, err := events.NewEvent(base, agent.DialogueUser{
+		Root: "root", Key: "prompt", Kind: agent.DialogueUserKindUnverified,
+		Content: []events.ContentBlock{events.Text("child question")},
+	}, events.NewSource())
+	require.NoError(t, err)
+	require.Equal(t, sessionPreviewFrame{Kind: "history_changed", Event: &sessionPreviewEvent{
+		ID: base.EventID, At: base.Time, Type: events.DialogueUserType, ItemID: base.ItemID, MessageID: base.ItemID,
+		Meta: map[string]map[string]string{"codex": {"sourceThreadId": "child", "parentThreadId": "root"}},
+	}}, previewFrame(event))
+	projected := projectPreviewEvent(event)
+	require.Equal(t, "归属待核 · child question", projected.Text)
+	require.Equal(t, previewFrame(event).Event.Meta, projected.Meta)
+}
 
 func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	base := events.EventBase{

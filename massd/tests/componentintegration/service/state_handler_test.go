@@ -20,6 +20,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
+	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
@@ -30,6 +31,7 @@ type gatedStateMeta struct {
 	release chan struct{}
 	armed   atomic.Bool
 	reads   chan resource.Session
+	writes  chan error
 }
 
 func openStateSession(t *testing.T, meta metastore.MetaStore, history service.EventStore) (*service.Service, *fixture.WorkDriver, resource.Session) {
@@ -64,6 +66,11 @@ func (m *gatedStateMeta) UpdateSession(r resource.Session) (resource.Session, er
 	if r.Status.State == events.Running && m.armed.CompareAndSwap(true, false) {
 		close(m.entered)
 		<-m.release
+		written, err := m.MetaStore.UpdateSession(r)
+		if m.writes != nil {
+			m.writes <- err
+		}
+		return written, err
 	}
 	return m.MetaStore.UpdateSession(r)
 }
@@ -102,7 +109,7 @@ func TestStateWritesDoNotBlockRealtimeOrOverwriteLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			defer sub.Close()
 			state := events.Running
-			e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: r.Status.SessionID, Time: time.Now()}, events.StateUpdate{State: state}, driver.Source)
+			e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: r.Status.NativeID, Time: time.Now()}, events.StateUpdate{State: state}, driver.Source)
 			require.NoError(t, err)
 			gate.armed.Store(true)
 			require.NoError(t, driver.Pipe.Send(context.Background(), e))
@@ -227,7 +234,7 @@ func TestActiveStateConflictRechecksLatestIdentityVersionAndTerminalState(t *tes
 				meta, err := backend.Open(t.TempDir(), metastore.Config{Backend: kind}, false)
 				require.NoError(t, err)
 				t.Cleanup(func() { require.NoError(t, meta.Close()) })
-				gate := &gatedStateMeta{MetaStore: meta, entered: make(chan struct{}), release: make(chan struct{}), reads: make(chan resource.Session, 16)}
+				gate := &gatedStateMeta{MetaStore: meta, entered: make(chan struct{}), release: make(chan struct{}), reads: make(chan resource.Session, 16), writes: make(chan error, 1)}
 				history, err := eventfile.Open(t.TempDir(), false)
 				require.NoError(t, err)
 				t.Cleanup(func() { require.NoError(t, history.Close()) })
@@ -255,9 +262,19 @@ func TestActiveStateConflictRechecksLatestIdentityVersionAndTerminalState(t *tes
 				}
 				<-gate.reads // Original stale snapshot.
 				if change == "identity" {
+					original := r
 					require.NoError(t, meta.DeleteSession(ref, r.Metadata.ResourceVersion))
 					r.Metadata = resource.Metadata{Namespace: "one", Name: "demo"}
+					r.Status.SessionID = uuid.NewString()
 					r, err = meta.CreateSession(r)
+					require.NotEqual(t, ref.SessionID, r.Metadata.UID)
+					replacement := r
+					t.Cleanup(func() {
+						require.NoError(t, meta.DeleteSession(resource.SessionRef{SessionID: replacement.Status.SessionID}, replacement.Metadata.ResourceVersion))
+						original.Metadata = resource.Metadata{Namespace: original.Metadata.Namespace, Name: original.Metadata.Name}
+						_, err := meta.CreateSession(original)
+						require.NoError(t, err)
+					})
 				} else {
 					r.Spec.Cwd = "/new-spec"
 					if change != "spec" {
@@ -267,12 +284,23 @@ func TestActiveStateConflictRechecksLatestIdentityVersionAndTerminalState(t *tes
 				}
 				require.NoError(t, err)
 				release()
-				// Observe the actual re-read while the Handler remains open.
-				select {
-				case reread := <-gate.reads:
-					require.Equal(t, r.Metadata.ResourceVersion, reread.Metadata.ResourceVersion)
-				case <-time.After(time.Second):
-					t.Fatal("conditional conflict did not re-read")
+				if change == "identity" {
+					select {
+					case err := <-gate.writes:
+						require.EqualError(t, err, "session identities are immutable")
+					case <-time.After(time.Second):
+						t.Fatal("stale state write did not settle")
+					}
+					_, err = meta.GetSession(ref)
+					require.ErrorIs(t, err, store.ErrNotFound)
+					ref = resource.SessionRef{SessionID: r.Status.SessionID}
+				} else {
+					select {
+					case reread := <-gate.reads:
+						require.Equal(t, r.Metadata.ResourceVersion, reread.Metadata.ResourceVersion)
+					case <-time.After(time.Second):
+						t.Fatal("conditional conflict did not re-read")
+					}
 				}
 				if change == "spec" {
 					require.Eventually(t, func() bool {
@@ -318,7 +346,7 @@ func TestStateProjectionBurstPreservesRealtimeAndHistory(t *testing.T) {
 				t.Helper()
 				event, err := events.NewEvent(events.EventBase{
 					EventID: uuid.NewString(), Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name,
-					SessionID: ref.SessionID, Time: time.Now(), ItemID: item,
+					SessionID: session.Status.NativeID, Time: time.Now(), ItemID: item,
 				}, payload, driver.Source)
 				require.NoError(t, err)
 				require.NoError(t, driver.Pipe.Send(ctx, event))

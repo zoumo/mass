@@ -80,13 +80,25 @@ func (s *Service) SetSessionConfig(ctx context.Context, ref resource.SessionRef,
 		if err != nil {
 			return resource.ConfigUpdated{Receipt: notSent}, err
 		}
-		if current.Status.SessionID != id || !sameSessionIdentity(lane.session.Metadata, current) {
+		if current.Status.SessionID != id || current.Spec.RuntimeRef != run.runtimeName || !sameSessionIdentity(lane.session.Metadata, current) {
 			return resource.ConfigUpdated{Receipt: notSent}, runtime.FailedPrecondition("original Session identity changed")
 		}
 		if change.ID == runtime.ConfigTitle {
 			return s.setSessionTitle(owner, run, lane, current, change)
 		}
-		return s.setNativeConfig(owner, run, lane, current, change)
+		result, err := s.setNativeConfig(owner, run, lane, current, change)
+		acceptance := result.Receipt.Acceptance
+		switch {
+		case err == nil:
+			delete(lane.unconfirmedConfig, change.ID)
+		case acceptance.NativeAccepted != nil && *acceptance.NativeAccepted,
+			acceptance.NativeAccepted == nil && (acceptance.Sent == nil || *acceptance.Sent):
+			if lane.unconfirmedConfig == nil {
+				lane.unconfirmedConfig = make(map[agent.ConfigID]struct{})
+			}
+			lane.unconfirmedConfig[change.ID] = struct{}{}
+		}
+		return result, err
 	})
 	if result.Receipt.Change.ID == "" {
 		var public *runtime.OperationError
@@ -135,7 +147,7 @@ func (s *Service) setNativeConfig(ctx context.Context, run *runBinding, lane *la
 			Message: "Native configuration request was not accepted; no persistent value was written",
 		}
 	}
-	return s.commitConfig(run, lane, session.Status.SessionID, session.Metadata, receipt)
+	return s.commitConfig(run, lane, session, receipt)
 }
 
 func (s *Service) setSessionTitle(ctx context.Context, run *runBinding, lane *lane, session resource.Session, change runtime.ConfigChange) (resource.ConfigUpdated, error) {
@@ -164,18 +176,18 @@ func (s *Service) setSessionTitle(ctx context.Context, run *runBinding, lane *la
 	}
 	receipt.Acceptance.Sent = runtime.Bool(true)
 	receipt.Acceptance.NativeAccepted = runtime.Bool(true)
-	return s.commitConfig(run, lane, session.Status.SessionID, session.Metadata, receipt)
+	return s.commitConfig(run, lane, session, receipt)
 }
 
-func (s *Service) commitConfig(run *runBinding, lane *lane, sessionID string, identity resource.Metadata, receipt runtime.ConfigReceipt) (resource.ConfigUpdated, error) {
-	if !s.originalAttachment(run, lane, sessionID) {
+func (s *Service) commitConfig(run *runBinding, lane *lane, original resource.Session, receipt runtime.ConfigReceipt) (resource.ConfigUpdated, error) {
+	if !s.originalAttachment(run, lane, original.Status.SessionID) {
 		return resource.ConfigUpdated{Receipt: receipt}, &runtime.OperationError{
 			Code:    "conflict",
 			Reason:  "session_attachment_changed",
 			Message: "Native configuration was accepted but the original Session attachment changed; inspect the Session before another explicit request",
 		}
 	}
-	session, changed, err := s.persistConfig(sessionID, identity, receipt.Change)
+	session, changed, err := s.persistConfig(original, receipt.Change)
 	if err != nil {
 		receipt.Persistence = persistenceFailure(err)
 		public := &runtime.OperationError{
@@ -197,13 +209,14 @@ func (s *Service) commitConfig(run *runBinding, lane *lane, sessionID string, id
 	return resource.ConfigUpdated{Session: session, Receipt: receipt}, nil
 }
 
-func (s *Service) persistConfig(sessionID string, identity resource.Metadata, change runtime.ConfigChange) (resource.Session, bool, error) {
+func (s *Service) persistConfig(original resource.Session, change runtime.ConfigChange) (resource.Session, bool, error) {
+	sessionID := original.Status.SessionID
 	for {
 		session, err := s.readSession(resource.SessionRef{SessionID: sessionID})
 		if err != nil {
 			return session, false, err
 		}
-		if session.Status.SessionID != sessionID || !sameSessionIdentity(identity, session) {
+		if session.Status.SessionID != sessionID || !sameSessionRoute(original, session) {
 			return session, false, runtime.FailedPrecondition("original Session identity changed")
 		}
 		if !applyConfigChange(&session, change) {
@@ -220,7 +233,7 @@ func (s *Service) persistConfig(sessionID string, identity resource.Metadata, ch
 func (s *Service) originalAttachment(run *runBinding, lane *lane, sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.runs[run.runtimeName] == run && run.lanes[sessionID] == lane
+	return s.runs[run.runtimeName] == run && run.lanes[sessionID] == lane && !lane.parked
 }
 
 func sameSessionIdentity(expected resource.Metadata, session resource.Session) bool {

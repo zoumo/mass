@@ -157,11 +157,14 @@ func TestPendingNativeCreateOwnerStop(t *testing.T) {
 					}
 					created <- err
 				}()
-				require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(dir, "pid")); return err == nil }, 5*time.Second, 10*time.Millisecond)
-				data, err := os.ReadFile(filepath.Join(dir, "pid"))
-				require.NoError(t, err)
-				pid, err = strconv.Atoi(string(data))
-				require.NoError(t, err)
+				require.Eventually(t, func() bool {
+					data, err := os.ReadFile(filepath.Join(dir, "pid"))
+					if err != nil {
+						return false
+					}
+					pid, err = strconv.Atoi(string(data))
+					return err == nil && pid > 0
+				}, 5*time.Second, 10*time.Millisecond)
 				t.Logf("resource ledger: native peer pid=%d started", pid)
 				require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(dir, "claiming")); return err == nil }, 5*time.Second, 10*time.Millisecond)
 				// Provider.Open must confirm the claimed native identity before MASS

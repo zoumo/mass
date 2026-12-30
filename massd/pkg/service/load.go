@@ -15,7 +15,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 type historyLoad struct {
@@ -36,6 +35,7 @@ type historyLoad struct {
 	cleanupStatusErr  error
 	capabilities      agent.Capabilities
 	effectiveTools    agent.EffectiveTools
+	localCwd          string
 	completionSettled chan struct{}
 }
 
@@ -98,16 +98,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 		}
 		s.mu.Unlock()
 	}()
-	if err := s.flushHistory(input.SessionID); err != nil {
-		return resource.SessionLoadAccepted{}, err
-	}
-	_, end, err := s.history.CommittedBounds(input.SessionID, "")
-	if err != nil {
-		return resource.SessionLoadAccepted{}, err
-	}
-	if end != 0 {
-		return resource.SessionLoadAccepted{}, store.ErrConflict
-	}
+	sessionID := uuid.NewString()
 	load := &historyLoad{
 		id:                uuid.NewString(),
 		done:              make(chan struct{}),
@@ -116,12 +107,14 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	}
 	load.status = resource.HistoryLoadStatus{LoadID: load.id, Phase: "accepted"}
 	initial := load.status
-	r := resource.Session{Metadata: m, Spec: resource.SessionSpec{RuntimeRef: input.RuntimeRef, SessionSpec: requested}, Status: resource.SessionStatus{SessionID: input.SessionID, State: "opening", RuntimeGeneration: run.generation, HistoryLoad: &initial}}
+	r := resource.Session{Metadata: m, Spec: resource.SessionSpec{RuntimeRef: input.RuntimeRef, SessionSpec: requested}, Status: resource.SessionStatus{SessionID: sessionID, NativeID: input.SessionID, State: "opening", RuntimeGeneration: run.generation, HistoryLoad: &initial}}
+	r.Recovery.RuntimeUID = run.runtimeUID
+	r.Recovery.RuntimeGeneration = run.generation
 	r, err = s.meta.CreateSession(r)
 	if err != nil {
 		// A lost write acknowledgement is not permission to repeat acceptance.
 		// Adopt only the exact durable reservation created by this operation.
-		saved, readErr := s.meta.GetSession(resource.SessionRef{SessionID: input.SessionID})
+		saved, readErr := s.meta.GetSession(resource.SessionRef{SessionID: sessionID})
 		if readErr != nil || saved.Status.HistoryLoad == nil || saved.Status.HistoryLoad.LoadID != load.id || saved.Metadata.Namespace != m.Namespace || saved.Metadata.Name != m.Name || saved.Spec.RuntimeRef != input.RuntimeRef || saved.Spec.Cwd != input.Cwd || !sameSessionOverrides(saved.Spec.SessionSpec, r.Spec.SessionSpec) {
 			return resource.SessionLoadAccepted{}, err
 		}
@@ -133,10 +126,10 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	load.span.SetAttributes(providerAttribute(run.provider))
 	owner, cancel := context.WithCancel(loadCtx)
 	load.cancel = cancel
-	binding := &sessionBinding{Session: run.core.NewSession(address), readerDone: make(chan struct{})}
-	l := &lane{binding: binding, session: r, load: load, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
+	binding := &sessionBinding{Session: run.core.NewSession(address), sessionID: sessionID, readerDone: make(chan struct{})}
+	l := &lane{binding: binding, session: r, ledger: &dialogueState{}, load: load, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 	s.mu.Lock()
-	run.lanes[input.SessionID] = l
+	run.lanes[sessionID] = l
 	delete(run.pending, key)
 	s.mu.Unlock()
 	go s.process(context.WithoutCancel(ctx), run, l)
@@ -155,10 +148,16 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 // completion write. Caller cancellation never revokes a background owner.
 func (s *Service) writeLoad(l *lane) error {
 	status := l.load.status
-	_, err := s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
+	_, err := s.updateSession(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) bool {
+		if !sameSessionRoute(l.session, *r) {
+			return false
+		}
 		r.Status.HistoryLoad = &status
+		if status.Phase == "completed" {
+			r.Recovery.LocalCwd = l.load.localCwd
+		}
 		if r.Status.State == "closing" || r.Status.State == "offline" {
-			return
+			return true
 		}
 		if status.Phase == "completed" {
 			r.Status.State = events.Unknown
@@ -169,6 +168,7 @@ func (s *Service) writeLoad(l *lane) error {
 		} else {
 			r.Status.State = "opening"
 		}
+		return true
 	})
 	return err
 }
@@ -324,6 +324,7 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 			h.status.NativeResumed = true
 			h.capabilities = p.ResumedSession.Capabilities
 			h.effectiveTools = p.ResumedSession.EffectiveTools
+			h.localCwd = p.ResumedSession.LocalCwd
 			if h.status.Error == nil && !h.status.NativeCompleted {
 				h.status.Phase = "replaying"
 			}

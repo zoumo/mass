@@ -37,7 +37,7 @@ func (s *Service) joinClosingHistory(ctx context.Context, r resource.Session) (*
 		return nil, nil
 	}
 	l := run.lanes[r.Status.SessionID]
-	if l == nil || l.session.Metadata.UID != r.Metadata.UID || l.closeAttempt == nil {
+	if l == nil || l.parked || l.route != r.Recovery.Route || l.session.Metadata.UID != r.Metadata.UID || l.closeAttempt == nil {
 		return nil, nil
 	}
 	attempt := l.closeAttempt

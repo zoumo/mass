@@ -1,12 +1,30 @@
 # 设计知识包更新记录
 
+## 2026-12-31
+
+- [JSON-RPC 绑定](bindings/jsonrpc.md#基础规则)区分顶层操作错误与结果中的子操作错误；明确恢复和交接拒绝显式非法的 `prompt.inputId`。沿用 v6 和既有 TypeSpec 输入声明。
+
+- [TypeSpec v0.3.55](typespec/README.md)：应用 RPC 升至 v6。`session/resume` 与 `session/handoff` 统一采用显式 Session 引用、可选 prompt 以及包含完整 Session 的结果；handoff 使用 target，不再要求调用方提供 generation。旧应用版本拒绝握手，不降级，存储格式不变。
+
+- [TypeSpec v0.3.54](typespec/README.md)：[Session handoff](modules/service/session.md#session-handoff)可选目标模型、effort 和一次显式首问。切换与输入结果分别结算；拒绝明确不支持的 effort，不因空档位列表拒绝，并在不能确认目标配置时明确首问未发送。交接快照不证明返回时的当前路由。沿用应用信封版本 5 和原存储格式。
+
+## 2026-12-30
+
+- [TypeSpec v0.3.53](typespec/README.md)：切换提交后有界中断并释放旧附着，不等待源端确认才开放目标输入；结果新增 `sourceCleanup`。保护排队关闭的原路由与保留目标引用，自动引文排除可识别的凭据和禁止外传标记。
+
+- [TypeSpec v0.3.52](typespec/README.md)：新增 [Session handoff](modules/service/session.md#session-handoff)，保留应用信封版本 5。目标打开或接回后才更换同一 Session 的原生路由。两个后端在现有 Session payload 中保存非当前目标及首问补充范围，不新增表或列。
+
+- [Session 输入](modules/service/session.md#输入身份与证据)在原生派发前为潜在补录保留正常交付容量；[交付过载](modules/service/history.md#容量与停止)有序保留诊断与原事件。不改变 v5 信封、事件结构或持久格式。
+
+- [TypeSpec v0.3.51](typespec/README.md)：应用 JSON-RPC 精确使用版本 5。Session UID 贯通资源、事件和游标；原生 ID 独立保存；非空原生 ID 在同库跨 Runtime 全局排重，离线与归档仍占号。先提交 Session、再提交显式输入，按输入 ID 查询持久发言证据。公开用户事件采用 SDK 规范投影，补读未知范围保留缺口。file 格式 4、SQLite 权威格式 5，旧库不自动改写。
+
 ## 2026-12-29
 
 - [默认 Runtime 登记](modules/service/design.md#runtimeconfig-与实例登记)改为独立与普通共享实例的启动及周期发现，仅补可信 CLI 对应的缺项；仅声明实例不扫描。[隐式本地启动](modules/runtime/design.md#配置与恢复)重新查找可信入口，不改变显式路径或连接。不变更 RPC 与持久格式。
 
 ## 2026-12-26
 
-- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 [v4 可选扩展](bindings/jsonrpc.md#v4-可选扩展) `runtime/listModels`，不改变 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
+- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 v4 可选扩展 `runtime/listModels`（见[现行合同](bindings/jsonrpc.md#v6-可选扩展)），不改变当时的 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
 
 ## 2026-12-25
 

@@ -115,6 +115,7 @@ type TokenUsage struct {
 type SessionStatus struct {
 	HistoryLoad       *HistoryLoadStatus    `json:"historyLoad,omitempty"`
 	SessionID         string                `json:"sessionId"`
+	NativeID          string                `json:"nativeId"`
 	State             events.SessionState   `json:"state"`
 	LastWorkState     events.SessionState   `json:"lastWorkState,omitempty"`
 	Reason            string                `json:"reason,omitempty"`
@@ -173,10 +174,51 @@ type SessionLoadAccepted struct {
 	LoadID  string  `json:"loadId"`
 }
 type Session struct {
-	Metadata Metadata      `json:"metadata"`
-	Spec     SessionSpec   `json:"spec"`
-	Status   SessionStatus `json:"status"`
+	Metadata Metadata        `json:"metadata"`
+	Spec     SessionSpec     `json:"spec"`
+	Status   SessionStatus   `json:"status"`
+	Recovery SessionRecovery `json:"-"`
 }
+
+type SessionRecovery struct {
+	RuntimeUID        string                       `json:"runtimeUid"`
+	LocalCwd          string                       `json:"localCwd,omitempty"`
+	RuntimeGeneration uint64                       `json:"runtimeGeneration,omitempty"`
+	Anchor            *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
+	InputJournalHead  string                       `json:"inputJournalHead,omitempty"`
+	Route             uint64                       `json:"route,omitempty"`
+	Previous          map[string]SessionTarget     `json:"previous,omitempty"`
+	HandoffHistory    HandoffHistory               `json:"handoffHistory,omitzero"`
+}
+
+type SessionTarget struct {
+	RuntimeUID        string                       `json:"runtimeUid"`
+	RuntimeGeneration uint64                       `json:"runtimeGeneration"`
+	NativeID          string                       `json:"nativeId"`
+	Spec              runtime.SessionSpec          `json:"spec"`
+	Anchor            *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
+	Through           uint64                       `json:"through,omitempty"`
+}
+
+type HandoffHistory struct {
+	After      uint64 `json:"after"`
+	Through    uint64 `json:"through"`
+	EndEventID string `json:"endEventId,omitempty"`
+}
+
+type SessionHandoffTarget struct {
+	RuntimeRef string `json:"runtimeRef"`
+	Model      string `json:"model,omitempty"`
+	Effort     string `json:"effort,omitempty"`
+}
+
+type SessionHandoff struct {
+	Target         SessionHandoffTarget `json:"target"`
+	WithoutHistory bool                 `json:"withoutHistory,omitempty"`
+	Prompt         *runtime.Input       `json:"prompt,omitempty"`
+}
+
+const ManagedBindingAnnotation = "superagent.mass/binding-id"
 
 // SessionCreateInput is transient operation data, not a persistent Session.
 type SessionCreateInput struct {
@@ -188,7 +230,8 @@ type SessionCreateInput struct {
 // SessionCreated preserves the resource response shape without persisting receipt.
 type SessionCreated struct {
 	Session
-	InitialInputReceipt *runtime.InputReceipt `json:"initialInputReceipt,omitempty"`
+	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
+	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
 }
 
 // ConfigUpdated is the persistent Session and the evidence from one setConfig call.
@@ -221,50 +264,63 @@ type SessionResume struct {
 	CredentialRotation *CredentialRotation `json:"credentialRotation,omitempty"`
 	// SystemPrompt overrides the saved additional instructions for this attachment.
 	SystemPrompt *string        `json:"systemPrompt,omitempty"`
-	InitialInput *runtime.Input `json:"initialInput,omitempty"`
+	Prompt       *runtime.Input `json:"prompt,omitempty"`
 }
 
-// SessionResumed is an operation result, not a durable Session resource.
-type SessionResumed struct {
-	Session
-	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
-	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
+type SessionWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+const (
+	SessionWarningHistoryUnavailable       = "history_unavailable"
+	SessionWarningSourceCleanupUnconfirmed = "source_cleanup_unconfirmed"
+)
+
+// SessionTransition is the resume or handoff outcome, not a durable resource.
+type SessionTransition struct {
+	Session       `json:"session"`
+	PromptReceipt *runtime.InputReceipt   `json:"promptReceipt,omitempty"`
+	PromptError   *runtime.OperationError `json:"promptError,omitempty"`
+	Warnings      []SessionWarning        `json:"warnings,omitempty"`
 }
 
 // MarshalJSON omits unknown fields on partial receipts. A definite
 // not_applied receipt retains the SDK's required empty submission.
-func (r SessionResumed) MarshalJSON() ([]byte, error) {
-	type response SessionResumed
-	receipt := r.InitialInputReceipt
-	if receipt == nil || receipt.Result != "" {
-		return json.Marshal(response(r))
-	}
-	type partial struct {
-		Submission string             `json:"submission,omitempty"`
-		Acceptance runtime.Acceptance `json:"acceptance"`
-	}
+func (r SessionTransition) MarshalJSON() ([]byte, error) {
+	type response SessionTransition
 	return json.Marshal(struct {
 		response
-		Receipt partial `json:"initialInputReceipt"`
-	}{response(r), partial{receipt.Submission, receipt.Acceptance}})
+		Receipt any `json:"promptReceipt,omitempty"`
+	}{response(r), initialInputReceiptJSON(r.PromptReceipt)})
 }
 
-// InputError requires evidence of delivery for an explicit resume input.
-func (r SessionResumed) InputError() *runtime.OperationError {
-	if r.InitialInputError != nil {
-		return r.InitialInputError
+func initialInputReceiptJSON(receipt *runtime.InputReceipt) any {
+	if receipt == nil {
+		return nil
 	}
-	if receipt := r.InitialInputReceipt; receipt != nil {
+	if receipt.Result != "" {
+		return receipt
+	}
+	return struct {
+		InputID    string             `json:"inputId,omitempty"`
+		Submission string             `json:"submission,omitempty"`
+		Acceptance runtime.Acceptance `json:"acceptance"`
+	}{receipt.InputID, receipt.Submission, receipt.Acceptance}
+}
+
+func InitialInputError(operation string, receipt *runtime.InputReceipt) *runtime.OperationError {
+	if receipt != nil {
 		switch receipt.Result {
 		case agent.InputNotApplied:
-			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Resume input was not applied"}
+			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Initial input was not applied"}
 		case agent.InputApplied:
 			if receipt.Submission != "" && (receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
 				return nil
 			}
 		}
 	}
-	return &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "Resume input result unconfirmed; inspect the event stream before sending again"}
+	return &runtime.OperationError{Code: "outcome_unknown", Reason: operation + "_input_unverified", Message: "Initial input result unconfirmed; inspect the event stream before sending again"}
 }
 
 type SessionRef struct {

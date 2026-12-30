@@ -183,3 +183,15 @@ func TestBehaviorAdapterBindsResumeStatusWorkspace(t *testing.T) {
 	mismatched := strings.Replace(response, captured, "/wrong/project", 1)
 	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(mismatched+"\n"), io.Discard), "reports a different cwd")
 }
+
+func TestBehaviorAdapterBindsOnlyCapturedInitVersion(t *testing.T) {
+	const captured = `{"type":"system","subtype":"init","session_id":"session-1","claude_code_version":"2.1.293"}`
+	const unchanged = `{"type":"result","claude_code_version":"2.1.293"}`
+	binding := replayBinding{recordedVersion: "2.1.293", replayVersion: "2.1.341"}
+	var output bytes.Buffer
+	require.NoError(t, binding.forwardOutput(strings.NewReader(captured+"\n"+unchanged+"\n"+captured+"\n"), &output))
+	want := strings.Replace(captured, "2.1.293", "2.1.341", 1)
+	require.Equal(t, want+"\n"+unchanged+"\n"+want+"\n", output.String())
+	mismatch := strings.Replace(captured, "2.1.293", "2.1.358", 1)
+	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(mismatch+"\n"), io.Discard), "does not match the captured profile")
+}

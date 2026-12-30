@@ -22,7 +22,7 @@ import (
 const (
 	previousAuthorityFormat = 2
 	legacyAuthorityFormat   = 3
-	authorityFormat         = 4
+	authorityFormat         = 5
 	authorityFile           = "metadata-authority.sqlite"
 	authorityMarker         = ".metadata-sqlite.json"
 )

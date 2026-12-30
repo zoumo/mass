@@ -261,7 +261,7 @@ func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *te
 				},
 			}
 			svc, ctx := newDrainService(t, wrappedCore, true)
-			ref := resource.SessionRef{SessionID: id}
+			var ref resource.SessionRef
 
 			if tc.load {
 				native.events <- agent.Event{
@@ -270,18 +270,20 @@ func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *te
 					Time:      time.Now(),
 					Payload:   agent.ReplayCompletedPayload{Verification: "replay boundary"},
 				}
-				_, err := svc.LoadSession(ctx, resource.SessionLoad{
+				loaded, err := svc.LoadSession(ctx, resource.SessionLoad{
 					Metadata:   resource.Metadata{Namespace: "one", Name: "demo"},
 					RuntimeRef: "agent", SessionID: id, Cwd: t.TempDir(),
 				})
 				require.NoError(t, err)
+				ref.SessionID = loaded.Session.Status.SessionID
 			} else {
 				created, err := svc.CreateSession(ctx, resource.Session{
 					Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
 					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 				})
 				require.NoError(t, err)
-				require.Equal(t, id, created.Status.SessionID)
+				require.Equal(t, id, created.Status.NativeID)
+				ref.SessionID = created.Status.SessionID
 				native.events <- agent.Event{
 					EventID:   uuid.NewString(),
 					SessionID: id,
@@ -304,7 +306,7 @@ func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *te
 
 			svc.mu.Lock()
 			run := svc.runs["agent"]
-			l := run.lanes[id]
+			l := run.lanes[ref.SessionID]
 			svc.mu.Unlock()
 
 			if tc.load {
@@ -421,7 +423,7 @@ func TestReleasePreCloseFailureSurfacesErrorAndPreservesUnexpectedExitDetection(
 				}
 			}
 			svc, ctx := newDrainService(t, core, false)
-			ref := resource.SessionRef{SessionID: id}
+			var ref resource.SessionRef
 
 			if load {
 				native.events <- agent.Event{
@@ -430,27 +432,29 @@ func TestReleasePreCloseFailureSurfacesErrorAndPreservesUnexpectedExitDetection(
 					Time:      time.Now(),
 					Payload:   agent.ReplayCompletedPayload{Verification: "replay boundary"},
 				}
-				_, err := svc.LoadSession(ctx, resource.SessionLoad{
+				loaded, err := svc.LoadSession(ctx, resource.SessionLoad{
 					Metadata:   resource.Metadata{Namespace: "one", Name: "demo"},
 					RuntimeRef: "agent", SessionID: id, Cwd: t.TempDir(),
 				})
 				require.NoError(t, err)
+				ref.SessionID = loaded.Session.Status.SessionID
 				select {
 				case <-gateReady:
 				case <-time.After(2 * time.Second):
 					t.Fatal("consume did not reach route ack gate")
 				}
 			} else {
-				_, err := svc.CreateSession(ctx, resource.Session{
+				created, err := svc.CreateSession(ctx, resource.Session{
 					Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
 					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 				})
 				require.NoError(t, err)
+				ref.SessionID = created.Status.SessionID
 			}
 
 			svc.mu.Lock()
 			run := svc.runs["agent"]
-			l := run.lanes[id]
+			l := run.lanes[ref.SessionID]
 			svc.mu.Unlock()
 
 			if load {

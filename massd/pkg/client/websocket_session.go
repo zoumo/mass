@@ -68,10 +68,6 @@ type sessionPage struct {
 	After string `json:"after,omitempty"`
 	Limit int    `json:"limit,omitempty"`
 }
-type sessionResumeParams struct {
-	Session resource.SessionRef     `json:"session"`
-	Input   *resource.SessionResume `json:"input,omitempty"`
-}
 type sessionLoadParams struct {
 	Input sessionLoadInput `json:"input"`
 }
@@ -102,7 +98,7 @@ func (c *Client) CreateSession(ctx context.Context, v resource.Session, out any)
 	return c.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: v.Metadata, Spec: v.Spec}, out)
 }
 
-// CreateSessionWithInput sends create-only input and preserves its receipt.
+// CreateSessionWithInput sends a prepared input and preserves its receipt.
 func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionCreateInput, out any) error {
 	if v.Spec.Archived {
 		return invalid()
@@ -121,6 +117,9 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 		copied, err := runtime.CopyInput(*v.InitialInput)
 		if err != nil {
 			return err
+		}
+		if copied.InputID == "" {
+			return invalid()
 		}
 		initial = &copied
 	}
@@ -180,9 +179,23 @@ func (c *Client) UnarchiveSession(ctx context.Context, ref resource.SessionRef, 
 	return c.callWork(ctx, "session/unarchive", sessionRefParams{Session: ref}, out)
 }
 
+func (c *Client) HandoffSession(ctx context.Context, ref resource.SessionRef, options resource.SessionHandoff, out *resource.SessionTransition) error {
+	if options.Target.RuntimeRef == "" {
+		return invalid()
+	}
+	if err := (&runtime.InitialSessionConfig{Model: options.Target.Model, Effort: options.Target.Effort}).Validate(); err != nil {
+		return err
+	}
+	params := struct {
+		Session resource.SessionRef `json:"session"`
+		resource.SessionHandoff
+	}{Session: ref, SessionHandoff: options}
+	return c.sessionTransition(ctx, "handoff", ref, params, options.Prompt, out)
+}
+
 // ResumeSession resumes without sending input.
 func (c *Client) ResumeSession(ctx context.Context, ref resource.SessionRef, out *resource.Session) error {
-	var result resource.SessionResumed
+	var result resource.SessionTransition
 	if err := c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{}, &result); err != nil {
 		return err
 	}
@@ -192,38 +205,49 @@ func (c *Client) ResumeSession(ctx context.Context, ref resource.SessionRef, out
 	return nil
 }
 
-// ResumeSessionWithOptions returns the restore outcome and any input evidence separately.
-func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume, out *resource.SessionResumed) error {
-	if out == nil {
-		return invalid()
-	}
-	*out = resource.SessionResumed{}
-	if err := validateSessionRef(ref); err != nil {
-		return err
-	}
-	if options.CredentialRotation != nil && (ref.SessionID == "" || options.SystemPrompt != nil || options.InitialInput != nil) {
+// ResumeSessionWithOptions returns the restore outcome and any prompt evidence separately.
+func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume, out *resource.SessionTransition) error {
+	if options.CredentialRotation != nil && (ref.SessionID == "" || options.SystemPrompt != nil || options.Prompt != nil) {
 		return invalid()
 	}
 	if options.SystemPrompt != nil && (!utf8.ValidString(*options.SystemPrompt) || strings.ContainsRune(*options.SystemPrompt, 0)) {
 		return invalid()
 	}
-	if options.InitialInput != nil {
-		input, err := runtime.CopyInput(*options.InitialInput)
-		if err != nil {
-			return err
-		}
-		options.InitialInput = &input
+	params := struct {
+		Session resource.SessionRef `json:"session"`
+		resource.SessionResume
+	}{Session: ref, SessionResume: options}
+	return c.sessionTransition(ctx, "resume", ref, params, options.Prompt, out)
+}
+
+func (c *Client) sessionTransition(ctx context.Context, operation string, ref resource.SessionRef, params any, prompt *runtime.Input, out *resource.SessionTransition) error {
+	if out == nil {
+		return invalid()
 	}
-	params := sessionResumeParams{Session: ref}
-	if options != (resource.SessionResume{}) {
-		params.Input = &options
-	}
-	var result resource.SessionResumed
-	if err := c.callWork(ctx, "session/resume", params, &result); err != nil {
+	*out = resource.SessionTransition{}
+	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	if options.InitialInput != nil {
-		result.InitialInputError = result.InputError()
+	if prompt != nil {
+		if err := runtime.ValidateInput(*prompt); err != nil {
+			return err
+		}
+	}
+	var result resource.SessionTransition
+	if err := c.callWork(ctx, "session/"+operation, params, &result); err != nil {
+		return err
+	}
+	if result.Status.SessionID == "" {
+		return unconfirmedWork()
+	}
+	if prompt != nil {
+		if receipt := result.PromptReceipt; receipt != nil &&
+			(!runtime.ValidInputID(receipt.InputID) || prompt.InputID != "" && receipt.InputID != prompt.InputID) {
+			result.PromptReceipt = nil
+		}
+		if result.PromptError == nil {
+			result.PromptError = resource.InitialInputError(operation, result.PromptReceipt)
+		}
 	}
 	*out = result
 	return nil
@@ -251,17 +275,29 @@ func (c *Client) CloseSessionWithPrecondition(ctx context.Context, ref resource.
 	}, out)
 }
 
-// SendPrompt submits one runtime Input and returns only observed acceptance evidence.
+// SendPrompt submits a prepared input. Call runtime.Input.WithID and retain its
+// result before sending, so a lost response cannot cause a new submission.
 func (c *Client) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input, out any) error {
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	for _, block := range input.Content {
-		if err := block.Validate(); err != nil {
-			return invalid()
-		}
+	if !runtime.ValidInputID(input.InputID) || runtime.ValidateInput(input) != nil {
+		return invalid()
 	}
 	return c.callWork(ctx, "session/prompt", sessionPromptParams{Session: ref, Input: input}, out)
+}
+
+func (c *Client) InputEvidence(ctx context.Context, ref resource.SessionRef, id string, out *runtime.InputEvidence) error {
+	if out == nil || !runtime.ValidInputID(id) {
+		return invalid()
+	}
+	if err := validateSessionRef(ref); err != nil {
+		return err
+	}
+	return c.callWork(ctx, "session/inputEvidence", struct {
+		Session resource.SessionRef `json:"session"`
+		InputID string              `json:"inputId"`
+	}{ref, id}, out)
 }
 
 // Inject appends context without requesting a response. After the RPC attempt,

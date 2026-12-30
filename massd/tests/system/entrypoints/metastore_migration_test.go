@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -29,6 +30,7 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	s.call("session.archive", workflowParams{Session: ref}, nil)
 	resumeScenario, _ := fixture.NativeScenario(t, "codex", "lifecycle-resume")
 	resumeScenario = fixture.ReplaceWorkspace(t, resumeScenario, work)
+	resumeScenario = fixture.ExpectCodexUserAttempts(t, resumeScenario, fixture.CodexMissingInitialPage, nil)
 	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": resumeScenario}}}
 	s.call("runtime.update", workflowParams{Name: "agent", Spec: &spec}, nil)
 	var savedRuntime resource.Runtime
@@ -60,13 +62,17 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	last, err := st.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "z-last"},
 		Spec:     resource.SessionSpec{RuntimeRef: "codex"},
-		Status:   resource.SessionStatus{SessionID: "other", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "other", State: "offline"},
 	})
 	require.NoError(t, err)
 	query := resource.SessionQuery{Namespace: "demo", Archive: resource.SessionArchiveAll, Limit: 1}
 	first, err := st.ListSessions(query)
 	require.NoError(t, err)
-	require.Equal(t, []resource.Session{savedSession}, first.Items)
+	storedSession, err := st.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, savedSession.Metadata, storedSession.Metadata)
+	require.Equal(t, savedSession.Spec, storedSession.Spec)
+	require.Equal(t, []resource.Session{storedSession}, first.Items)
 	require.NotEmpty(t, first.Next)
 	require.NoError(t, st.Close())
 
@@ -136,7 +142,7 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	require.Equal(t, before, readMigrationContents(t, db))
 
 	// The historical migration still produces a valid v3 authority. The
-	// current daemon requires the new data-root layout. Restore the v4
+	// current daemon requires the new data-root layout. Restore the v5
 	// backup to check the original daemon resources and event history.
 	out, err = runMassd("--config", s.config, "--data", s.data)
 	require.Error(t, err)

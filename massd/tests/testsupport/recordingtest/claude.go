@@ -314,16 +314,16 @@ func RunClaudePermissionReplay(t *testing.T) {
 	})
 	adapterReceipt := filepath.Join(session, claudeReplayReceipt)
 	require.NoError(t, os.Remove(adapterReceipt))
-	require.ErrorContains(t, verifyExecution(session, material, true), "claude replay adapter receipt")
+	require.ErrorContains(t, verifyExecution(session, material), "claude replay adapter receipt")
 	require.NoError(t, os.WriteFile(adapterReceipt, []byte("incomplete\n"), 0o600))
-	require.ErrorContains(t, verifyExecution(session, material, true), "claude replay adapter did not complete")
+	require.ErrorContains(t, verifyExecution(session, material), "claude replay adapter did not complete")
 	require.NoError(t, os.WriteFile(adapterReceipt, []byte("complete\n"), 0o600))
 	receipt := executionReceiptPath(t, session)
 	var value map[string]any
 	readJSON(t, receipt, &value)
 	delete(value, "clientEOF")
 	writeJSON(t, receipt, value)
-	require.ErrorContains(t, verifyExecution(session, material, true), "clientEOF")
+	require.ErrorContains(t, verifyExecution(session, material), "clientEOF")
 }
 
 func toolCallText(facts []factEvent) string {

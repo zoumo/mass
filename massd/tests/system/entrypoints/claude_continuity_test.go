@@ -29,7 +29,7 @@ func (s *entrypointSuite) openClaudeContinuity() (resource.SessionRef, string) {
 	create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "continuous"}, Spec: resource.SessionSpec{RuntimeRef: "continuous", SessionSpec: runtime.SessionSpec{Cwd: work}}}
 	var opened resource.Session
 	s.call("session.create", workflowParams{Create: &create}, &opened)
-	fixture.PrepareClaudeSavedSession(s.T(), config, work, opened.Status.SessionID)
+	fixture.PrepareClaudeSavedSession(s.T(), config, work, opened.Status.NativeID)
 	return resource.SessionRef{SessionID: opened.Status.SessionID}, evidence
 }
 
@@ -59,7 +59,7 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 			s.Require().True(scan.Scan())
 			var e events.SessionEvent
 			s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-			if e.Persistent() {
+			if e.Type() == "agent.message" {
 				lastPersistedID = e.EventID
 			}
 			if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
@@ -68,7 +68,7 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 		}
 	}
 	s.NotEqual(receipts[0].Submission, receipts[1].Submission)
-	page := s.historyAt(ref, lastPersistedID)
+	page := s.historyContaining(ref, lastPersistedID, "agent.message")
 	s.Require().Len(page.Events, 2)
 	for i, e := range page.Events {
 		s.Equal(ref.SessionID, e.SessionID)
@@ -101,16 +101,16 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 			s.Require().True(scan.Scan())
 			var e events.SessionEvent
 			s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-			if e.Persistent() {
+			if e.Type() == "agent.message" {
 				lastPersistedID = e.EventID
 			}
 			// A native live request retains SDK authority even without submission linkage.
-			if e.ItemID == "unlinked-late:0" {
+			if payload, ok := e.Payload().(events.AgentMessage); ok && payload.MessageID == "unlinked-late:0" {
 				meta := e.Meta["claude"].(map[string]any)
 				s.NotContains(meta, "attribution")
 				s.NotContains(meta, "submission")
 			}
-			if text == "hold" && e.ItemID == "message-3:0" {
+			if payload, ok := e.Payload().(events.AgentMessage); ok && text == "hold" && payload.MessageID == "message-3:0" {
 				s.Require().Equal([]events.SessionState{events.Running, events.RequiresAction}, beforeCancel)
 				// The subscription can lead the metadata projection. Verify both
 				// before canceling the live request.
@@ -141,9 +141,9 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 			}
 		}
 	}
-	page := s.historyAt(ref, lastPersistedID)
+	page := s.historyContaining(ref, lastPersistedID, "agent.message")
 	s.Require().Len(page.Events, 5, "unlinked content remains in ordered history")
-	s.Equal("unlinked-late:0", page.Events[2].ItemID)
+	s.Equal(fixture.ScopedItemID(s.nativeSessionID(ref), "unlinked-late:0"), page.Events[2].ItemID)
 	s.call("session.close", workflowParams{Session: ref}, nil)
 }
 
@@ -163,7 +163,7 @@ func (s *entrypointSuite) claudeResultUsesNativeState(prompt string) {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if e.ItemID == "message-1:0" {
+		if payload, ok := e.Payload().(events.AgentMessage); ok && payload.MessageID == "message-1:0" {
 			break
 		}
 	}
@@ -229,10 +229,10 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if e.ItemID == "child-tool:confirmed-child:0" {
+		if payload, ok := e.Payload().(events.AgentMessage); ok && payload.MessageID == "child-tool:confirmed-child:0" {
 			child = e
 		}
-		if e.ItemID == "message-1:0" {
+		if payload, ok := e.Payload().(events.AgentMessage); ok && payload.MessageID == "message-1:0" {
 			root = e
 			break
 		}
@@ -240,17 +240,18 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 			s.NotEqual(events.Idle, state.State, "child result must not settle root input")
 		}
 	}
-	s.Require().Equal("child-tool:confirmed-child:0", child.ItemID)
+	nativeID := s.nativeSessionID(ref)
+	s.Require().Equal(fixture.ScopedItemID(nativeID, "child-tool:confirmed-child:0"), child.ItemID)
 	meta := child.Meta["claude"].(map[string]any)
 	s.NotContains(meta, "attribution")
 	s.NotContains(meta, "submission")
-	s.Equal(map[string]any{"sessionId": ref.SessionID, "taskId": "child-task", "toolUseId": "child-tool", "associationId": "task:child-task"}, meta["source"])
-	s.Equal(map[string]any{"sessionId": ref.SessionID}, meta["parent"])
+	s.Equal(map[string]any{"sessionId": nativeID, "taskId": "child-task", "toolUseId": "child-tool", "associationId": "task:child-task"}, meta["source"])
+	s.Equal(map[string]any{"sessionId": nativeID}, meta["parent"])
 	s.NotContains(meta, "origin")
 	s.NotContains(meta, "raw")
 	s.Require().NotNil(child.Native, "original received envelope must survive the subscription")
-	s.JSONEq(fmt.Sprintf(`{"type":"assistant","session_id":%q,"parent_tool_use_id":"child-tool","message":{"id":"confirmed-child","role":"assistant","content":[{"type":"text","text":"confirmed child fact","apiBlockIndex":0}]}}`, ref.SessionID), string(child.Native.Raw))
-	page := s.historyAt(ref, root.EventID)
+	s.JSONEq(fmt.Sprintf(`{"type":"assistant","session_id":%q,"parent_tool_use_id":"child-tool","message":{"id":"confirmed-child","role":"assistant","content":[{"type":"text","text":"confirmed child fact","apiBlockIndex":0}]}}`, nativeID), string(child.Native.Raw))
+	page := s.historyContaining(ref, root.EventID, "agent.tool_call", "agent.message")
 	s.Require().Len(page.Events, 3)
 	s.Equal(child.EventID, page.Events[1].EventID)
 	s.Equal(child.Meta, page.Events[1].Meta)

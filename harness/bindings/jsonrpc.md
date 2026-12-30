@@ -11,8 +11,8 @@ sources:
     resource: https://www.jsonrpc.org/specification
     title: JSON-RPC 2.0 Specification
 generated:
-  by: "codex"
-  at: "2026-12-26T01:16:52+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-31T01:57:39+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -29,12 +29,12 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 ## 基础规则
 
-采用 JSON-RPC **2.0** 的请求、响应和通知信封，所有消息带 `"jsonrpc":"2.0"`。MASS 应用协议版本为 `"3"`。消息遵循以下应用规则。
+采用 JSON-RPC **2.0** 的请求、响应和通知信封，所有消息带 `"jsonrpc":"2.0"`。MASS 应用协议版本为 `"6"`。
 
 - 每条传输消息只承载一个 JSON 对象，不支持 batch；数组整体返回 Invalid Request，不执行其中任何元素。
 - 客户端业务调用必须带 `id`；接受字符串或 0 至 9007199254740991 的整数，拒绝 null、负数和小数。SDK 生成不重复的非空字符串 ID。同一连接内调用者不复用 ID；服务端发现同一在途 ID 被重复提交时关闭该连接，避免关联歧义。ID 不是幂等键。
 - `params` 为对象；零参数方法允许省略或 `{}`，不接受位置数组或 `null`。
-- 成功在 `result` 内直接放业务值；无返回值使用 `null`。失败只带 `error`，不把 OperationError 放进成功结果。
+- 成功在 `result` 内直接放业务值；无返回值使用 `null`。顶层操作失败用 `error`，不返回业务结果；操作已成但子操作失败时，按方法的结果类型携带子操作错误。
 - 字段使用 camelCase。日期、内容块、开放值、缺失与 null 的语义沿用业务类型。
 - 拒绝重复 JSON 键、非法 UTF-8、转义的孤立 UTF-16 代理项、非有限数值、固定结构的未知字段和只读字段写入。明确开放的 config、answer、`_meta` 仍允许合同规定的 JSON 值。
 - 服务端发送 `session/event` 前可归一化原生 JSON 对象中的重复键和孤立 UTF-16 代理项。业务事件附带的原文与独立原生事件均保留未知字段、显式 null、数组顺序、大整数精度和有效 Unicode，不保证对象成员顺序或转义拼写。每次收到的原生事件都按序交付，归一化不得丢弃事件或中断订阅。整条通知遵守同一套校验规则。
@@ -55,7 +55,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "id": "1",
   "method": "initialize",
   "params": {
-    "protocolVersion": "4",
+    "protocolVersion": "6",
     "clientInfo": {"name": "massctl", "version": "example"}
   }
 }
@@ -66,20 +66,20 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "jsonrpc": "2.0",
   "id": "1",
   "result": {
-    "protocolVersion": "4",
+    "protocolVersion": "6",
     "serverInfo": {"name": "mass", "version": "example"}
   }
 }
 ```
 
 - `protocolVersion` 必填；clientInfo 可选，提供时 name/version 必填。serverInfo 必填。
-- 两端只接受精确版本 `"4"`。服务端收到其他版本时返回 `-32001`，附带 `unsupported_protocol_version`，随后关闭连接。客户端收到其他版本的成功响应时拒绝初始化并关闭连接。客户端不得静默换协议重发业务请求。
+- 两端只接受精确字符串 `"6"`。服务器拒绝其他版本，不执行业务，返回 `-32001` 与 `unsupported_protocol_version` 后关闭连接。客户端不接受其他版本的成功响应，不降级或重发业务。
 - 未初始化的业务请求返回协议错误，不调用 Service。重复 initialize 返回协议错误，不重置连接或已有订阅。
 - 初始化成功响应必须先完成本地发送排序，连接才允许业务派发。客户端必须等到成功响应后再发业务请求，不流水发送初始化和业务。
 - initialize 不创建 Session、不启动 Runtime、不补历史。成功只证明协议入口已就绪。
-- v4 必选方法集固定且必须完整实现；[可选扩展](#v4-可选扩展)不参与版本协商。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
+- v6 必选方法集固定且必须完整实现；[可选扩展](#v6-可选扩展)不参与版本协商。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
 - Runtime spec 的 `tools` 提供默认工具选项。Session spec 和 `session/load` 的 `tools` 提供显式覆盖。Session 在附着成功后提供 `effectiveTools`，同时返回 `elicitation` 和 `restrictLocal` 两个布尔字段。
-- 破坏性协议变更升级 protocolVersion；软件版本、业务合同版本与原生 Agent 版本不能替代它。
+- 破坏性协议变更升级 protocolVersion；软件版本、业务合同版本与原生 Agent 版本不能替代它。v6 不接受 v5 的 resume/handoff 参数或结果形状；先升级通信两端，不尝试兼容重投。
 
 初始化是额外的一次往返，用于客户端与独立升级的 massd 在业务副作用发生前确认协议兼容。
 
@@ -87,7 +87,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 除 `initialize` 外，业务请求和服务端通知的 `method` 均采用 `resource/action`，区分大小写。初始化成功后，使用点号分隔的业务请求返回 `-32601`（Method not found）。
 
-下表列出 v4 必选方法。准确声明见 [JSON-RPC TypeSpec](jsonrpc.tsp)，业务值引用 Service TypeSpec，`?` 表示属性可省略。create 输入应用现有 Create visibility，拒绝只读 metadata/status。
+下表列出 v6 必选方法。准确声明见 [JSON-RPC TypeSpec](jsonrpc.tsp)，业务值引用 Service TypeSpec，`?` 表示属性可省略。create 输入应用现有 Create visibility，拒绝只读 metadata/status。
 
 | method | params | result |
 |---|---|---|
@@ -103,10 +103,12 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session/list` | `{query?: SessionQuery}` | Page&lt;Session&gt; |
 | `session/archive` | `{session: SessionRef, force?: boolean}` | Session |
 | `session/unarchive` | `{session: SessionRef}` | Session |
-| `session/resume` | `{session: SessionRef, input?: SessionResume}` | SessionResumed |
+| `session/resume` | `{session: SessionRef, prompt?: SessionInput, systemPrompt?: string, credentialRotation?: CredentialRotation}` | SessionTransition |
+| `session/handoff` | `{session: SessionRef, target: SessionHandoffTarget, withoutHistory?: boolean, prompt?: SessionInput}` | SessionTransition |
 | `session/close` | `{session: SessionRef, precondition?: SessionClosePrecondition}` | Session |
 | `session/inject` | `{session: SessionRef, input: SessionInput}` | InjectReceipt |
 | `session/prompt` | `{session: SessionRef, input: SessionInput}` | InputReceipt |
+| `session/inputEvidence` | `{session: SessionRef, inputId: InputId}` | InputEvidence |
 | `session/answer` | `{session: SessionRef, interaction: InteractionRef, answer: InteractionAnswer}` | InteractionReceipt |
 | `session/setConfig` | `{session: SessionRef, change: ConfigChange}` | ConfigUpdated |
 | `session/cancel` | `{session: SessionRef}` | 成功返回 CancelReceipt，业务失败在 `error.data.receipt` 保留 `acceptance`。仅 `sent: false` 证明未发送，缺失的证据表示未知。控制确认不代表工作结束。 |
@@ -118,43 +120,67 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 `SessionRef` 直接使用已有互斥联合：
 
-- `{sessionId: "原始 ID"}`；
+- `{sessionId: "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24"}`（S，与 `metadata.uid` 相等）；
 - `{namespace: "demo", name: "review"}`。
 
-不提供 nameOrID 字段，不按 UUID 外形猜测、不尝试另一种引用作为回退。ID 和 interaction 都作为原始 JSON 字符串传输，无 URL escape 或 base64url。继续保留 Service 已有的合法性限制，包括 sessionId 不得为 `.` 或 `..`；是否删除旧限制是独立的业务合同决定。
+不提供 nameOrID 字段，不根据 UUID 外形猜测、不自动改用名称。ID 和 interaction 作为原始 JSON 字符串传输。仅 `session/load` 请求的 `input.sessionId` 是待导入的原生 ID；结果仍用 S 寻址，原生 ID 在 `status.nativeId`。
 
 `session/answer` 的 answer 属性必填，但值可以为 null；缺失和显式 null 不等价。分页保持 `SessionQuery.page` 和 `HistoryQuery` 的原始嵌套，不复制 HTTP query 的平铺规则。`session/history` 将 `order` 放在 `query` 内。字段只能省略或取 `"asc"`、`"desc"`。历史响应遵循[统一历史查询](../modules/service/history.md#统一历史查询)。
 
 `session/list` 默认排除已归档会话。`query.archive` 可为 `exclude`、`only` 或 `all`，与 namespace、runtimeRef 和 state 取交集。翻页沿用有效筛选条件并传入 `query.page.after`。`session/get` 仍按 SessionRef 查找已归档会话。归档与取消归档返回包含最新 `spec.archived` 值的 Session 快照。创建请求携带 `input.spec.archived` 时返回参数错误，即使值为 false。操作语义见 [Session 归档](../modules/service/session.md#session-归档)。
 
-runtime/update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session/load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
+runtime/update 仍完整替换 spec；create/resume/load 使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec。create 仅在 S 及本次绑定已提交后发送显式输入；仍使用 `initialInputReceipt` 与 `initialInputError`。对已登记的输入 ID，[输入重试](../modules/service/session.md#输入身份与证据)只读返回原证据或冲突。session/load 的结果只表示接纳，后续查询 status.historyLoad。
 
 `runtime/create`、`session/create` 和 `session/load` 接受 `input.metadata.annotations` 与 `input.metadata.labels` 中的字符串值。启动后没有通用 metadata 更新。标题修改使用 `session/setConfig` 的 `title` 项。参见 [Session annotation 合同](../modules/service/session.md#session-annotation-与标题)。
 
 `session/create` 的 `input.spec.disableNativeEvents` 和 `session/load` 的 `input.disableNativeEvents` 均可省略。提供时须使用该字段名和布尔值。其他大小写写法（包括与正名同时出现）和 `null` 返回 `-32602`。重复 JSON 键按[基础规则](#基础规则)返回 `-32600`。
 
-`session/resume` 的 `input.credentialRotation` 仅适用于按 sessionId 发起的[离线凭据轮换](../modules/service/session.md#离线凭据轮换)，与 systemPrompt 和 initialInput 互斥。
+`session/resume` 的 `credentialRotation` 仅适用于按 sessionId 发起的[离线凭据轮换](../modules/service/session.md#离线凭据轮换)，与 `systemPrompt` 和 `prompt` 互斥。恢复成功按[归档规则](../modules/service/session.md#session-归档)恢复可见性。
 
-`session/archive` 和 `session/resume` 的请求参数及其嵌套固定字段区分大小写。字段名大小写有误时返回 `-32602`，即使同时提供了正确字段名。服务端在关闭会话、解档或派发输入之前拒绝请求。`session/archive` 的 `force` 可省略，默认值为 `false`，传入 `null` 或其他非布尔值返回 `-32602`。
+`session/resume` 和 `session/handoff` 的 `prompt.inputId` 可省略，由服务端分配。显式提供时必须符合 [InputId](../shared/models.tsp)；`null`、空串等不合法值返回 `-32602`，不恢复、不切换、不派发。
 
-`session/resume` 成功后按[归档规则](../modules/service/session.md#session-归档)恢复可见性。请求携带未知固定字段时返回 `-32602`。
+```json
+{"jsonrpc":"2.0","id":"restore","method":"session/resume","params":{"session":{"namespace":"demo","name":"review"},"prompt":{"content":[{"type":"text","text":"继续"}]}}}
+```
 
-显式输入的结果随已恢复的 Session 返回。例如原生已发送但响应超时时，`result` 除 Session 字段外包含以下字段。Go 客户端通过 `ResumeSessionWithOptions` 接收 `SessionResume`，要求提供 `*SessionResumed` 输出。调用者检查 `initialInputError` 和回执，缺少可确认的结果时按未知处理。仅核对连接时省略 `initialInput`。
+`session/handoff` 的 `target` 包含 `runtimeRef` 和可选的非 null 字面字符串 `model`、`effort`。服务端读取并复核路由及代次；调用方不发送 generation，也不用先 get。参见[交接合同](../modules/service/session.md#session-handoff)。
+
+```json
+{"jsonrpc":"2.0","id":"switch","method":"session/handoff","params":{"session":{"namespace":"demo","name":"review"},"target":{"runtimeRef":"codex","model":"MODEL_ID","effort":"high"},"prompt":{"inputId":"continue-1","content":[{"type":"text","text":"继续"}]}}}
+```
+
+`session/archive`、`session/resume` 和 `session/handoff` 的嵌套固定字段区分大小写。未知或错误大小写的字段、旧版 `input` 包装均返回 `-32602`，在任何业务副作用之前拒绝。可选 prompt 必须为非 null 对象；`force` 和 `withoutHistory` 只能省略或为布尔值，默认 false。
+
+两种操作成功均返回 `{session, promptReceipt?, promptError?, warnings?}`。session 是完整快照；恢复成功可先于首次在线观察，交接快照不保证该路由仍是当前。省略 prompt 不发问，省略两项输入字段。输入 ID 省略时由服务端分配，随可用回执返回；若需要在丢失响应时查询或做显式去重，首次请求就提供固定 ID。
+
+例如交接和输入均已接纳，但没有可转交的历史：
 
 ```json
 {
-  "initialInputReceipt": {"submission": "request-1", "acceptance": {"sent": true}},
-  "initialInputError": {"code": "outcome_unknown", "reason": "timeout", "message": "Input result unconfirmed"}
+  "jsonrpc": "2.0",
+  "id": "switch",
+  "result": {
+    "session": {
+      "metadata": {
+        "namespace": "demo", "name": "review", "uid": "f17e521b-ad65-4042-b947-4a8d326067a3",
+        "createdAt": "2026-12-31T00:00:00Z", "generation": 2, "resourceVersion": "version-2"
+      },
+      "spec": {"runtimeRef": "codex", "cwd": "/work", "archived": false, "config": {"model": "MODEL_ID", "effort": "high"}},
+      "status": {"sessionId": "f17e521b-ad65-4042-b947-4a8d326067a3", "nativeId": "target-native", "state": "unknown", "appliedGeneration": 2, "runtimeGeneration": 1}
+    },
+    "promptReceipt": {"inputId": "continue-1", "submission": "target-turn", "result": "applied", "acceptance": {"sent": true}},
+    "warnings": [{"code": "history_unavailable", "message": "Continuation history is unavailable"}]
+  }
 }
 ```
 
-`session/resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
+切换或恢复本身失败走 `-32000`，`error.data` 为 OperationError，不发送 prompt。已经成功后，输入失败或结果未知用 `result.promptError`，保留已有 `promptReceipt`，不撤销操作。例如已发送但效果未确认时，可返回 `promptReceipt: {inputId, submission, acceptance: {sent: true}}` 与 `promptError.code: "outcome_unknown"`。未知的证据字段省略。历史缺失或源端清理未确认以带 code、message 的 warnings 返回，不阻止首问。调用方不能把断线、超时或缺少确认的回执视为未派发；先查询当前指向和输入证据，不自动重发。
 
 `session/close` 的 `precondition.resourceVersion` 可选。省略时保持既有调用与结果；提供时 Service 在取得同一 Session 操作顺序后核对最新持久版本。身份或版本不符返回 `conflict/session_resource_version_conflict`，不建立关闭栅栏，也不关闭已被重新接管的 Session。
 
 所有方法保留 [RuntimeService](../modules/service/runtime-service.tsp) 和 [SessionService](../modules/service/session-service.tsp) 的前置条件、成功保证和错误。`session/setConfig` 在原生接受后持久化 model/effort 到 spec 或 title 到 annotation，成功返回持久 Session 和分阶段 receipt；失败在 error.data.receipt 保留已有证据。新协议不新增 Session 删除或任意事件注入。
 
-## v4 可选扩展
+## v6 可选扩展
 
 | method | params | result |
 |---|---|---|
@@ -162,7 +188,7 @@ runtime/update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 
 该方法沿用 Runtime 寻址、认证和业务错误映射。省略 `refresh` 等同 `false`；`null` 或非布尔值返回 `-32602`。调用可能启动 Runtime，详见 [Service 模型发现合同](../modules/service/design.md#runtime-模型发现)。
 
-初始化成功不表示对端实现此方法。未实现扩展的 v4 服务端返回 `-32601`（Method not found），不启动 Runtime。已实现的服务端用 `result.status` 报告 `available`、`unsupported` 或 `unavailable`，仅 `available` 带 `models`（可以是 `[]`）。客户端不得将协议错误误判为 Core 返回的 `unsupported`；扩展缺失时仍可使用 v4 必选方法和手动模型配置，无需重新握手或降级。v3 不在支持范围内，其握手失败不属于扩展缺失。验收须覆盖 v4 对端未实现时的 `-32601`、三种目录结果以及启动或生命周期错误仍走错误信封。
+未实现扩展的 v6 服务端返回 `-32601`（Method not found），不启动 Runtime。已实现的服务端用 `result.status` 报告 `available`、`unsupported` 或 `unavailable`，仅 `available` 带 `models`（可以是 `[]`）。客户端不把协议错误误判为业务 `unsupported`；扩展缺失仍可使用必选方法和手动模型配置。其他版本握手失败不属于扩展缺失。
 
 ## 回执、超时与重试
 

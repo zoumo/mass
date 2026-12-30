@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -39,7 +40,8 @@ func TestIllegalNativeIdentityNeverBecomesPersistentSession(t *testing.T) {
 	}
 }
 
-func TestRPCCreateWaitsForIdentityAndReturnsRawID(t *testing.T) {
+func TestRPCCreateWaitsForIdentityAndSeparatesNativeID(t *testing.T) {
+	const nativeID = "a/b %空间"
 	c := fixture.Context(t)
 	dir := t.TempDir()
 	st, err := massdtest.OpenFileStores(dir, false)
@@ -51,7 +53,7 @@ func TestRPCCreateWaitsForIdentityAndReturnsRawID(t *testing.T) {
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })
-	path, work := fixture.CodexIdentityScenario(t, "a/b %空间")
+	path, work := fixture.CodexIdentityScenario(t, nativeID)
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(c, "agent")
@@ -102,14 +104,17 @@ func TestRPCCreateWaitsForIdentityAndReturnsRawID(t *testing.T) {
 		t.Fatal(c.Err())
 	}
 	require.NoError(t, out.err)
-	require.Equal(t, "a/b %空间", out.session.Status.SessionID)
+	require.NoError(t, uuid.Validate(out.session.Status.SessionID))
+	require.Equal(t, out.session.Metadata.UID, out.session.Status.SessionID)
+	require.Equal(t, nativeID, out.session.Status.NativeID)
 	for _, ref := range []resource.SessionRef{
 		{SessionID: out.session.Status.SessionID},
 		{Namespace: "one", Name: "demo"},
 	} {
 		var found resource.Session
 		require.NoError(t, rpcClient.GetSession(c, ref, &found))
-		require.Equal(t, "a/b %空间", found.Status.SessionID)
+		require.Equal(t, out.session.Status.SessionID, found.Status.SessionID)
+		require.Equal(t, nativeID, found.Status.NativeID)
 	}
 	require.NoError(t, rpcClient.CloseSession(c, resource.SessionRef{Namespace: "one", Name: "demo"}, nil))
 }

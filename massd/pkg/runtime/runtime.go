@@ -63,13 +63,27 @@ func ProcessExitedUnexpectedly(ctx context.Context, process agent.LocalProcess) 
 
 type SessionInfo struct {
 	SessionID           string
+	LocalCwd            string
 	Capabilities        agent.Capabilities
 	EffectiveTools      agent.EffectiveTools
 	Source              events.Source
 	InitialInputReceipt *InputReceipt
+	HistoryCoverage     *agent.HistoryCoverageReport
 }
 
-type Input = agent.Input
+type Input struct {
+	Content []agent.ContentBlock   `json:"content"`
+	InputID string                 `json:"inputId,omitempty"`
+	Purpose agent.UserInputPurpose `json:"purpose,omitempty"`
+}
+
+func (i Input) SDK() agent.Input { return agent.Input{Content: i.Content} }
+
+func (i Input) Validate() error { return ValidateInput(i) }
+
+type UserInputSession interface {
+	SubmitUserInput(context.Context, agent.UserSubmitRequest) (agent.UserSubmitResult, error)
+}
 
 // ConfigChange is the MASS Session configuration contract. The SDK receives
 // only model and effort through an explicit conversion at the Session boundary.
@@ -132,9 +146,19 @@ type InjectReceipt struct {
 }
 
 type InputReceipt struct {
+	InputID    string            `json:"inputId,omitempty"`
 	Submission string            `json:"submission"`
 	Result     agent.InputResult `json:"result"`
 	Acceptance Acceptance        `json:"acceptance"`
+}
+
+type InputEvidence struct {
+	Receipt    InputReceipt           `json:"receipt"`
+	Purpose    agent.UserInputPurpose `json:"purpose"`
+	NativeID   string                 `json:"nativeId"`
+	Generation uint64                 `json:"generation"`
+	Applied    bool                   `json:"applied"`
+	InputHash  string                 `json:"inputHash,omitempty"`
 }
 type InteractionReceipt struct {
 	Interaction string     `json:"interaction"`

@@ -345,7 +345,7 @@ func TestLiveSessionConfigurationIncompleteLoadAndObservedUnknown(t *testing.T) 
 	_, err = svc.CloseSession(t.Context(), resource.SessionRef{SessionID: loaded.Status.SessionID})
 	require.NoError(t, err)
 	// An explicit unknown observation removes the pre-observation live exception.
-	event, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "configured", SessionID: ref.SessionID, Time: time.Now()}, events.StateUpdate{State: events.Unknown}, d.source)
+	event, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "configured", SessionID: mustSession(t, svc, ref).Status.NativeID, Time: time.Now()}, events.StateUpdate{State: events.Unknown}, d.source)
 	require.NoError(t, err)
 	subscription, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)
@@ -366,7 +366,7 @@ func TestLiveSessionConfigurationIncompleteLoadAndObservedUnknown(t *testing.T) 
 func TestLiveSessionConfigurationRearmsIdle(t *testing.T) {
 	clock := newManualClock()
 	svc, _, d, ref := newLiveConfigService(t, true, service.Options{SessionIdleTimeout: time.Minute, Clock: clock})
-	require.NoError(t, d.emitIdle(t.Context(), runtime.Address{Namespace: "one", SessionName: "configured"}, ref.SessionID, d.source))
+	require.NoError(t, d.emitIdle(t.Context(), runtime.Address{Namespace: "one", SessionName: "configured"}, mustSession(t, svc, ref).Status.NativeID, d.source))
 	require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
 	result := make(chan error, 1)
 	change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "literal"}

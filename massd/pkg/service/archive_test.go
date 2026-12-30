@@ -37,11 +37,12 @@ func TestArchiveProtectsUnreleasedResumeInput(t *testing.T) {
 	}}
 	svc, ctx := newProcessService(t, driver, nil)
 	defer close(driver.exit)
-	ref := resource.SessionRef{SessionID: id}
-	_, err := svc.meta.CreateSession(failedResumeSession(t, id))
+	session := failedResumeSession(t, svc, id)
+	saved, err := svc.meta.CreateSession(session)
 	require.NoError(t, err)
-	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
-	require.Nil(t, result.InitialInputReceipt)
+	ref := resource.SessionRef{SessionID: saved.Status.SessionID}
+	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
+	require.Nil(t, result.PromptReceipt)
 	require.ErrorContains(t, err, "outcome_unknown")
 	require.EqualValues(t, 1, driver.closes.Load())
 	_, err = svc.ArchiveSession(ref)

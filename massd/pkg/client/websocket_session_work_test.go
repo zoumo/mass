@@ -273,7 +273,7 @@ func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 
 	var prompt runtime.InputReceipt
 	require.NoError(t, wsClient.SendPrompt(t.Context(), fixture.ref, runtime.Input{
-		Content: []events.ContentBlock{events.Text("hello")},
+		InputID: "client-work-input", Content: []events.ContentBlock{events.Text("hello")},
 	}, &prompt))
 	require.Equal(t, "typed-input", prompt.Submission)
 	require.Nil(t, prompt.Acceptance.Sent)
@@ -281,11 +281,13 @@ func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 	require.Nil(t, prompt.Acceptance.NativeRecorded)
 	encoded, err := json.Marshal(prompt)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"submission":"typed-input","result":"","acceptance":{"nativeAccepted":false}}`, string(encoded))
+	require.JSONEq(t, `{"inputId":"client-work-input","submission":"typed-input","result":"","acceptance":{"nativeAccepted":false}}`, string(encoded))
 	inputs := fixture.driver.promptInputState()
 	require.Len(t, inputs, 1)
 	require.NotNil(t, inputs[0].Content[0].Text)
 	require.Equal(t, "hello", inputs[0].Content[0].Text.Text)
+	require.Equal(t, prompt.InputID, inputs[0].InputID)
+	require.Equal(t, agent.UserInputPurposeUser, inputs[0].Purpose)
 
 	var nullReceipt runtime.InteractionReceipt
 	nameRef := resource.SessionRef{Namespace: "demo", Name: "typed-work"}
@@ -334,9 +336,9 @@ func TestClientSessionWorkPreservesUnknownOutcome(t *testing.T) {
 	fixture.driver.setPrompt(runtime.InputReceipt{}, public)
 	wsClient := newInitializedWorkClient(t, fixture)
 
-	err := wsClient.SendPrompt(t.Context(), fixture.ref, runtime.Input{
+	err := wsClient.SendPrompt(t.Context(), fixture.ref, (runtime.Input{
 		Content: []events.ContentBlock{events.Text("uncertain")},
-	}, nil)
+	}).WithID(), nil)
 	var got *runtime.OperationError
 	require.ErrorAs(t, err, &got)
 	require.Equal(t, public, got)
@@ -355,9 +357,9 @@ func TestClientLocalTimeoutLeavesPromptOwnedByService(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- wsClient.SendPrompt(ctx, fixture.ref, runtime.Input{
+		done <- wsClient.SendPrompt(ctx, fixture.ref, (runtime.Input{
 			Content: []events.ContentBlock{events.Text("timeout")},
-		}, nil)
+		}).WithID(), nil)
 	}()
 	select {
 	case <-entered:
@@ -386,16 +388,20 @@ func TestClientLocalTimeoutLeavesPromptOwnedByService(t *testing.T) {
 
 func TestClientConnectionCloseLeavesPromptOwnedByService(t *testing.T) {
 	fixture := newTypedWorkFixture(t)
-	fixture.driver.setPromptBlock()
-	fixture.driver.setPrompt(runtime.InputReceipt{Submission: "closed-input"}, nil)
+	fixture.driver.setPrompt(runtime.InputReceipt{Submission: "closed-input", Result: agent.InputApplied}, nil)
 	wsClient := newInitializedWorkClient(t, fixture)
+	unprepared := runtime.Input{Content: []events.ContentBlock{events.Text("disconnect")}}
+	require.Error(t, wsClient.SendPrompt(t.Context(), fixture.ref, unprepared, nil))
+	prompts, _, _, _ := fixture.driver.state()
+	require.Zero(t, prompts)
+	input := unprepared.WithID()
+	require.NotEmpty(t, input.InputID)
+	fixture.driver.setPromptBlock()
 	entered, release, finished := fixture.driver.promptChannels()
 
 	done := make(chan error, 1)
 	go func() {
-		done <- wsClient.SendPrompt(context.Background(), fixture.ref, runtime.Input{
-			Content: []events.ContentBlock{events.Text("disconnect")},
-		}, nil)
+		done <- wsClient.SendPrompt(context.Background(), fixture.ref, input, nil)
 	}()
 	select {
 	case <-entered:
@@ -418,7 +424,14 @@ func TestClientConnectionCloseLeavesPromptOwnedByService(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("connection close canceled admitted Service work")
 	}
-	prompts, _, _, _ := fixture.driver.state()
+	reconnected := newInitializedWorkClient(t, fixture)
+	var receipt runtime.InputReceipt
+	require.Eventually(t, func() bool {
+		return reconnected.SendPrompt(t.Context(), fixture.ref, input, &receipt) == nil
+	}, time.Second, 10*time.Millisecond)
+	require.Equal(t, input.InputID, receipt.InputID)
+	require.Equal(t, "closed-input", receipt.Submission)
+	prompts, _, _, _ = fixture.driver.state()
 	require.Equal(t, 1, prompts)
 }
 

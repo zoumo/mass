@@ -6,6 +6,11 @@ directories before performing any in-place upgrade.
 
 ## Upgrade the per-user shared instance
 
+The in-place steps below are for compatible data formats only. For the release
+that moves from MASS JSON-RPC v4 to v6, follow the
+[fresh-directory cutover](#cut-over-from-mass-json-rpc-v4-to-v6) instead. Do not
+start the new shared daemon on the old `~/.massd/data`.
+
 1. Drain Sessions and stop all consumers that can launch the shared daemon.
    With the installed old binary, run `massd shared stop`. Do not proceed
    if shutdown cannot be confirmed; check `~/.massd/run/massd.log`.
@@ -20,6 +25,75 @@ directories before performing any in-place upgrade.
 
 Older embedded or standalone data is not imported by shared discovery.
 Any transfer from a different data layout is an external operation.
+
+## Cut over from MASS JSON-RPC v4 to v6
+
+This release changes both the wire protocol and the MASS storage identity.
+The v4 baseline uses SQLite authority format 4 or file MetaStore format 3.
+The v6 release requires SQLite authority format 5 or file format 4 and
+rejects the old formats without converting their records. There is no
+in-place upgrade of those MASS directories. The v5-to-v6 wire change alone
+does not require a storage cutover if the data already uses the new formats.
+See the [storage contract](../harness/bindings/storage.md).
+
+If you tested an earlier v6 candidate, preserve its original root or a full
+snapshot taken before the newer binary wrote to it. Earlier candidates that
+lack local working-directory recovery metadata reject Session records with
+that metadata on both backends, even when their format versions match. Run
+the earlier binary only against its untouched root or that pre-write snapshot,
+never against the newer writer's root.
+
+1. Pause intake from all clients and Triggers. Reconcile in-flight inputs and
+   delivery effects, then stop the old writers, Core, and `massd`. If using
+   the shared instance, stop its launching consumers first and confirm
+   shutdown with the old `massd shared stop`. Keep the old data directory
+   intact and make a consistent backup of the whole directory, including
+   metadata authority files and markers, SQLite sidecars, event WALs, and
+   cursor keys. Keep the matching binaries, configuration, credentials, and
+   any Core and Trigger state together. Back up native Agent stores separately
+   if you depend on their history.
+2. Start the matching v6 `massd` with a new empty absolute `dataDir` (or
+   `--data`) and the intended `metaStore.backend`. Do not copy old metadata
+   or WAL files into the new root or edit their version markers. For a
+   shared-instance upgrade that leaves `~/.massd/data` in place, run the new
+   daemon as a [standalone instance](../massd/README.md#configure-a-standalone-instance)
+   on a separate endpoint. Configure Core to
+   [connect explicitly](../superagent/README.md#connect-core-to-mass) to that
+   endpoint; do not use shared discovery during this cutover.
+3. Upgrade `massctl`, Go clients, Core, and other direct MASS RPC clients
+   together. Check `/readyz` and run `massctl runtime list` against the new
+   endpoint. Verify the defaults and recreate the needed custom Runtimes.
+   Create new Sessions for new work. Use fresh Core state configured for
+   this daemon and let Core create new SessionBindings as needed; keep old
+   bindings and Trigger queues with the old deployment. Verify required
+   bindings and their new MASS Session IDs before resuming intake.
+4. The old MASS Sessions, their event history, and input receipts remain in
+   the old directory; they do not carry over. If you need retained native
+   history in the new instance, use
+   [`session load`](../massd/README.md#retained-history-load) with a new MASS
+   Session name, the matching Runtime, and the native store and working
+   directory that can read the original native session. The ID supplied to
+   `load --session-id` is the **native** ID (`status.nativeId` in v6).
+   Use the new MASS ID (`status.sessionId`, also `metadata.uid`) for
+   `get`, `resume`, `handoff`, and other Session operations. Loading native
+   history is not a migration of MASS history, receipts, or bindings.
+5. To roll back, pause intake and stop the new clients and writers. Preserve
+   the new directories and reconcile any deliveries or changes to shared
+   native Agent state before restarting the old deployment. Use the old
+   binaries with their original directories, configuration, and endpoints.
+   Verify the old Session and binding identities and outstanding inputs
+   before reopening intake. Do not merge the two data directories or point
+   either release at the other's directory.
+
+For direct RPC clients, initialize with protocol version `6`; v4 and v5
+clients cannot initialize. Send a top-level `session` reference and optional
+`prompt` to `session/resume` and `session/handoff`. Handoff takes `target`
+without a client generation; resume keeps `systemPrompt` and
+`credentialRotation` as top-level options. Read the nested `session` snapshot
+and inspect `promptError`, `promptReceipt`, and `warnings` separately. Do not
+retry automatically or fall back to the old request shape. See the
+[Go client retry guidance](../massd/pkg/client/README.md#switch-the-current-session-target).
+Custom Runtime factories must implement `ValidateInitialInput` before startup.
 
 ## Upgrade MASS JSON-RPC from v3 to v4
 
@@ -109,12 +183,6 @@ preserves the old binding and its recovery receipts. Core rejects schemas throug
 40. Stop the old writer and retain its directory, including SQLite WAL files.
 Start the new binary with an empty directory. To roll back, stop the new writer
 and pair the original binary with its original directory.
-Upgrade massctl and RPC clients together with massd. Use the protocol version
-required by the target release at initialization. Clients that submit input
-with `session/resume` must check `initialInputError` and `initialInputReceipt`
-even when restoration succeeds.
-Use the [typed Go client](../massd/pkg/client/README.md#resume-a-session) for this result.
-Custom Runtime factories must implement `ValidateInitialInput` before startup.
 
 Update Issue and Ticket clients that rely on automatic Message expansion.
 Ticket work, supplements and replies now send IDs by default. Set `inline: true`

@@ -539,8 +539,9 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
     await detail.getByRole('button', { name: '发送' }).click()
     const sent = await receipt
     expect(sent.ok()).toBeTruthy()
-    expect(sent.request().postDataJSON()).toEqual({ action: 'prompt', text: `Offline workspace prompt for ${binding.role}` })
-    expect((await sent.json()).result).toBe('applied')
+    const body = sent.request().postDataJSON()
+    expect(body).toEqual({ action: 'prompt', text: `Offline workspace prompt for ${binding.role}`, inputId: expect.stringMatching(/^[A-Za-z0-9_-]{1,128}$/) })
+    expect(await sent.json()).toMatchObject({ result: 'applied', inputId: body.inputId })
     await expect(composer).toHaveValue('')
   }
 })

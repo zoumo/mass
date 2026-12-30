@@ -1198,7 +1198,7 @@ func RunRejectsIncompleteExecution(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			restoreDirectory(t, pristine, session)
 			test.mutate(t, session)
-			require.ErrorContains(t, verifyExecution(session, material, true), test.want)
+			require.ErrorContains(t, verifyExecution(session, material), test.want)
 		})
 	}
 }

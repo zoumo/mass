@@ -78,7 +78,9 @@ func ticket08Loaded(t *testing.T, kind, mode string) (*entrypointSuite, resource
 	s.Require().NoError(err, string(out))
 	var accepted resource.SessionLoadAccepted
 	s.Require().NoError(json.Unmarshal(out, &accepted))
-	ref := resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
+	s.Require().Equal(id, accepted.Session.Status.NativeID)
+	s.Require().NotEqual(id, ref.SessionID)
 	s.Require().NotEmpty(accepted.LoadID)
 	s.Eventually(func() bool {
 		var v resource.Session
@@ -304,7 +306,7 @@ func ticket08Released(t *testing.T, s *entrypointSuite, ref resource.SessionRef,
 		}
 	}
 	if kind == "claude" {
-		require.Contains(t, records[0].Args, "--resume="+ref.SessionID)
+		require.Contains(t, records[0].Args, "--resume="+fixture.ClaudeLoadID)
 	}
 	require.ErrorIs(t, syscall.Kill(records[0].PID, 0), syscall.ESRCH, "owned native process must be released and reaped")
 }

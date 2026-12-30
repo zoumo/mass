@@ -40,7 +40,13 @@ const configWriteBarrierPrefix = "config-fixture-write-barrier/"
 type ConfigNativePeer struct {
 	Archived      atomic.Bool
 	RejectArchive atomic.Bool
+	RejectOpen    atomic.Bool
 	RejectClose   atomic.Bool
+	HoldInterrupt atomic.Bool
+	ExtraThreads  atomic.Bool
+	ModelCatalog  atomic.Bool
+	HoldModelList atomic.Bool
+	EchoResumeCWD atomic.Bool
 	Session       runtime.Session
 	Kind, CWD, ID string
 	Executable    string
@@ -55,32 +61,49 @@ type ConfigNativePeer struct {
 	wg            sync.WaitGroup
 	acceptWG      sync.WaitGroup
 	trace         []string
+	resumeTurns   []map[string]any
 }
 
 func NewConfigNativePeer(t *testing.T, bin, kind string, version ...string) *ConfigNativePeer {
 	t.Helper()
-	return newConfigNativePeer(t, bin, kind, false, version...)
+	return NewConfigNativePeerAt(t, bin, kind, "", version...)
+}
+
+func NewConfigNativePeerAt(t *testing.T, bin, kind, cwd string, version ...string) *ConfigNativePeer {
+	t.Helper()
+	return newConfigNativePeer(t, bin, kind, cwd, "", false, version...)
+}
+
+func NewConfigNativePeerWithID(t *testing.T, bin, kind, cwd, id string) *ConfigNativePeer {
+	t.Helper()
+	return newConfigNativePeer(t, bin, kind, cwd, id, false)
 }
 
 func NewContextUsageNativePeer(t *testing.T, bin string) *ConfigNativePeer {
 	t.Helper()
-	return newConfigNativePeer(t, bin, "claude", true)
+	return newConfigNativePeer(t, bin, "claude", "", "", true)
 }
 
-func newConfigNativePeer(t *testing.T, bin, kind string, contextUsage bool, version ...string) *ConfigNativePeer {
+func newConfigNativePeer(t *testing.T, bin, kind, cwd, id string, contextUsage bool, version ...string) *ConfigNativePeer {
 	t.Helper()
-	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if cwd == "" {
+		cwd = t.TempDir()
+	}
+	cwd, err := filepath.EvalSymlinks(cwd)
 	require.NoError(t, err)
 	var listenConfig net.ListenConfig
 	listener, err := listenConfig.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	p := &ConfigNativePeer{Kind: kind, CWD: cwd, ID: "native-thread", Executable: bin, Listener: listener, Calls: make(chan ConfigNativeCall, 64), Opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}, contextUsage: contextUsage}
+	if id == "" {
+		id = "native-thread"
+		if kind == "claude" {
+			id = "33333333-3333-4333-8333-333333333333"
+		}
+	}
+	p := &ConfigNativePeer{Kind: kind, CWD: cwd, ID: id, Executable: bin, Listener: listener, Calls: make(chan ConfigNativeCall, 64), Opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}, contextUsage: contextUsage}
 	p.version = nativeclaude.MinimumCLIVersion
 	if len(version) > 0 {
 		p.version = version[0]
-	}
-	if kind == "claude" {
-		p.ID = "33333333-3333-4333-8333-333333333333"
 	}
 	p.acceptWG.Go(func() {
 		for {
@@ -132,15 +155,16 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			p.mu.Unlock()
 		}
 	}
-	thread := func() map[string]any {
+	thread := func(id string) map[string]any {
 		dir := "sessions"
 		if p.Archived.Load() {
 			dir = "archived_sessions"
 		}
-		return map[string]any{"path": "/synthetic/" + dir + "/main.jsonl", "id": p.ID, "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": p.CWD, "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
+		return map[string]any{"path": "/synthetic/" + dir + "/main.jsonl", "id": id, "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": p.CWD, "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
 	}
 	scan := bufio.NewScanner(conn)
 	startupSettings := p.Kind == "claude"
+	threadStarts := 0
 	for scan.Scan() {
 		raw := append([]byte(nil), scan.Bytes()...)
 		p.mu.Lock()
@@ -174,13 +198,18 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 		}
 		method, _ := v["method"].(string)
 		params, _ := v["params"].(map[string]any)
-		if responseID, ok := v["id"].(string); p.Kind == "codex" && method == "" && ok && strings.HasPrefix(responseID, configWriteBarrierPrefix) {
-			select {
-			case barrierReplies <- v:
-			case <-p.done:
-				return
+		if responseID, ok := v["id"].(string); p.Kind == "codex" && method == "" && ok {
+			if strings.HasPrefix(responseID, configWriteBarrierPrefix) {
+				select {
+				case barrierReplies <- v:
+				case <-p.done:
+					return
+				}
+				continue
 			}
-			continue
+			if _, result := v["result"]; result || v["error"] != nil {
+				continue
+			}
 		}
 		disconnect := func() { _ = conn.Close() }
 		respond := func(result any) { send(map[string]any{"id": v["id"], "result": result}) }
@@ -235,11 +264,65 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 		case "initialized":
 		case "config/read":
 			respond(testpeer.CodexConfigReadResult())
+		case "model/list":
+			if p.HoldModelList.Load() {
+				continue
+			}
+			if !p.ModelCatalog.Load() {
+				send(map[string]any{"id": v["id"], "error": map[string]any{"code": -32601, "message": "unknown method"}})
+				continue
+			}
+			respond(map[string]any{"data": []any{
+				map[string]any{"model": "codex-choice", "isDefault": true, "supportedReasoningEfforts": []any{
+					map[string]any{"reasoningEffort": "medium"}, map[string]any{"reasoningEffort": "high"},
+				}},
+			}})
+		case "list_models":
+			if !p.ModelCatalog.Load() {
+				send(map[string]any{"type": "control_response", "response": map[string]any{
+					"subtype": "error", "request_id": v["request_id"], "error": "Unsupported control request subtype",
+				}})
+				continue
+			}
+			respond(map[string]any{"models": []any{
+				map[string]any{"value": "claude-choice", "supportsEffort": true, "supportedEffortLevels": []string{"low", "high"}},
+				map[string]any{"value": "default", "supportsEffort": true, "supportedEffortLevels": []string{"low"}},
+				map[string]any{"value": "claude-no-effort", "supportsEffort": false},
+				map[string]any{"value": "claude-unlisted-efforts", "supportsEffort": true},
+			}})
 		case "thread/start", "thread/resume":
-			respond(map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": p.CWD, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
-			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": p.ID, "status": map[string]any{"type": "idle"}}})
+			if p.RejectOpen.Load() {
+				reject()
+				continue
+			}
+			id := p.ID
+			if method == "thread/start" {
+				threadStarts++
+				if p.ExtraThreads.Load() && threadStarts > 1 {
+					id = fmt.Sprintf("%s-%d", p.ID, threadStarts)
+				}
+			}
+			cwd := any(p.CWD)
+			if method == "thread/resume" && p.EchoResumeCWD.Load() {
+				cwd = params["cwd"]
+			}
+			reply := map[string]any{"thread": thread(id), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": cwd, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}}
+			if method == "thread/resume" && params["initialTurnsPage"] != nil {
+				p.mu.Lock()
+				turns := p.resumeTurns
+				p.mu.Unlock()
+				if turns != nil {
+					reply["initialTurnsPage"] = map[string]any{"data": turns, "nextCursor": nil}
+				}
+			}
+			respond(reply)
+			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}}})
 		case "thread/read":
-			respond(map[string]any{"thread": thread()})
+			id, _ := params["threadId"].(string)
+			if !p.ExtraThreads.Load() || id == "" {
+				id = p.ID
+			}
+			respond(map[string]any{"thread": thread(id)})
 		case "thread/archive", "thread/unarchive":
 			if p.RejectArchive.Load() || params["threadId"] != p.ID {
 				reject()
@@ -247,12 +330,20 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			}
 			p.Archived.Store(method == "thread/archive")
 			if method == "thread/unarchive" {
-				respond(map[string]any{"thread": thread()})
+				respond(map[string]any{"thread": thread(p.ID)})
 			} else {
 				respond(map[string]any{})
 			}
-		case "turn/interrupt":
-			respond(map[string]any{})
+		case "turn/interrupt", "interrupt":
+			if !p.HoldInterrupt.Load() {
+				respond(map[string]any{})
+				continue
+			}
+			select {
+			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Reject: reject}:
+			case <-p.done:
+				return
+			}
 		case "thread/unsubscribe":
 			if p.RejectClose.Load() {
 				reject()
@@ -295,7 +386,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 				}
 			}
 			select {
-			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Notify: func(method string, params any) {
+			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Emit: send, Notify: func(method string, params any) {
 				send(map[string]any{"method": method, "params": params})
 			}, Reject: reject, RejectCode: func(code int) {
 				send(map[string]any{"id": v["id"], "error": map[string]any{"code": code, "message": "SECRET native rejection"}})
@@ -305,8 +396,6 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			case <-p.done:
 				return
 			}
-		case "interrupt":
-			respond(map[string]any{})
 		default:
 			panic(fmt.Sprintf("unexpected %s method %s", p.Kind, method))
 		}
@@ -328,4 +417,10 @@ func (p *ConfigNativePeer) Trace() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.trace)
+}
+
+func (p *ConfigNativePeer) SetCodexResumeTurns(turns ...map[string]any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.resumeTurns = turns
 }

@@ -3,9 +3,11 @@ package claude
 
 import (
 	"context"
+	"slices"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
+	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -35,6 +37,29 @@ type Factory struct {
 	MeterProvider  metric.MeterProvider
 }
 
+type effortCatalogCore struct {
+	*agentrelay.Core
+	modelProbe nativeclaude.Options
+}
+
+func (core *effortCatalogCore) ModelEffortUnsupported(ctx context.Context, model, effort string) bool {
+	models, err := nativeclaude.ListModels(ctx, core.modelProbe)
+	if err != nil {
+		return false
+	}
+	found := false
+	for _, entry := range models {
+		if entry.Value != model {
+			continue
+		}
+		if entry.SupportsEffort && (len(entry.SupportedEffortLevels) == 0 || slices.Contains(entry.SupportedEffortLevels, effort)) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 func (Factory) ValidateInitialInput(input runtime.Input) error { return validateClaudeInput(input) }
 
 func (Factory) Validate(c runtime.Config) error { _, err := parse(c); return err }
@@ -53,14 +78,26 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		return nil, err
 	}
 
+	launchDir := o.Dir
+	if launchDir != "" {
+		launchDir, err = agentrelay.ResolveLocalCwd(launchDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args := slices.DeleteFunc(slices.Clone(o.Args), func(arg string) bool { return arg == "--replay-user-messages=false" })
+	replayUserMessages := len(args) == len(o.Args)
+	launch := &agentclaude.LaunchOptions{Executable: o.Executable, Args: args, Dir: launchDir, Env: o.LaunchEnvironment(environment, "claude")}
 	provider := agentclaude.New(agentclaude.Config{
-		Launch:                 &agentclaude.LaunchOptions{Executable: o.Executable, Args: o.Args, Dir: o.Dir, Env: o.LaunchEnvironment(environment, "claude")},
+		Launch:                 launch,
+		ReplayUserMessages:     replayUserMessages,
 		DisableContextSampling: o.ContextSampling == runtime.ContextSamplingDisabled,
 		TracerProvider:         f.TracerProvider,
 		MeterProvider:          f.MeterProvider,
 	})
-	return agentrelay.NewCore(provider, agentrelay.Options{
-		Validate: validateClaudeInput,
+	core := agentrelay.NewCore(provider, agentrelay.Options{
+		Validate:       validateClaudeInput,
+		LocalWorkspace: &agentrelay.LocalWorkspace{LaunchDir: o.Dir, PinnedLaunchDir: launchDir},
 		Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
 			config, err := claudeMCPServers(spec.MCPServers, environment)
 			options.MCPServers = config.servers
@@ -71,7 +108,10 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 			return provider.ResumeWithSystemPromptSnapshot(ctx, options, false)
 		},
 		KeepNativeRaw: true,
-	}), nil
+	})
+	return &effortCatalogCore{Core: core, modelProbe: nativeclaude.Options{
+		CLIPath: launch.Executable, Args: launch.Args, WorkDir: launch.Dir, Env: launch.Env,
+	}}, nil
 }
 
 func validateClaudeInput(input runtime.Input) error {

@@ -61,12 +61,14 @@ For a consistent backup, stop the writer and copy the directory with its layout 
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
+For the v4-to-v6 release, follow the [fresh-directory cutover](../docs/upgrading.md#cut-over-from-mass-json-rpc-v4-to-v6).
+
 For the current RuntimeCore, `launch`/`connect` configuration, `envPolicy` removal, and WAL schema upgrade, follow [Cut over to RuntimeCore, launch and connect config, and current WAL](../docs/upgrading.md#cut-over-to-runtimecore-launch-and-connect-config-and-current-wal).
 See [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools) and [earlier `massd` upgrades](../docs/upgrading.md#massd-upgrades) for the `archived` Session check, the SQLite format upgrade, and the WebSocket route change.
 
 ## Operate a Session
 
-Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover operations. Use `bin/massctl session get review -n demo` to read a Session by name, or `bin/massctl session get "$SESSION_ID"` to read it by its raw native ID.
+Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover operations. Use `bin/massctl session get review -n demo` to read a Session by name, or `bin/massctl session get "$SESSION_ID"` to read it by its MASS ID (`status.sessionId`), not its native ID.
 
 Install and sign in to the native Agent CLI in the daemon environment. Use an absolute `--cwd` on the Agent host. To observe a newly created Session, start `massctl session watch` and wait for `subscription.ready` on stderr before sending input. Use `session history` to read committed events and `--after` to continue with the returned cursor. Closing a watch or ending an RPC wait leaves admitted work running.
 
@@ -81,6 +83,8 @@ Use the [Go client](pkg/client/README.md) to answer a current interaction. The [
 Standalone and ordinary shared `massd` check for missing `codex` and `claude` Runtimes before serving, then five minutes after each scan finishes. A missing name is added as an editable, stopped Runtime with `fullAccess` only if the daemon discovers a trusted CLI with a supported version. The check runs the CLI's version command, not a Session, and does not save the resolved path or version. Existing names are left alone, including after uninstalling a CLI. Deleting a default Runtime while the CLI is still discoverable lets a later scan recreate it with a new UID and default permissions. Use `massctl runtime list` to check which names are available.
 
 An empty `RuntimeConfig` launches the selected CLI on the daemon host. Codex defaults to `app-server` over stdio. Both Codex and Claude accept a `launch` object with an absolute `executable`, optional absolute `dir`, `args`, `env` and `envFrom`. Without `executable`, each cold start rechecks the first matching entry on the daemon's `PATH` for trust, without an extra discovery version probe. If a GUI or service did not inherit a new PATH directory, restart the daemon with the updated environment or configure a trusted absolute executable yourself. `--executable` selects launch mode and preserves other launch fields.
+
+MASS requests Claude's native user-message replay on new attachments. A confirmed replay of a MASS input displays the original question, not any handoff background. A successful send without a matching observation does not establish a native user message. To opt out, set `launch.args` to include `--replay-user-messages=false` and start a new Runtime run. Opting out can leave inputs absent from ordinary chat history when the SDK cannot verify that the CLI operates without echoes.
 
 Codex can also launch a listener or connect to an existing server. Use one mode per configuration. A listener accepts an absolute Unix socket URL or a loopback IP with a port and no path. Set `listen` directly and omit transport flags from `args`. Connections accept Unix sockets, loopback WS and verified WSS. Omit user information, queries and fragments. Stopping a connected Runtime closes its connection and leaves the external server running. Session paths refer to the Agent host.
 

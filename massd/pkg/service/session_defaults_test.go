@@ -232,7 +232,8 @@ func TestSessionDefaultsAreReappliedOnResume(t *testing.T) {
 	original, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "resume"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-		Status:   resource.SessionStatus{SessionID: "native-resume", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID("native-resume"), NativeID: "native-resume", State: "offline"},
+		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
 
@@ -337,7 +338,8 @@ func TestResumeCredentialRotation(t *testing.T) {
 		Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work", MCPServers: &[]runtime.MCPServer{
 			server("core", path), server("relay", path), other,
 		}}},
-		Status: resource.SessionStatus{SessionID: "native-resume", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID("native-resume"), NativeID: "native-resume", State: "offline"},
+		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: original.Status.SessionID}

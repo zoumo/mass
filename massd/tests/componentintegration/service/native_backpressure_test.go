@@ -60,12 +60,12 @@ func TestNativeDeliveryBackpressure(t *testing.T) {
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(ctx, "agent")
 			require.NoError(t, err)
-			_, err = svc.CreateSession(ctx, resource.Session{
+			created, err := svc.CreateSession(ctx, resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: "slow"},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
 			})
 			require.NoError(t, err)
-			ref := resource.SessionRef{SessionID: "slow"}
+			ref := resource.SessionRef{SessionID: created.Status.SessionID}
 			require.Eventually(t, func() bool {
 				session, err := svc.GetSession(ref)
 				return err == nil && session.Status.State == events.Idle
@@ -169,11 +169,11 @@ func TestNativeDeliveryBackpressure(t *testing.T) {
 				require.Empty(t, sub.Events(), "unexpected duplicate or diagnostic")
 				require.NoError(t, sub.Err())
 			}
-			_, tail, err := st.Events.CommittedBounds("slow", "")
+			_, tail, err := st.Events.CommittedBounds(ref.SessionID, "")
 			require.NoError(t, err)
 			require.EqualValues(t, len(facts), tail)
 			for i, want := range facts {
-				got, err := st.Events.ReadCommitted("slow", uint64(i+1))
+				got, err := st.Events.ReadCommitted(ref.SessionID, uint64(i+1))
 				require.NoError(t, err)
 				require.Equal(t, want.EventID, got.EventID)
 				require.Equal(t, want.Payload(), got.Payload())

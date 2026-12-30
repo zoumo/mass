@@ -31,6 +31,7 @@ type walRef struct {
 type walState struct {
 	end       uint64
 	last      string
+	publicTip walPosition
 	tailBytes int64
 	prefix    [sha256.Size]byte
 }

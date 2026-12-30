@@ -59,13 +59,17 @@ func TestTestenvRuntimeSockets(t *testing.T) {
 	require.Equal(t, issueRuntime, config.Sessions.Issue.RuntimeRef)
 	require.Equal(t, ticketRuntime, config.Sessions.Ticket.Templates[0].RuntimeRef)
 	refs := map[string]string{"issue": config.Sessions.Issue.RuntimeRef, "ticket": config.Sessions.Ticket.Templates[0].RuntimeRef}
+	publicIDs := make(map[string]string, len(refs))
 	for role, ref := range refs {
 		var session resource.Session
 		require.NoError(t, rpc.CreateSession(ctx, resource.Session{
 			Metadata: resource.Metadata{Namespace: env.Namespace, Name: role},
 			Spec:     resource.SessionSpec{RuntimeRef: ref, SessionSpec: runtime.SessionSpec{Cwd: env.Root}},
 		}, &session))
-		require.Equal(t, role+"-peer", session.Status.SessionID)
+		require.Equal(t, role+"-peer", session.Status.NativeID)
+		require.NotEmpty(t, session.Status.SessionID)
+		require.NotEqual(t, session.Status.NativeID, session.Status.SessionID)
+		publicIDs[role] = session.Status.SessionID
 		require.Equal(t, ref, session.Spec.RuntimeRef)
 	}
 	env.StopSupervisor()
@@ -74,7 +78,8 @@ func TestTestenvRuntimeSockets(t *testing.T) {
 	for role, path := range map[string]string{"issue": issue, "ticket": ticket} {
 		var session resource.Session
 		require.NoError(t, rpc.GetSession(ctx, resource.SessionRef{Namespace: env.Namespace, Name: role}, &session))
-		require.Equal(t, role+"-peer", session.Status.SessionID)
+		require.Equal(t, publicIDs[role], session.Status.SessionID)
+		require.Equal(t, role+"-peer", session.Status.NativeID)
 		require.Equal(t, refs[role], session.Spec.RuntimeRef)
 		dialer := websocket.Dialer{HandshakeTimeout: time.Second, NetDialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", path)

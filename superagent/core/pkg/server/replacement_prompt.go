@@ -126,7 +126,7 @@ func (s *Store) replacementPrompt(ctx context.Context, tx *sql.Tx, next sessionp
 		confirmed, uncertain := false, false
 		for _, attempt := range history {
 			switch {
-			case attempt.Outcome == "delivered" || attempt.ConfirmedBy == "history":
+			case attempt.Outcome == "delivered" || attempt.ConfirmedBy == "history" || attempt.ConfirmedBy == "input_evidence":
 				confirmed = true
 			case deliveryStatus(attempt.Outcome, attempt.ObservationGap) == "dispatching":
 				uncertain = true
@@ -173,7 +173,7 @@ func safeReplacementInput(attempts string) bool {
 		return false
 	}
 	for _, attempt := range history {
-		if attempt.DeferredBy != "" || attempt.ConfirmedBy == "history" || deliveryStatus(attempt.Outcome, attempt.ObservationGap) != "pending" {
+		if attempt.DeferredBy != "" || attempt.ConfirmedBy != "" || deliveryStatus(attempt.Outcome, attempt.ObservationGap) != "pending" {
 			return false
 		}
 	}

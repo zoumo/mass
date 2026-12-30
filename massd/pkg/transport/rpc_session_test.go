@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -343,17 +344,17 @@ func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
 	fixture.driver.mu.Unlock()
 	require.Equal(t, 1, closes)
 
-	const start = `{` + ref + `,"input":{`
-	const input = `"initialInput":{"content":[{"type":"text","text":"hello"}]}`
-	reject("input", "session/resume", `{`+ref+`,"Input":{`+input+`}}`)
-	reject("removed-archive-guard", "session/resume", start+`"requireUnarchived":true,`+input+`}}`)
-	reject("prompt", "session/resume", start+`"SystemPrompt":"hello"}}`)
-	reject("initial", "session/resume", start+`"InitialInput":{"content":[{"type":"text","text":"hello"}]}}}`)
-	reject("content", "session/resume", start+`"initialInput":{"Content":[{"type":"text","text":"hello"}]}}}`)
-	reject("block", "session/resume", start+`"initialInput":{"content":[{"type":"text","Text":"hello"}]}}}`)
-	reject("annotations", "session/resume", start+`"initialInput":{"content":[{"type":"text","text":"hello","annotations":{"Priority":0.5}}]}}}`)
-	reject("resource", "session/resume", start+`"initialInput":{"content":[{"type":"resource","resource":{"URI":"file:///note","text":"hello"}}]}}}`)
-	reject("icon", "session/resume", start+`"initialInput":{"content":[{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"Src":"https://example.org/icon.png"}]}]}}}`)
+	const start = `{` + ref + `,`
+	const prompt = `"prompt":{"content":[{"type":"text","text":"hello"}]}`
+	reject("legacy-input", "session/resume", start+`"input":{"initialInput":{"content":[{"type":"text","text":"legacy"}]}}}`)
+	reject("removed-archive-guard", "session/resume", start+`"requireUnarchived":true,`+prompt+`}`)
+	reject("system-prompt", "session/resume", start+`"SystemPrompt":"hello"}`)
+	reject("prompt", "session/resume", start+`"Prompt":{"content":[{"type":"text","text":"hello"}]}}`)
+	reject("content", "session/resume", start+`"prompt":{"Content":[{"type":"text","text":"hello"}]}}`)
+	reject("block", "session/resume", start+`"prompt":{"content":[{"type":"text","Text":"hello"}]}}`)
+	reject("annotations", "session/resume", start+`"prompt":{"content":[{"type":"text","text":"hello","annotations":{"Priority":0.5}}]}}`)
+	reject("resource", "session/resume", start+`"prompt":{"content":[{"type":"resource","resource":{"URI":"file:///note","text":"hello"}}]}}`)
+	reject("icon", "session/resume", start+`"prompt":{"content":[{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"Src":"https://example.org/icon.png"}]}]}}`)
 
 	sendCall(t, conn, "get", "session/get", `{`+ref+`}`)
 	got := readRPC(t, conn)
@@ -366,18 +367,18 @@ func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
 	require.Zero(t, inputs)
 
 	sendCall(t, conn, "resume", "session/resume", start+`
-		"initialInput":{"content":[
+		"prompt":{"content":[
 			{"type":"text","text":"hello","annotations":{"priority":0.5}},
 			{"type":"resource","resource":{"uri":"file:///note","text":"hello","mimeType":"text/plain"}},
 			{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"src":"https://example.org/icon.png"}]}
 		]}
-	}}`)
+	}`)
 	response := readRPC(t, conn)
 	require.Nil(t, response.Error)
-	var resumed resource.SessionResumed
+	var resumed resource.SessionTransition
 	require.NoError(t, json.Unmarshal(response.Result, &resumed))
 	require.False(t, resumed.Spec.Archived)
-	require.NotNil(t, resumed.InitialInputReceipt)
+	require.NotNil(t, resumed.PromptReceipt)
 }
 
 func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
@@ -404,14 +405,18 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Equal(t, "demo", created.Metadata.Namespace)
 	require.Equal(t, "one", created.Metadata.Name)
 	require.NotEmpty(t, created.Status.SessionID)
+	require.Equal(t, created.Metadata.UID, created.Status.SessionID)
+	require.Equal(t, "native/1 ?#", created.Status.NativeID)
+	require.NotEqual(t, created.Status.NativeID, created.Status.SessionID)
 	require.Equal(t, &agent.EffectiveTools{}, created.Status.EffectiveTools)
 	require.NotNil(t, created.InitialInputReceipt)
-	require.Equal(t, "create-submission", created.InitialInputReceipt.Submission)
+	require.Equal(t, "resume-submission", created.InitialInputReceipt.Submission)
+	require.NotEmpty(t, created.InitialInputReceipt.InputID)
 	require.Equal(t, runtime.Bool(true), created.InitialInputReceipt.Acceptance.Sent)
 	fixture.driver.mu.Lock()
-	require.Len(t, fixture.driver.openInputs, 1)
-	require.NotNil(t, fixture.driver.openInputs[0].Content[0].Text)
-	require.Equal(t, "explicit create", fixture.driver.openInputs[0].Content[0].Text.Text)
+	require.Empty(t, fixture.driver.openInputs)
+	require.Len(t, fixture.driver.resumeInputs, 1)
+	require.Equal(t, "explicit create", fixture.driver.resumeInputs[0].Content[0].Text.Text)
 	fixture.driver.mu.Unlock()
 
 	sendCall(t, conn, "create-empty", "session/create", `{
@@ -419,7 +424,7 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	}`)
 	require.Nil(t, readRPC(t, conn).Error)
 	fixture.driver.mu.Lock()
-	require.Equal(t, 1, fixture.driver.plainOpens)
+	require.Equal(t, 2, fixture.driver.plainOpens)
 	fixture.driver.mu.Unlock()
 
 	sendCall(t, conn, "get-id", "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
@@ -463,23 +468,32 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	sendCall(t, conn, "archive-before-resume", "session/archive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "resume-input", "session/resume", fmt.Sprintf(`{
+	resumeParams := fmt.Sprintf(`{
 		"session":{"sessionId":%q},
-		"input":{"initialInput":{"content":[{"type":"text","text":"explicit resume"}]}}
-	}`, created.Status.SessionID))
+		"prompt":{"content":[{"type":"text","text":"explicit resume"}]}
+	}`, created.Status.SessionID)
+	sendCall(t, conn, "resume-input", "session/resume", resumeParams)
 	resumedResponse := readRPC(t, conn)
 	require.Nil(t, resumedResponse.Error)
-	var resumed resource.SessionResumed
+	var resumed resource.SessionTransition
 	require.NoError(t, json.Unmarshal(resumedResponse.Result, &resumed))
 	require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
 	require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+	require.Equal(t, created.Status.NativeID, resumed.Status.NativeID)
 	require.False(t, resumed.Spec.Archived)
-	require.NotNil(t, resumed.InitialInputReceipt)
-	require.Equal(t, "resume-submission", resumed.InitialInputReceipt.Submission)
+	require.NotNil(t, resumed.PromptReceipt)
+	require.Equal(t, "resume-submission", resumed.PromptReceipt.Submission)
+	require.True(t, runtime.ValidInputID(resumed.PromptReceipt.InputID))
+	var resumeFields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(resumedResponse.Result, &resumeFields))
+	require.Len(t, resumeFields, 2)
+	require.Contains(t, resumeFields, "session")
+	require.Contains(t, resumeFields, "promptReceipt")
+	t.Logf("resume params: %s; result: %s", resumeParams, resumedResponse.Result)
 	fixture.driver.mu.Lock()
-	require.Len(t, fixture.driver.resumeInputs, 1)
-	require.NotNil(t, fixture.driver.resumeInputs[0].Content[0].Text)
-	require.Equal(t, "explicit resume", fixture.driver.resumeInputs[0].Content[0].Text.Text)
+	require.Len(t, fixture.driver.resumeInputs, 2)
+	require.Equal(t, "explicit resume", fixture.driver.resumeInputs[1].Content[0].Text.Text)
+	require.Equal(t, resumed.PromptReceipt.InputID, fixture.driver.resumeInputs[1].InputID)
 	fixture.driver.mu.Unlock()
 
 	event, err := events.NewEvent(events.EventBase{
@@ -523,25 +537,115 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	sendCall(t, conn, "close-id", "session/close", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
 	sendCall(t, conn, "resume-plain", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
-	require.Nil(t, readRPC(t, conn).Error)
+	plain := readRPC(t, conn)
+	require.Nil(t, plain.Error)
+	require.NoError(t, json.Unmarshal(plain.Result, &resumed))
+	var plainFields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(plain.Result, &plainFields))
+	require.Len(t, plainFields, 1)
+	require.Contains(t, plainFields, "session")
 	fixture.driver.mu.Lock()
+	require.Len(t, fixture.driver.resumeInputs, 2)
 	require.Equal(t, 2, fixture.driver.plainResumes)
 	fixture.driver.mu.Unlock()
+
+	fixedParams := fmt.Sprintf(`{"session":{"sessionId":%q},"prompt":{"content":[{"type":"text","text":"fixed resume"}],"inputId":"resume-fixed"}}`, created.Status.SessionID)
+	var firstReceipt *runtime.InputReceipt
+	for _, requestID := range []string{"fixed-resume", "retry-resume"} {
+		sendCall(t, conn, requestID, "session/resume", fixedParams)
+		response := readRPC(t, conn)
+		require.Nil(t, response.Error)
+		var transition resource.SessionTransition
+		require.NoError(t, json.Unmarshal(response.Result, &transition))
+		require.Nil(t, transition.PromptError)
+		require.NotNil(t, transition.PromptReceipt)
+		require.Equal(t, "resume-fixed", transition.PromptReceipt.InputID)
+		if firstReceipt == nil {
+			firstReceipt = transition.PromptReceipt
+		}
+		require.Equal(t, firstReceipt, transition.PromptReceipt)
+	}
+	fixture.driver.mu.Lock()
+	defer fixture.driver.mu.Unlock()
+	require.Len(t, fixture.driver.resumeInputs, 3)
+	require.Equal(t, "resume-fixed", fixture.driver.resumeInputs[2].InputID)
+	t.Log("resume fixed inputId: identical receipts; one additional driver send")
+}
+
+func TestRPCSessionResumeRejectsExplicitInvalidPromptID(t *testing.T) {
+	for _, example := range []struct {
+		name string
+		id   string
+	}{
+		{"null", "null"},
+		{"empty", `""`},
+		{"number", "42"},
+		{"invalid-character", `"bad id"`},
+		{"too-long", strconv.Quote(strings.Repeat("a", 129))},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			fixture := newSessionRPCFixture(t, false)
+			conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+			require.Nil(t, readRPC(t, conn).Error)
+			sendCall(t, conn, "create", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"one"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+			require.Nil(t, readRPC(t, conn).Error)
+			const ref = `{"session":{"namespace":"demo","name":"one"}}`
+			sendCall(t, conn, "archive", "session/archive", ref)
+			require.Nil(t, readRPC(t, conn).Error)
+			sendCall(t, conn, "before", "session/get", ref)
+			before := readRPC(t, conn)
+			require.Nil(t, before.Error)
+			require.Contains(t, string(before.Result), `"archived":true`)
+			require.Contains(t, string(before.Result), `"state":"offline"`)
+
+			params := fmt.Sprintf(`{"session":{"namespace":"demo","name":"one"},"prompt":{"content":[{"type":"text","text":"must not send"}],"inputId":%s}}`, example.id)
+			sendCall(t, conn, "invalid", "session/resume", params)
+			response := readRPC(t, conn)
+			sendCall(t, conn, "after", "session/get", ref)
+			after := readRPC(t, conn)
+			require.Nil(t, after.Error)
+			fixture.driver.mu.Lock()
+			resumes, prompts := fixture.driver.plainResumes, fixture.driver.prompts
+			fixture.driver.mu.Unlock()
+			encodedError, err := json.Marshal(response.Error)
+			require.NoError(t, err)
+			t.Logf("resume params=%s error=%s result=%s resumes=%d sends=%d snapshotUnchanged=%t", params, encodedError, response.Result, resumes, prompts, string(before.Result) == string(after.Result))
+			require.NotNil(t, response.Error)
+			require.EqualValues(t, -32602, response.Error.Code)
+			require.Contains(t, []string{"", "null"}, string(response.Result))
+			require.JSONEq(t, string(before.Result), string(after.Result))
+			require.Zero(t, resumes)
+			require.Zero(t, prompts)
+		})
+	}
+}
+
+func rpcTestSessionID(nativeID string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(nativeID)).String()
+}
+
+func rpcFixtureOwner(t *testing.T, fixture *sessionRPCFixture) resource.SessionRecovery {
+	t.Helper()
+	owner, err := fixture.store.Meta.GetRuntime("agent")
+	require.NoError(t, err)
+	return resource.SessionRecovery{RuntimeUID: owner.Metadata.UID}
 }
 
 func TestRPCSessionHistoryDirection(t *testing.T) {
+	sessionID := rpcTestSessionID("history")
 	fixture := newSessionRPCFixture(t, false)
 	_, err := fixture.store.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "history"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-		Status:   resource.SessionStatus{SessionID: "history", State: events.SessionState("offline")},
+		Status:   resource.SessionStatus{SessionID: sessionID, NativeID: "history", State: events.SessionState("offline")},
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "legacy-empty", "session/history", `{"session":{"sessionId":"history"}}`)
+	sendCall(t, conn, "legacy-empty", "session/history", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
 	legacy := readRPC(t, conn)
 	require.Nil(t, legacy.Error)
 	require.JSONEq(t, `{"events":[],"syncedEventId":null}`, string(legacy.Result))
@@ -550,7 +654,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	readPage := func(request string) store.HistoryPage {
 		t.Helper()
 		pageID++
-		sendCall(t, conn, fmt.Sprintf("history-%d", pageID), "session/history", `{"session":{"sessionId":"history"},"query":`+request+`}`)
+		sendCall(t, conn, fmt.Sprintf("history-%d", pageID), "session/history", fmt.Sprintf(`{"session":{"sessionId":%q},"query":%s}`, sessionID, request))
 		response := readRPC(t, conn)
 		require.Nil(t, response.Error)
 		var page store.HistoryPage
@@ -564,15 +668,15 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	facts := make([]events.SessionEvent, 2)
 	for i := range facts {
 		facts[i], err = events.NewEvent(events.EventBase{
-			EventID: uuid.NewString(), Namespace: "demo", SessionName: "history", SessionID: "history",
+			EventID: uuid.NewString(), Namespace: "demo", SessionName: "history", SessionID: sessionID,
 			ItemID: fmt.Sprintf("history-%d", i), Time: time.Unix(100, 0).UTC(),
 		}, events.AgentMessage{MessageID: "history", Content: []events.ContentBlock{events.Text("stored")}}, events.NewSource())
 		require.NoError(t, err)
 	}
-	_, err = fixture.store.Events.Append("history", facts)
+	_, err = fixture.store.Events.Append(sessionID, facts)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		progress, err := fixture.store.Events.GetSyncProgress("history")
+		progress, err := fixture.store.Events.GetSyncProgress(sessionID)
 		return err == nil && progress != nil && *progress == facts[1].EventID
 	}, 3*time.Second, 10*time.Millisecond)
 
@@ -589,10 +693,10 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	require.NotEmpty(t, desc.Next)
 	revision := facts[0]
 	revision.EventID = uuid.NewString()
-	_, err = fixture.store.Events.Append("history", []events.SessionEvent{revision})
+	_, err = fixture.store.Events.Append(sessionID, []events.SessionEvent{revision})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		progress, err := fixture.store.Events.GetSyncProgress("history")
+		progress, err := fixture.store.Events.GetSyncProgress(sessionID)
 		return err == nil && progress != nil && *progress == revision.EventID
 	}, 3*time.Second, 10*time.Millisecond)
 	tail := readPage(fmt.Sprintf(`{"order":"asc","after":%q}`, asc.ResumeAfter))
@@ -604,7 +708,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	require.Empty(t, older.ResumeAfter)
 
 	sendCall(t, conn, "wrong-direction", "session/history",
-		fmt.Sprintf(`{"session":{"sessionId":"history"},"query":{"order":"asc","after":%q}}`, desc.Next))
+		fmt.Sprintf(`{"session":{"sessionId":%q},"query":{"order":"asc","after":%q}}`, sessionID, desc.Next))
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
 }
 
@@ -616,13 +720,14 @@ func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 	_, err := fixture.store.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "detached"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-		Status:   resource.SessionStatus{SessionID: "detached", State: events.Unknown},
+		Status:   resource.SessionStatus{SessionID: rpcTestSessionID("detached"), NativeID: "detached", State: events.Unknown},
+		Recovery: rpcFixtureOwner(t, fixture),
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "resume", "session/resume", `{"session":{"sessionId":"detached"}}`)
+	sendCall(t, conn, "resume", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, rpcTestSessionID("detached")))
 	response := readRPC(t, conn)
 	requireRPCError(t, response, -32000, `"resume"`, runtime.ResumeReasonRecoveryMaterialMissing)
 	require.Empty(t, response.Result)
@@ -712,10 +817,10 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "list unknown page field", method: "session/list", params: `{"query":{"page":{"kind":"one"}}}`},
 		{name: "list zero limit", method: "session/list", params: `{"query":{"page":{"limit":0}}}`},
 		{name: "resume null input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":null}`},
-		{name: "resume null system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":null}}`},
-		{name: "resume lone surrogate in system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":"\ud800"}}`},
-		{name: "resume null initial input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"initialInput":null}}`},
-		{name: "resume unknown input field", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"input":"text"}}`},
+		{name: "resume null system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"systemPrompt":null}`},
+		{name: "resume lone surrogate in system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"systemPrompt":"\ud800"}`},
+		{name: "resume null initial input", method: "session/resume", params: `{"session":{"sessionId":"native"},"prompt":null}`},
+		{name: "resume unknown input field", method: "session/resume", params: `{"session":{"sessionId":"native"},"prompt":{"input":"text"}}`},
 		{name: "close unknown field", method: "session/close", params: `{"session":{"sessionId":"native"},"wait":true}`},
 		{name: "load missing input", method: "session/load", params: `{}`},
 		{name: "load null input", method: "session/load", params: `{"input":null}`},
@@ -736,7 +841,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "history empty order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":""}}`},
 		{name: "history numeric order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":1}}`},
 		{name: "history null order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":null}}`},
-		{name: "rotation with explicit input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"credentialRotation":{},"initialInput":{"content":[{"type":"text","text":"once"}]}}}`},
+		{name: "rotation with explicit input", method: "session/resume", params: `{"session":{"sessionId":"native"},"credentialRotation":{},"prompt":{"content":[{"type":"text","text":"once"}]}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id := "invalid-" + test.name
@@ -877,7 +982,9 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	var receipt resource.SessionLoadAccepted
 	require.NoError(t, json.Unmarshal(accepted.Result, &receipt))
 	require.NotEmpty(t, receipt.LoadID)
-	require.Equal(t, "native/load ?#", receipt.Session.Status.SessionID)
+	require.Equal(t, "native/load ?#", receipt.Session.Status.NativeID)
+	require.Equal(t, receipt.Session.Metadata.UID, receipt.Session.Status.SessionID)
+	require.NotEqual(t, receipt.Session.Status.NativeID, receipt.Session.Status.SessionID)
 	require.Equal(t, map[string]string{"notes": "  imported\n"}, receipt.Session.Metadata.Annotations)
 	require.Equal(t, map[string]string{"example.org/source": "native"}, receipt.Session.Metadata.Labels)
 	require.Equal(t, events.SessionState("opening"), receipt.Session.Status.State)
@@ -898,8 +1005,12 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	require.NoError(t, json.Unmarshal(duringLoad.Result, &loaded))
 	require.Equal(t, receipt.Session.Metadata.Annotations, loaded.Metadata.Annotations)
 	require.Equal(t, receipt.Session.Metadata.Labels, loaded.Metadata.Labels)
+	require.Equal(t, receipt.Session.Status.SessionID, loaded.Status.SessionID)
 
-	sendCall(t, conn, "cancel", "session/cancelLoad", fmt.Sprintf(`{"session":{"sessionId":"native/load ?#"},"loadId":%q}`, receipt.LoadID))
+	sendCall(t, conn, "duplicate-load", "session/load", `{"input":{"metadata":{"namespace":"demo","name":"elsewhere"},"runtimeRef":"agent","cwd":"/work","sessionId":"native/load ?#"}}`)
+	requireServiceRPCError(t, readRPC(t, conn), "conflict", "resource_conflict")
+
+	sendCall(t, conn, "cancel", "session/cancelLoad", fmt.Sprintf(`{"session":{"sessionId":%q},"loadId":%q}`, receipt.Session.Status.SessionID, receipt.LoadID))
 	canceled := readRPC(t, conn)
 	require.Nil(t, canceled.Error)
 	var status resource.HistoryLoadStatus
@@ -934,7 +1045,8 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 			original, err := f.store.Meta.CreateSession(resource.Session{
 				Metadata: resource.Metadata{Namespace: "demo", Name: "shared"},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir(), SystemPrompt: "saved"}},
-				Status:   resource.SessionStatus{SessionID: "shared-id", State: initial},
+				Status:   resource.SessionStatus{SessionID: rpcTestSessionID("shared-id"), NativeID: "shared-id", State: initial},
+				Recovery: rpcFixtureOwner(t, f),
 			})
 			require.NoError(t, err)
 			ref := resource.SessionRef{SessionID: original.Status.SessionID}
@@ -948,8 +1060,8 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 					return err == nil && r.Status.State == state
 				}, 3*time.Second, time.Millisecond)
 			}
-			const byID = `{"session":{"sessionId":"shared-id"},"input":{"systemPrompt":"first"}}`
-			const byName = `{"session":{"namespace":"demo","name":"shared"},"input":{"systemPrompt":"ignored"}}`
+			byID := fmt.Sprintf(`{"session":{"sessionId":%q},"systemPrompt":"first"}`, ref.SessionID)
+			const byName = `{"session":{"namespace":"demo","name":"shared"},"systemPrompt":"ignored"}`
 			requestID := 0
 			batch := func() {
 				t.Helper()
@@ -963,13 +1075,13 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 				for range count {
 					response := readRPC(t, conn)
 					require.Nil(t, response.Error)
-					var result resource.SessionResumed
+					var result resource.SessionTransition
 					require.NoError(t, json.Unmarshal(response.Result, &result))
 					require.Equal(t, original.Metadata.UID, result.Metadata.UID)
 					require.Equal(t, ref.SessionID, result.Status.SessionID)
 					require.Equal(t, state, result.Status.State)
 					require.Equal(t, original.Spec, result.Spec)
-					require.Nil(t, result.InitialInputReceipt)
+					require.Nil(t, result.PromptReceipt)
 				}
 			}
 			sendCall(t, conn, "owner", "session/resume", byID)
@@ -982,7 +1094,7 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 			d.mu.Unlock()
 			for _, state := range []events.SessionState{events.Idle, events.Running, events.RequiresAction} {
 				event, err := events.NewEvent(events.EventBase{
-					EventID: uuid.NewString(), Namespace: "demo", SessionName: "shared", SessionID: ref.SessionID, Time: time.Now().UTC(),
+					EventID: uuid.NewString(), Namespace: "demo", SessionName: "shared", SessionID: original.Status.NativeID, Time: time.Now().UTC(),
 				}, events.StateUpdate{State: state}, source)
 				require.NoError(t, err)
 				require.NoError(t, d.pipe.Send(t.Context(), event))
@@ -1030,38 +1142,39 @@ func TestRPCConcurrentResumeInput(t *testing.T) {
 	original, err := f.store.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "shared"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: "shared-id", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: rpcTestSessionID("shared-id"), NativeID: "shared-id", State: "offline"},
+		Recovery: rpcFixtureOwner(t, f),
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, f.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "reject", "session/resume", `{"session":{"sessionId":"shared-id"},"input":{"initialInput":{"content":[{"type":"text","text":"reject"}]}}}`)
+	sendCall(t, conn, "reject", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q},"prompt":{"content":[{"type":"text","text":"reject"}]}}`, original.Status.SessionID))
 	require.Eventually(t, func() bool {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		return d.plainResumes == 1
 	}, 3*time.Second, time.Millisecond)
-	sendCall(t, conn, "accept", "session/resume", `{"session":{"namespace":"demo","name":"shared"},"input":{"initialInput":{"content":[{"type":"text","text":"accept"}]}}}`)
+	sendCall(t, conn, "accept", "session/resume", `{"session":{"namespace":"demo","name":"shared"},"prompt":{"content":[{"type":"text","text":"accept"}]}}`)
 	close(d.resumeGate)
 	var ids []string
 	for range 2 {
 		response := readRPC(t, conn)
 		require.Nil(t, response.Error)
-		var result resource.SessionResumed
+		var result resource.SessionTransition
 		require.NoError(t, json.Unmarshal(response.Result, &result))
 		require.Equal(t, original.Metadata.UID, result.Metadata.UID)
-		require.NotNil(t, result.InitialInputReceipt)
+		require.NotNil(t, result.PromptReceipt)
 		ids = append(ids, string(response.ID))
 		if string(response.ID) == `"reject"` {
-			require.NotNil(t, result.InitialInputError)
-			require.Equal(t, "input_not_sent", result.InitialInputError.Reason)
-			require.Equal(t, runtime.Bool(false), result.InitialInputReceipt.Acceptance.Sent)
+			require.NotNil(t, result.PromptError)
+			require.Equal(t, "input_not_sent", result.PromptError.Reason)
+			require.Equal(t, runtime.Bool(false), result.PromptReceipt.Acceptance.Sent)
 			require.NotContains(t, string(response.Result), `"result":""`)
 			require.NotContains(t, string(response.Result), `"submission":""`)
 		} else {
-			require.Nil(t, result.InitialInputError)
-			require.Equal(t, "resume-submission", result.InitialInputReceipt.Submission)
+			require.Nil(t, result.PromptError)
+			require.Equal(t, "resume-submission", result.PromptReceipt.Submission)
 		}
 	}
 	require.ElementsMatch(t, []string{`"reject"`, `"accept"`}, ids)
@@ -1087,7 +1200,7 @@ func TestRPCSessionLastWorkStateReadback(t *testing.T) {
 		_, err := fixture.store.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: seed.name},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
+			Status:   resource.SessionStatus{SessionID: rpcTestSessionID(seed.sessionID), NativeID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
 		})
 		require.NoError(t, err)
 	}
@@ -1116,7 +1229,7 @@ func TestRPCSessionLastWorkStateReadback(t *testing.T) {
 			id     string
 			params string
 		}{
-			{id: "get-id-" + seed.name, params: fmt.Sprintf(`{"session":{"sessionId":%q}}`, seed.sessionID)},
+			{id: "get-id-" + seed.name, params: fmt.Sprintf(`{"session":{"sessionId":%q}}`, rpcTestSessionID(seed.sessionID))},
 			{id: "get-name-" + seed.name, params: fmt.Sprintf(`{"session":{"namespace":"demo","name":%q}}`, seed.name)},
 		} {
 			sendCall(t, conn, ref.id, "session/get", ref.params)
@@ -1143,7 +1256,7 @@ func TestRPCSessionLastWorkStateReadback(t *testing.T) {
 
 	wantByID := make(map[string]events.SessionState, len(seeds))
 	for _, seed := range seeds {
-		wantByID[seed.sessionID] = seed.lastWorkState
+		wantByID[rpcTestSessionID(seed.sessionID)] = seed.lastWorkState
 	}
 	for i, item := range page.Items {
 		want := wantByID[item.Status.SessionID]

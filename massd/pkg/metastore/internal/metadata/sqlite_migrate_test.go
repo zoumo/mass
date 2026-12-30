@@ -19,7 +19,7 @@ import (
 //go:embed migrations/002_authority.sql
 var oldAuthorityDDL string
 
-func newV2Authority(t *testing.T) string {
+func newV2Authority(t *testing.T, sessionID, nativeID string) string {
 	t.Helper()
 	dir := t.TempDir()
 	created := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
@@ -28,10 +28,10 @@ func newV2Authority(t *testing.T) string {
 	}}
 	session := resource.Session{
 		Metadata: resource.Metadata{
-			Namespace: "demo", Name: "saved", UID: "session-uid", ResourceVersion: "session-version", Generation: 2, CreatedAt: created,
+			Namespace: "demo", Name: "saved", UID: sessionID, ResourceVersion: "session-version", Generation: 2, CreatedAt: created,
 		},
 		Spec:   resource.SessionSpec{RuntimeRef: "saved", Archived: true},
-		Status: resource.SessionStatus{SessionID: "native", State: "offline"},
+		Status: resource.SessionStatus{SessionID: sessionID, NativeID: nativeID, State: "offline"},
 	}
 	db, err := sql.Open("sqlite", filepath.Join(dir, authorityFile))
 	require.NoError(t, err)
@@ -46,7 +46,7 @@ func newV2Authority(t *testing.T) string {
 	require.NoError(t, err)
 	payload, err = json.Marshal(session)
 	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), "INSERT INTO session VALUES('demo/saved', 'native', 'demo', 'saved', 'saved', 'offline', 1, ?)", payload)
+	_, err = db.ExecContext(t.Context(), "INSERT INTO session VALUES('demo/saved', ?, 'demo', 'saved', 'saved', 'offline', 1, ?)", sessionID, payload)
 	require.NoError(t, err)
 	require.NoError(t, fileio.AtomicFile(filepath.Join(dir, authorityMarker), authorityIdentity{Format: 2}))
 	return dir
@@ -62,7 +62,7 @@ func TestSQLiteMigrationRollsBackOnInvalidRowsOrStatementFailure(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			dir := newV2Authority(t)
+			dir := newV2Authority(t, originalSessionID, "native")
 			path := filepath.Join(dir, authorityFile)
 			db, err := sql.Open("sqlite", path)
 			require.NoError(t, err)
@@ -81,8 +81,21 @@ func TestSQLiteMigrationRollsBackOnInvalidRowsOrStatementFailure(t *testing.T) {
 	}
 }
 
+func TestSQLiteLegacySessionIdentityPreventsMigrationWithoutWrites(t *testing.T) {
+	dir := newV2Authority(t, "native", "")
+	path := filepath.Join(dir, authorityFile)
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, MigrateSQLite(t.Context(), dir), "invalid session record")
+	requireAuthorityMarker(t, dir, 2)
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
 func TestSQLiteMigrationResumesAfterDatabaseCommit(t *testing.T) {
-	dir := newV2Authority(t)
+	dir := newV2Authority(t, originalSessionID, "native")
 	db := &database{}
 	require.NoError(t, db.connect(t.Context(), filepath.Join(dir, authorityFile), false))
 	require.NoError(t, migrateSQL(t.Context(), db.conn, 2))
@@ -129,7 +142,7 @@ func TestSQLiteMigrationRejectsInvalidFormatCombinations(t *testing.T) {
 		{3, 4, "unsupported SQLite authority format combination: marker is 3, database is 4"},
 	} {
 		t.Run(test.message, func(t *testing.T) {
-			dir := newV2Authority(t)
+			dir := newV2Authority(t, originalSessionID, "native")
 			marker := filepath.Join(dir, authorityMarker)
 			require.NoError(t, fileio.AtomicFile(marker, authorityIdentity{Format: test.marker}))
 			path := filepath.Join(dir, authorityFile)
@@ -153,7 +166,7 @@ func TestSQLiteMigrationRejectsInvalidFormatCombinations(t *testing.T) {
 func TestSQLiteChecksBothVersionColumnsBeforeOpeningOrCompletingMigration(t *testing.T) {
 	for _, table := range []string{"runtime", "session"} {
 		t.Run(table, func(t *testing.T) {
-			dir := newV2Authority(t)
+			dir := newV2Authority(t, originalSessionID, "native")
 			require.NoError(t, MigrateSQLite(t.Context(), dir))
 			db, err := sql.Open("sqlite", filepath.Join(dir, authorityFile))
 			require.NoError(t, err)

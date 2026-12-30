@@ -346,6 +346,9 @@ func scanWALSegment(path string, r identity, through uint64, state *walState, in
 		if index == nil {
 			state.end++
 			state.last = e.EventID
+			if !e.Private() {
+				state.publicTip = walPosition{index: state.end, eventID: e.EventID}
+			}
 		} else {
 			entry := walEntry{e.EventID, sha256.Sum256(body)}
 			state.advance(entry)

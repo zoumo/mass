@@ -8,8 +8,8 @@ sources:
     resource: 项目负责人在 2026-10-20 的 massctl 设计讨论
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
-  by: "codex"
-  at: "2026-12-18T12:50:59+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-31T01:41:19+08:00"
 ---
 
 # massctl 模块设计
@@ -83,6 +83,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session archive TARGET` | 可选 `--force` | 关闭后归档，返回 Session 快照 |
 | `session unarchive TARGET` | 无专属参数 | 清除 MASS 归档标记，返回 Session 快照 |
 | `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE`，可选 `--system-prompt TEXT` | 复用在线连接或恢复原身份，恢复成功后按本次请求提交一次显式输入 |
+| `session handoff TARGET` | 必填 `--to RUNTIME`；可选 `--model MODEL`、`--effort EFFORT`、`--without-history`；输入选项同 resume | 目标打开或接回成功后切换同一 MASS Session，可附带一次新输入 |
 | `session close TARGET` | 无业务请求体 | 请求关闭目标并输出返回的 Session |
 | `session prompt TARGET` | 必填 `--text TEXT` | 首版只发送文本，返回 InputReceipt；不支持文件或 JSON 输入（已确认） |
 | `session cancel TARGET` | 无业务请求体 | 请求取消 [SDK 执行中断时选定的工作](../runtime/events.md#职责归属)，返回 CancelReceipt |
@@ -98,6 +99,12 @@ Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必�
 Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建相同的 SessionInput 读取及校验规则；省略保持零输入，显式空输入拒绝。这是新输入，不是历史或恢复配置；同一原生 ID/cwd 验证前不报告成功，receipt 不表示完成，结果未知不自动重试。
 
 `session resume --system-prompt` 仅在新建附着时覆盖追加指令，显式空字符串清空本次追加值。复用在线连接时沿用现有配置。服务端按[恢复合同](../service/session.md#恢复)处理保存的配置。
+
+`session handoff TARGET --to RUNTIME` 按名称或 ID 直接请求[切换](../service/session.md#session-handoff)。`--model` 与 `--effort` 只配置目标。可用 `--text` 或 `--input-file`（`-` 读 stdin）和 `--input-id` 随切换提交新输入；省略时零提问，之后可正常使用 `session prompt`。切换成功但输入失败或证据不足时仍输出交接目标快照，并以非零状态退出；JSON 中查看 `session`、`promptError` 和 `promptReceipt`。重新发问前先检查当前路由与输入证据，不能把交接快照当作当前路由证明。缺少历史或旧端中断与退出未确认不阻止目标输入。警告向 stderr 输出，JSON 的 `warnings` 保留 code 和 message。`--without-history` 不向目标附带源方历史。
+
+```sh
+massctl -o json session handoff review -n demo --to codex --model MODEL_ID --effort high --text '继续' --input-id continue-1
+```
 
 session prompt 的首版输入范围已确认：仅提供 --text TEXT，将文本构造为 SessionInput 中的一个 text ContentBlock；不提供 --input-file、--input-json、多模态内容输入或隐式 stdin 读取。此限制属于 CLI 首版范围，不缩减 Service/JSON-RPC 的 SessionInput 合同。answer 延后讨论，首版不暴露命令，不将先前建议的参数作为已确认合同。
 
@@ -156,7 +163,7 @@ prompt 的 --text 值直接作为文本，不解释为文件路径或 JSON。缺
 
 stdout 只承载结果，stderr 承载错误、订阅 ready 和诊断。JSON 模式下错误以 OperationError 结构输出到 stderr，保留 code/reason/message；本地参数和文件错误也需有稳定分类，具体取值待定。错误不依赖解析 message 来分类。
 
-当 `session resume` 恢复成功而[显式输入](../service/session.md#恢复后的显式输入)失败或结果未知时，stdout 仍输出已恢复的 Session。`-o json` 保留 `initialInputError` 和已有的 `initialInputReceipt`。命令向 stderr 报告输入错误并以 1 退出。仅核对连接时省略输入。
+当 `session resume` 恢复成功而[显式输入](../service/session.md#恢复后的显式输入)失败或结果未知时，stdout 仍输出已恢复的 Session。`-o json` 保留 `session`、`promptError` 和已有的 `promptReceipt`。命令向 stderr 报告输入错误并以 1 退出。仅核对连接时省略输入。
 
 输入成功只表示回执定义的接受证据，保留 acceptance 中缺失、false、true 的区别；取消确认不表示工作已经结束。人类输出不能把这些回执显示为“任务完成”。
 

@@ -157,7 +157,7 @@ func (f *idleFixture) emit(t *testing.T, payload events.Payload) {
 		EventID:     uuid.NewString(),
 		Namespace:   "one",
 		SessionName: "demo",
-		SessionID:   f.ref.SessionID,
+		SessionID:   mustSession(t, f.svc, f.ref).Status.NativeID,
 		Time:        time.Now().UTC(),
 		ItemID:      itemID,
 	}, payload, source)
@@ -227,7 +227,7 @@ func TestIdleNativeObservationKeepsDeadline(t *testing.T) {
 	native := &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"thread/status/changed"}`)}
 	event, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Namespace: "one", SessionName: "demo",
-		SessionID: f.ref.SessionID, Time: time.Now().UTC(), Native: native,
+		SessionID: mustSession(t, f.svc, f.ref).Status.NativeID, Time: time.Now().UTC(), Native: native,
 	}, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, source)
 	require.NoError(t, err)
 	require.NoError(t, f.driver.pipe.Send(t.Context(), event))
@@ -876,7 +876,7 @@ func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		current, getErr := svc.GetSession(resource.SessionRef{SessionID: "native-idle"})
+		current, getErr := svc.GetSession(resource.SessionRef{SessionID: loaded.Session.Status.SessionID})
 		return getErr == nil && current.Status.HistoryLoad != nil && current.Status.HistoryLoad.Phase == "completed"
 	}, time.Second, time.Millisecond)
 
@@ -896,7 +896,7 @@ func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
 	require.NoError(t, driver.pipe.Send(context.Background(), event))
 	require.NoError(t, driver.pipe.Flush(context.Background()))
 	require.Eventually(t, func() bool {
-		current, getErr := svc.GetSession(resource.SessionRef{SessionID: "native-idle"})
+		current, getErr := svc.GetSession(resource.SessionRef{SessionID: loaded.Session.Status.SessionID})
 		return getErr == nil && current.Status.State == events.Idle
 	}, time.Second, time.Millisecond)
 	require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)

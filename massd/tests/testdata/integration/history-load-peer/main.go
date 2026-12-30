@@ -213,6 +213,12 @@ func main() {
 			}
 			requireProjectIsolation(v.Params)
 			result := map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": os.Getenv("LOAD_CWD"), "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}}
+			switch mode {
+			case "echo-resume-cwd":
+				result["cwd"] = v.Params["cwd"]
+			case "conflicting-resume-cwd":
+				result["cwd"] = os.Getenv("LOAD_CWD") + "/wrong"
+			}
 			if cursorMode {
 				result["itemsBackwardsCursor"] = boundary
 				if mode == "cursor-empty" {

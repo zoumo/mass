@@ -99,12 +99,14 @@ func (sub *ChatSubscription) pending(expected events.Source) ([]events.SessionEv
 		return nil, false, false, err
 	}
 	source := active.source
+	route := active.route
 	binding := active.binding
 	service.mu.Unlock()
 	pending, supported, err := binding.PendingInteractions()
 	service.mu.Lock()
 	current, identityErr := sub.activeLaneLocked()
-	sameRun := current == active && active.source.SameRun(source)
+	sameRun := current == active && active.route == route && active.source.SameRun(source)
+	session := active.session
 	service.mu.Unlock()
 	if identityErr != nil {
 		return nil, false, supported, identityErr
@@ -112,7 +114,18 @@ func (sub *ChatSubscription) pending(expected events.Source) ([]events.SessionEv
 	if !sameRun || pendingInteractionRunGone(err) {
 		return nil, false, supported, nil
 	}
-	return pending, true, supported, err
+	if err != nil {
+		return nil, false, supported, err
+	}
+	mapped := make([]events.SessionEvent, len(pending))
+	for index, event := range pending {
+		item := events.StreamItem{Event: event}
+		if !sessionRouteMatches(item.Route(), session) || !source.SameRun(event.Source()) {
+			return nil, false, supported, nil
+		}
+		mapped[index] = mapSessionIdentity(item, session.Status.SessionID).Event
+	}
+	return mapped, true, supported, nil
 }
 
 func pendingInteractionRunGone(err error) bool {
@@ -125,18 +138,22 @@ func pendingInteractionRunGone(err error) bool {
 
 func (sub *ChatSubscription) activeLaneLocked() (*lane, error) {
 	service := sub.service
-	run := service.runs[sub.session.Spec.RuntimeRef]
+	id := sub.session.Status.SessionID
+	broadcast := service.broadcasts[id]
+	if broadcast == nil {
+		return nil, nil
+	}
+	run := service.runs[broadcast.runtimeName]
 	if run == nil {
 		return nil, nil
 	}
-	id := sub.session.Status.SessionID
 	active := run.lanes[id]
 	if active != nil && (active.session.Status.SessionID != id || !sameSessionIdentity(sub.session.Metadata, active.session)) {
 		return nil, runtime.FailedPrecondition("chat event Session identity changed")
 	}
 	// A failed lane is offline for this subscription, not a query failure.
 	failed := active != nil && active.err != nil
-	if active == nil || run.stopping || run.processExited ||
+	if active == nil || active.parked || run.stopping || run.processExited ||
 		active.closing || active.releasing || active.processExited || active.nativeClosed || failed ||
 		(active.load != nil && !active.load.complete.Load()) ||
 		service.sessionCloseAcceptedLocked(id) {

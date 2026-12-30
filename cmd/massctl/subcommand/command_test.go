@@ -471,6 +471,7 @@ func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("write fai
 
 func (s *CommandSuite) TestSessionCreationAndPromptDoNotReadImplicitInput() {
 	calls := []string{}
+	var inputID string
 	endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
 		calls = append(calls, call.Method)
 		switch call.Method {
@@ -478,7 +479,18 @@ func (s *CommandSuite) TestSessionCreationAndPromptDoNotReadImplicitInput() {
 			s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"review"},"spec":{"runtimeRef":"agent","cwd":"/remote/work","systemPrompt":"rules\n","additionalDirs":["/remote/a","/remote/b"]}}}`, string(call.Params))
 			call.respond(json.RawMessage(`{"status":{"sessionId":"original"}}`))
 		case "session/prompt":
-			s.JSONEq(`{"session":{"namespace":"demo","name":"review"},"input":{"content":[{"type":"text","text":"{raw text}"}]}}`, string(call.Params))
+			var params struct {
+				Session struct{ Namespace, Name string }
+				Input   runtime.Input
+			}
+			s.Require().NoError(json.Unmarshal(call.Params, &params))
+			inputID = params.Input.InputID
+			s.True(runtime.ValidInputID(inputID))
+			s.Equal("demo", params.Session.Namespace)
+			s.Equal("review", params.Session.Name)
+			s.Require().Len(params.Input.Content, 1)
+			s.Require().NotNil(params.Input.Content[0].Text)
+			s.Equal("{raw text}", params.Input.Content[0].Text.Text)
 			call.respond(json.RawMessage(`{"submission":"receipt","acceptance":{"sent":true,"nativeAccepted":false}}`))
 		default:
 			s.Fail("unexpected method", call.Method)
@@ -492,6 +504,7 @@ func (s *CommandSuite) TestSessionCreationAndPromptDoNotReadImplicitInput() {
 	args = []string{"--url", endpoint, "-o", "json", "session", "prompt", "review", "-n", "demo", "--text", "{raw text}"}
 	s.Equal(0, subcommand.Run(s.T().Context(), args, unreadableInput{}, &out, &stderr), stderr.String())
 	s.JSONEq(`{"submission":"receipt","acceptance":{"sent":true,"nativeAccepted":false}}`, out.String())
+	s.Contains(stderr.String(), "inputId: "+inputID)
 }
 
 type unreadableInput struct{}

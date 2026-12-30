@@ -164,7 +164,7 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 	s.Require().Equal("unknown", dormant.Status.State)
 
 	c := fixture.NewRPCClient(t, s.url, "")
-	err := c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}, nil)
+	err := c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}).WithID(), nil)
 	var problem *runtime.OperationError
 	s.Require().ErrorAs(err, &problem)
 	s.Require().Equal("conflict", problem.Code)

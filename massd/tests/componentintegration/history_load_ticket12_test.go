@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -33,9 +34,9 @@ func ticket12ColdLoadHTTP(t *testing.T, mode string) {
 	server := httptest.NewServer(h)
 	defer server.Close()
 	c := fixture.NewRPCClient(t, server.URL, "")
-	ref := resource.SessionRef{SessionID: "native-thread"}
 	var accepted resource.SessionLoadAccepted
-	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "cold"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID}, &accepted))
+	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "cold"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"}, &accepted))
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	var loaded resource.Session
 	require.Eventually(t, func() bool {
 		return c.GetSession(fixture.Context(t), ref, &loaded) == nil && (loaded.Status.HistoryLoad.Phase == "completed" || loaded.Status.HistoryLoad.Phase == "failed")
@@ -55,14 +56,14 @@ func ticket12ColdLoadHTTP(t *testing.T, mode string) {
 	require.Empty(t, last.Next)
 	require.Equal(t, "first", first.Events[0].Replay.NativeRecordID)
 	require.Equal(t, "turn-z", first.Events[0].Replay.NativeParentID)
-	require.Equal(t, events.Text("saved first"), first.Events[0].Payload().(events.UserMessage).Content[0])
+	require.Equal(t, events.Text("saved first"), first.Events[0].Payload().(agent.DialogueUser).Content[0])
 	require.Equal(t, events.Text("saved answer"), first.Events[1].Payload().(events.AgentMessage).Content[0])
 	require.Equal(t, "item/+:next", first.Events[1].Meta["pagination"].(map[string]any)["itemCursor"])
 	require.Equal(t, "last", last.Events[0].Replay.NativeRecordID)
 	require.Equal(t, events.Text("saved last"), last.Events[0].Payload().(events.AgentMessage).Content[0])
 	require.Equal(t, "turn/+:next", last.Events[0].Meta["pagination"].(map[string]any)["turnCursor"])
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue cold thread")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue cold thread")}}).WithID(), &receipt))
 	require.Equal(t, "continued", receipt.Submission)
 	var live store.HistoryPage
 	require.Eventually(t, func() bool {
@@ -128,9 +129,9 @@ func TestTicket12CodexColdLoadRejectsUnsettledOrDriftingSource(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			evidence := filepath.Join(t.TempDir(), "peer.jsonl")
 			svc, cwd := ticket06Service(t, mode, map[string]string{"LOAD_EVIDENCE": evidence})
-			ref := resource.SessionRef{SessionID: "native-thread"}
-			_, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rejected"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID})
+			accepted, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rejected"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"})
 			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 			var loaded resource.Session
 			require.Eventually(t, func() bool {
 				var err error

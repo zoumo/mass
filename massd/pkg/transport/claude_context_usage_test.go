@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
@@ -51,6 +52,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 			"executable": peer.Executable,
+			"args":       []any{"--replay-user-messages=false"},
 			"env": testpeer.RuntimeEnv(map[string]string{
 				"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir(),
 			}),
@@ -74,6 +76,8 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	var session resource.Session
 	require.NoError(t, json.Unmarshal(created.Result, &session))
 	sessionID := session.Status.SessionID
+	nativeID := session.Status.NativeID
+	require.NotEqual(t, sessionID, nativeID)
 	require.NotEmpty(t, sessionID)
 	subscribeRPC(t, conn, "subscribe", sessionID)
 	getter := dialRPC(t, server, rpcHeaders(""))
@@ -117,19 +121,19 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Nil(t, readRPC(t, getter).Error)
 	prompt := peer.Next(t)
 	require.Equal(t, "user", prompt.Method)
-	prompt.Emit(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "running"})
+	prompt.Emit(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": nativeID, "state": "running"})
 	prompt.Emit(map[string]any{
-		"type": "assistant", "session_id": sessionID, "uuid": "reply",
+		"type": "assistant", "session_id": nativeID, "uuid": "reply",
 		"message": map[string]any{
 			"id": "reply", "role": "assistant",
 			"content": []any{map[string]any{"type": "text", "text": "counted", "apiBlockIndex": 0}},
 		},
 	})
 	prompt.Emit(map[string]any{
-		"type": "result", "subtype": "success", "session_id": sessionID, "result_index": 0,
+		"type": "result", "subtype": "success", "session_id": nativeID, "result_index": 0,
 		"usage": map[string]any{"input_tokens": 7, "output_tokens": 2, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 0},
 	})
-	prompt.Emit(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
+	prompt.Emit(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": nativeID, "state": "idle"})
 	turn := readClaudeUsage(t, conn)
 	require.NotNil(t, turn.Turn)
 	require.EqualValues(t, 10, turn.Turn.TotalTokens)
@@ -146,7 +150,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Equal(t, snapshot, readSnapshot())
 
 	prompt.Emit(map[string]any{
-		"type": "result", "subtype": "success", "session_id": sessionID, "result_index": 1,
+		"type": "result", "subtype": "success", "session_id": nativeID, "result_index": 1,
 		"total_cost_usd": 0.25,
 		"modelUsage":     map[string]any{"synthetic": map[string]any{"inputTokens": 10, "outputTokens": 2, "cacheReadInputTokens": 1, "cacheCreationInputTokens": 0}},
 	})
@@ -173,8 +177,12 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Nil(t, history.Error)
 	var page store.HistoryPage
 	require.NoError(t, json.Unmarshal(history.Result, &page))
-	require.Len(t, page.Events, 1)
-	message, ok := page.Events[0].Payload().(events.AgentMessage)
+	require.Len(t, page.Events, 2)
+	question, ok := page.Events[0].Payload().(agent.DialogueUser)
+	require.True(t, ok)
+	require.Equal(t, agent.DialogueUserSourceLocal, question.Source)
+	require.Equal(t, []events.ContentBlock{events.Text("count")}, question.Content)
+	message, ok := page.Events[1].Payload().(events.AgentMessage)
 	require.True(t, ok)
 	require.Equal(t, []events.ContentBlock{events.Text("counted")}, message.Content)
 	require.NotContains(t, string(history.Result), "session.usage_update")

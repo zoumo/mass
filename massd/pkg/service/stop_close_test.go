@@ -40,7 +40,7 @@ func TestCloseSharesOwnedStopSessionResult(t *testing.T) {
 				Spec: resource.SessionSpec{
 					RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()},
 				},
-				Status: resource.SessionStatus{SessionID: "original", State: "closing"},
+				Status: resource.SessionStatus{SessionID: serviceTestSessionID("original"), NativeID: "original", State: "closing"},
 			})
 			require.NoError(t, err)
 			ref := resource.SessionRef{SessionID: session.Status.SessionID}
@@ -204,16 +204,16 @@ func TestStopSharesInFlightCloseRelease(t *testing.T) {
 				<-release
 				return tc.err
 			}
-			_, err := svc.CreateSession(ctx, stopCloseSession(t, "target"))
+			target, err := svc.CreateSession(ctx, stopCloseSession(t, "target"))
 			require.NoError(t, err)
 			_, err = svc.CreateSession(ctx, stopCloseSession(t, "sibling"))
 			require.NoError(t, err)
-			ref := resource.SessionRef{SessionID: "target"}
+			ref := resource.SessionRef{SessionID: target.Status.SessionID}
 			svc.mu.Lock()
 			run := svc.runs["agent"]
 			source := run.lanes[ref.SessionID].source
 			svc.mu.Unlock()
-			fact = acceptedExitFact(t, ref.SessionID, "target", source)
+			fact = acceptedExitFact(t, target.Status.NativeID, "target", source)
 
 			closeDone, stopDone := make(chan error, 1), make(chan error, 1)
 			go func() { _, err := svc.CloseSession(ctx, ref); closeDone <- err }()
@@ -259,8 +259,8 @@ func TestStopSharesInFlightCloseRelease(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "stopped", stopped.Status.State)
 			require.EqualValues(t, 1, siblingCalls.Load())
-			for _, id := range []string{"target", "sibling"} {
-				r, err := svc.GetSession(resource.SessionRef{SessionID: id})
+			for _, name := range []string{"target", "sibling"} {
+				r, err := svc.GetSession(resource.SessionRef{Namespace: "one", Name: name})
 				require.NoError(t, err)
 				require.EqualValues(t, "offline", r.Status.State)
 			}
@@ -317,9 +317,9 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	require.NoError(t, err)
 	_, err = svc.CreateSession(ctx, stopCloseSession(t, "target"))
 	require.ErrorIs(t, err, commitErr)
-	ref := resource.SessionRef{SessionID: "target"}
-	original, err := svc.GetSession(ref)
+	original, err := svc.GetSession(resource.SessionRef{Namespace: "one", Name: "target"})
 	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
 	require.EqualValues(t, 1, targetCalls.Load())
 	broadcast, err := svc.EventBroadcast(ref)
 	require.NoError(t, err)
@@ -372,7 +372,7 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, targetCalls.Load())
 	require.EqualValues(t, 2, siblingCalls.Load())
-	sibling, err := svc.GetSession(resource.SessionRef{SessionID: "sibling"})
+	sibling, err := svc.GetSession(resource.SessionRef{Namespace: "one", Name: "sibling"})
 	require.NoError(t, err)
 	require.EqualValues(t, "offline", sibling.Status.State)
 }

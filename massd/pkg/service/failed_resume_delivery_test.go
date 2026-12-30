@@ -91,7 +91,7 @@ func testFailedResumeCleanupPreservesSourceOrder(t *testing.T, stop bool) {
 	})
 	exit := sync.OnceFunc(func() { close(driver.exit) })
 	defer close(driver.watcherReady)
-	ref := resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 	t.Cleanup(func() {
 		fault.Store(false)
 		exit()
@@ -104,17 +104,18 @@ func testFailedResumeCleanupPreservesSourceOrder(t *testing.T, stop bool) {
 		}
 		svc.mu.Unlock()
 	})
-	_, err := svc.CreateSession(ctx, resource.Session{
+	created, err := svc.CreateSession(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 	})
 	require.NoError(t, err)
+	ref.SessionID = created.Status.SessionID
 	_, err = svc.CloseSession(ctx, ref)
 	require.NoError(t, err)
 	subscription, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, subscription.Close()) })
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	exit()
 	settle := func() error {
@@ -176,11 +177,12 @@ func TestStopFailedResumeRetainsMisroutedCurrentFact(t *testing.T) {
 	_, err := svc.meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID(id), NativeID: id, State: "offline"},
+		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: id}
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	_, err = svc.StopRuntime(ctx, "agent")
 	require.ErrorContains(t, err, "runtime_stop_unsettled")
@@ -289,16 +291,17 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 	driver.burst = append(driver.burst, late)
 	svc, ctx := newProcessService(t, driver, nil)
 	defer close(driver.watcherReady)
-	ref := resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 	if retired {
-		initial := failedResumeSession(t, id)
+		initial := failedResumeSession(t, svc, id)
 		initial.Status = resource.SessionStatus{}
-		_, err := svc.CreateSession(ctx, initial)
+		created, err := svc.CreateSession(ctx, initial)
 		require.NoError(t, err)
+		ref.SessionID = created.Status.SessionID
 		_, err = svc.CloseSession(ctx, ref)
 		require.NoError(t, err)
 	} else {
-		_, err := svc.meta.CreateSession(failedResumeSession(t, id))
+		_, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 		require.NoError(t, err)
 	}
 	gate := make(chan struct{})
@@ -310,7 +313,7 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 	driver.firstTaken = firstTaken
 	handler := &firstFactGate{first: driver.burst[0].EventID, wait: gate, entered: firstTaken}
 	require.NoError(t, b.AddHandler(handler))
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	close(driver.exit)
 	result := make(chan error, 1)
@@ -319,7 +322,7 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 		svc.mu.Lock()
 		defer svc.mu.Unlock()
 		run := svc.runs["agent"]
-		return run.retained() != nil && run.retained().entry.item.Event.EventID == late.EventID && run.retained().destination(run) == run.lanes[id]
+		return run.retained() != nil && run.retained().entry.item.Event.EventID == late.EventID && run.retained().destination(run) == run.lanes[ref.SessionID]
 	}, time.Second, time.Millisecond)
 	unblock()
 	select {
@@ -350,10 +353,10 @@ func TestFailedResumeAdoptsPausedOpeningDelivery(t *testing.T) {
 			}
 			svc, ctx := newProcessService(t, driver, nil)
 			defer close(driver.watcherReady)
-			ref := resource.SessionRef{SessionID: id}
-			_, err := svc.meta.CreateSession(failedResumeSession(t, id))
+			ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
+			_, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 			require.NoError(t, err)
-			_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+			_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 			require.ErrorContains(t, err, "outcome_unknown")
 			first := acceptedExitFact(t, id, "original", driver.native.Source)
 			require.NoError(t, driver.pipe.Send(ctx, first))
@@ -414,16 +417,16 @@ func testFailedResumeRetriesLateHistoryFailure(t *testing.T, stop bool) {
 		}}
 	})
 	defer close(driver.watcherReady)
-	ref := resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 	t.Cleanup(func() {
 		fault.Store(false)
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		_ = svc.ReconcileHistory(cleanup, ref)
 	})
-	_, err := svc.meta.CreateSession(failedResumeSession(t, id))
+	_, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 	require.NoError(t, err)
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	close(driver.exit)
 	original := make(chan error, 1)
@@ -432,7 +435,7 @@ func testFailedResumeRetriesLateHistoryFailure(t *testing.T, stop bool) {
 		svc.mu.Lock()
 		defer svc.mu.Unlock()
 		run := svc.runs["agent"]
-		return run != nil && run.retained() != nil && run.lanes[id] != nil && run.lanes[id].historyRetry != nil
+		return run != nil && run.retained() != nil && run.lanes[ref.SessionID] != nil && run.lanes[ref.SessionID].historyRetry != nil
 	}, time.Second, time.Millisecond)
 	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 	require.NoError(t, err)
@@ -459,12 +462,24 @@ func settleFailedResume(ctx context.Context, svc *Service, ref resource.SessionR
 	return err
 }
 
-func failedResumeSession(t *testing.T, id string) resource.Session {
+func serviceTestSessionID(nativeID string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(nativeID)).String()
+}
+
+func serviceTestRecovery(t *testing.T, svc *Service) resource.SessionRecovery {
+	t.Helper()
+	owner, err := svc.GetRuntime("agent")
+	require.NoError(t, err)
+	return resource.SessionRecovery{RuntimeUID: owner.Metadata.UID}
+}
+
+func failedResumeSession(t *testing.T, svc *Service, id string) resource.Session {
 	t.Helper()
 	return resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID(id), NativeID: id, State: "offline"},
+		Recovery: serviceTestRecovery(t, svc),
 	}
 }
 

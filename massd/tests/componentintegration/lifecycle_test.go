@@ -54,6 +54,7 @@ func (lifecycleSuite *LifecycleSuite) TestConcurrentDesiredSpecAndStartStatus() 
 	svc := service.NewWithOptions(gate, st.Events, reg, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })
 	path, work := fixture.CodexScenario(t)
+	path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexNoCatchUp, nil)
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	started := make(chan error, 1)
@@ -129,9 +130,15 @@ func awaitInputIdle(t *testing.T, sub *events.Subscription) string {
 		e, err := nextSubscription(sub, fixture.Context(t))
 		require.NoError(t, err)
 		if p, ok := e.Payload().(events.SessionError); ok {
-			require.Equal(t, "native_relationship_gap", p.Reason)
-			fixture.RequireClaudeForwardingGap(t, e)
-			forwardingGaps++
+			switch p.Reason {
+			case "history_coverage_gap":
+				require.False(t, e.Persistent())
+			case "native_relationship_gap":
+				fixture.RequireClaudeForwardingGap(t, e)
+				forwardingGaps++
+			default:
+				t.Fatalf("unexpected Session error: %+v", p)
+			}
 		}
 		if e.Type() == "agent.message" {
 			message = true
@@ -156,11 +163,13 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	resumePath, _ := fixture.NativeScenario(t, "codex", "lifecycle-resume")
 	// Both phases use the original workspace. Nothing is copied from personal data.
 	resumePath = fixture.ReplaceWorkspace(t, resumePath, work)
+	createPath = fixture.ExpectCodexUserAttempts(t, createPath, fixture.CodexNoCatchUp, nil)
+	resumePath = fixture.ExpectCodexUserAttempts(t, resumePath, fixture.CodexMissingInitialPage, nil)
 	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{
 		"executable": mock, "scenario": createPath,
 		"env": testpeer.RuntimeEnv(map[string]string{"MASS_TESTPEER_UNSUBSCRIBE_GATE": gate}),
 	}}}
-	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: spec})
+	unused, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: spec})
 	require.NoError(t, err)
 	require.NoError(t, svc.DeleteRuntime("unused"))
 	_, err = svc.GetRuntime("unused")
@@ -263,37 +272,72 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	require.NoError(t, st.Close())
 
 	cold, st2 := lifecycleService(t, dir)
-	r, err = cold.GetRuntime("agent")
-	require.NoError(t, err)
-	// Simulate deletion/recreation by another resource owner. Service deletion
-	// correctly forbids this while persistent references exist; UID is not ownership.
-	require.NoError(t, st2.Meta.DeleteRuntime("agent", r.Metadata.ResourceVersion))
-	recreated, err := cold.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: r.Spec})
-	require.NoError(t, err)
-	require.NotEqual(t, r.Metadata.UID, recreated.Metadata.UID)
 	r, err = cold.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
-	require.EqualValues(t, 1, r.Status.AppliedGeneration)
+	require.Equal(t, stopped.Metadata.UID, r.Metadata.UID)
+	require.Equal(t, stopped.Metadata.Generation, r.Status.AppliedGeneration)
 	resumed, err := cold.ResumeSession(fixture.Context(t), resource.SessionRef{Namespace: "z", Name: "same"})
 	require.NoError(t, err)
 	require.Equal(t, first.Metadata.UID, resumed.Metadata.UID)
 	require.Equal(t, first.Metadata.CreatedAt, resumed.Metadata.CreatedAt)
 	require.Equal(t, first.Status.SessionID, resumed.Status.SessionID)
+	require.Equal(t, first.Status.NativeID, resumed.Status.NativeID)
 	require.Equal(t, first.Spec, resumed.Spec)
 	reused, err := cold.ResumeSession(fixture.Context(t), ref)
 	require.NoError(t, err)
 	require.Equal(t, resumed.Metadata.UID, reused.Metadata.UID)
 	require.Equal(t, resumed.Status.SessionID, reused.Status.SessionID)
-	before, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Equal(t, history, before, "resume metadata is not new history")
+	var before store.HistoryPage
+	require.Eventually(t, func() bool {
+		before, err = cold.ListHistoryEvents(ref, store.HistoryQuery{})
+		return err == nil && len(before.Events) == len(history.Events)+1
+	}, 5*time.Second, 10*time.Millisecond, "coverage must reach the history projection")
+	require.Equal(t, history.Events, before.Events[:len(history.Events)])
+	require.Equal(t, "missing_initial_turns_page", before.Events[len(history.Events)].Payload().(events.HistoryCoverage).Reason)
 	after := awaitServiceHistory(t, cold, ref, finishInput(t, cold, ref, "continue"))
-	require.Len(t, after.Events, 8)
-	require.Equal(t, history.Events, after.Events[:4])
+	require.Len(t, after.Events, 9)
+	require.Equal(t, before.Events, after.Events[:len(before.Events)])
 	require.NotEqual(t, *history.SyncedEventID, *after.SyncedEventID)
 	stopped, err = cold.StopRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
 	require.Equal(t, "stopped", stopped.Status.State)
+	saved, err = st2.Meta.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, events.SessionState("offline"), saved.Status.State)
+	require.Equal(t, stopped.Metadata.UID, saved.Recovery.RuntimeUID)
+	require.ErrorIs(t, cold.DeleteRuntime("agent"), runtime.ErrFailedPrecondition)
+	require.ErrorIs(t, st2.Meta.DeleteRuntime("agent", stopped.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
+	retained, err := cold.GetRuntime("agent")
+	require.NoError(t, err)
+	require.Equal(t, stopped, retained)
+	persisted, err := st2.Meta.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, saved, persisted)
+	untouched, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Equal(t, after, untouched)
+
+	recreated, err := cold.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: unused.Spec})
+	require.NoError(t, err)
+	require.NotEqual(t, unused.Metadata.UID, recreated.Metadata.UID)
+	saved.Recovery.RuntimeUID = recreated.Metadata.UID
+	mismatched, err := st2.Meta.UpdateSession(saved)
+	require.NoError(t, err)
+	require.Equal(t, stopped.Metadata.Name, mismatched.Spec.RuntimeRef)
+	require.NotEqual(t, stopped.Metadata.UID, mismatched.Recovery.RuntimeUID)
+	_, err = cold.ResumeSession(fixture.Context(t), ref)
+	var rejection *runtime.OperationError
+	require.ErrorAs(t, err, &rejection)
+	require.Equal(t, runtime.ResumeReasonOwnerConflict, rejection.Reason)
+	retained, err = cold.GetRuntime("agent")
+	require.NoError(t, err)
+	require.Equal(t, stopped, retained)
+	persisted, err = st2.Meta.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, mismatched, persisted)
+	untouched, err = cold.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Equal(t, after, untouched)
 	t.Log("PASS actual SDK/fake: desired type/config, previous Core, new-session snapshot, native release gate, stop, cold resume without private records, original ID/ownership/history, no replay")
 }
 
@@ -303,7 +347,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	svc, st := lifecycleService(t, dir)
 	path, work := fixture.NativeScenario(t, "claude", "basic")
 	resumePath, _ := fixture.NativeScenario(t, "claude", "lifecycle-resume")
-	fixture.ReplaceWorkspace(t, resumePath, work)
+	resumePath = fixture.ReplaceWorkspace(t, resumePath, work)
 	const sessionID = "11111111-1111-4111-8111-111111111111"
 	path = fixture.ReplaceClaudeScenarioSessionID(t, path, sessionID)
 	resumePath = fixture.ReplaceClaudeScenarioSessionID(t, resumePath, sessionID)
@@ -320,7 +364,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	original, err := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "n", Name: "claude"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: original.Status.SessionID}
-	fixture.PrepareClaudeSavedSession(t, configDir, work, ref.SessionID)
+	fixture.PrepareClaudeSavedSession(t, configDir, work, original.Status.NativeID)
 	history := awaitServiceHistory(t, svc, ref, finishInput(t, svc, ref, "hello"))
 	require.NotEmpty(t, history.Events)
 	spec.Config = runtime.Config{"launch": map[string]any{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}
@@ -340,24 +384,26 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	sub, err := cold.SubscribeEvents(ref)
 	require.NoError(t, err)
 	defer sub.Close()
-	resumed, err := cold.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
+	resumed, err := cold.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
 	require.NoError(t, err)
-	require.Nil(t, resumed.InputError())
+	require.Nil(t, resumed.PromptError)
 	require.Equal(t, original.Status.SessionID, resumed.Status.SessionID)
 	require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
 	require.EqualValues(t, 2, resumed.Status.RuntimeGeneration)
-	after := awaitServiceHistory(t, cold, ref, awaitInputIdle(t, sub))
+	awaitInputIdle(t, sub)
 	require.Eventually(t, func() bool {
 		current, e := cold.GetSession(ref)
 		return e == nil && current.Status.State == events.Idle
 	}, 5*time.Second, 10*time.Millisecond, "resume input must complete and settle")
+	_, err = cold.CloseSession(fixture.Context(t), ref)
+	require.NoError(t, err)
+	after, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
 	require.Greater(t, len(after.Events), len(history.Events))
 	require.Equal(t, history.Events, after.Events[:len(history.Events)])
 	for _, event := range after.Events[len(history.Events):] {
 		require.Nil(t, event.Replay)
 	}
-	_, err = cold.CloseSession(fixture.Context(t), ref)
-	require.NoError(t, err)
 	t.Log("PASS actual SDK/fake Claude ResumeID startup, observed init same ID/cwd, durable history prefix and separate new input; synthetic linked replay, not real native persistence")
 }
 
@@ -365,6 +411,7 @@ func (lifecycleSuite *LifecycleSuite) TestCloseResumeKeepsObserversAndIdentity()
 	t := lifecycleSuite.T()
 	svc, _ := lifecycleService(t, t.TempDir())
 	path, work := fixture.NativeScenario(t, "codex", "close-resume")
+	path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexMissingInitialPage, nil)
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")

@@ -184,6 +184,9 @@ func openMCPScenario(t *testing.T, kind, executable string, scenario map[string]
 	svc, _ := setup(t, nil)
 	fixture.EnsureReadyObservation(scenario, kind)
 	path, work := fixture.WriteNativeScenario(t, scenario)
+	if kind == "codex" {
+		path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexNoCatchUp, nil)
+	}
 	const name = "mcp"
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{
 		Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": executable, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}},

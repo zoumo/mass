@@ -137,13 +137,17 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 	}
 	p.Stop(t, false)
 	require.EqualValues(t, 1, dropped.Load(), "successful MASS Prompt responses dropped")
+	nativeID := boundary.NativeID(t, router.SessionID)
 	boundary.Driver.Mu.Lock()
 	targetCount := len(boundary.Driver.Inputs)
-	attempted := append([]runtime.Input(nil), boundary.Driver.Inputs[router.SessionID]...)
+	attempted := append([]runtime.Input(nil), boundary.Driver.Inputs[nativeID]...)
 	boundary.Driver.Mu.Unlock()
 	require.Equal(t, 1, targetCount, "MASS Prompt targets")
-	require.Len(t, attempted, 2, "initial Prompt and one retry on the original Session")
-	require.Equal(t, attempted[0], attempted[1])
+	require.Len(t, attempted, 1, "the reconciliation dispatch must not resubmit the native batch")
+	db := issueRecoveryDB(t, f)
+	for _, receipt := range receipts {
+		require.Equal(t, attempted[0].InputID, requireInputEvidenceSettlement(t, db, receipt.EventID, router))
+	}
 	require.NotEmpty(t, attempted[0].Content)
 	require.NotNil(t, attempted[0].Content[0].Text)
 	decodeInternalBatch(t, nativeSubmitCall{text: attempted[0].Content[0].Text.Text}, first.EventID, second.EventID)

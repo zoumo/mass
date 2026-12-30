@@ -27,7 +27,7 @@ func TestRoutingMarkdownPromptAcrossRestart(t *testing.T) {
 		input := corefixture.TriggerInput(suffix)
 		receipt := corefixture.SubmitTriggerInput(t, process, f, input)
 		call := peer.next(t, "turn/start")
-		require.Equal(t, binding.SessionID, call.session)
+		require.Equal(t, peer.nativeID(t, binding.SessionID), call.session)
 		decodeInternalBatch(t, call, receipt.EventID)
 		require.NotContains(t, call.text, "checkReplyRequired")
 		require.Contains(t, call.text, receipt.EventID)
@@ -90,7 +90,7 @@ func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 		}
 		for offset := 0; offset < len(ids); {
 			delivered := peer.next(t, "turn/start")
-			require.Equal(t, issue.SessionID, delivered.session)
+			require.Equal(t, peer.nativeID(t, issue.SessionID), delivered.session)
 			items := decodeInternalBatch(t, delivered)
 			require.NotEmpty(t, items)
 			require.LessOrEqual(t, len(items), len(ids)-offset)
@@ -128,7 +128,7 @@ func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 	retry.Duplicate = true
 	require.Equal(t, retry, corefixture.AcceptPRMessage(t, process, f.Token, "antcode", antcode))
 	call := peer.next(t, "turn/start")
-	require.Equal(t, router.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, router.SessionID), call.session)
 	decodeInternalBatch(t, call, accepted.EventID)
 	var header struct {
 		Events []struct {

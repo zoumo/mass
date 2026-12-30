@@ -13,15 +13,23 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-const fileStoreFormat = 3
+const fileStoreFormat = 4
 
 // Only storage accepts the top-level archive flag from older records.
 type storedSession resource.Session
 
+func (s storedSession) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		resource.Session
+		Recovery resource.SessionRecovery `json:"_recovery"`
+	}{resource.Session(s), s.Recovery})
+}
+
 func (s *storedSession) UnmarshalJSON(data []byte) error {
 	var record struct {
 		resource.Session
-		Archived *bool `json:"archived"`
+		Archived *bool                    `json:"archived"`
+		Recovery resource.SessionRecovery `json:"_recovery"`
 	}
 	if err := fileio.Decode(data, &record); err != nil {
 		return err
@@ -30,7 +38,25 @@ func (s *storedSession) UnmarshalJSON(data []byte) error {
 		record.Spec.Archived = *record.Archived
 	}
 	*s = storedSession(record.Session)
+	s.Recovery = record.Recovery
 	return nil
+}
+
+func (d snapshot) MarshalJSON() ([]byte, error) {
+	sessions := make(map[string]storedSession, len(d.Sessions))
+	for key, session := range d.Sessions {
+		sessions[key] = storedSession(session)
+	}
+	return json.Marshal(struct {
+		Format   int                         `json:"format"`
+		Runtimes map[string]resource.Runtime `json:"runtimes"`
+		Sessions map[string]storedSession    `json:"sessions"`
+	}{d.Format, d.Runtimes, sessions})
+}
+
+func copySession(session resource.Session) (resource.Session, error) {
+	saved, err := fileio.CopyValue(storedSession(session))
+	return resource.Session(saved), err
 }
 
 // Pending file transactions may contain sessions written before the move.
@@ -302,7 +328,7 @@ func (s *Store) materialize(next snapshot, previousSessions map[string]resource.
 		if err := fileio.EnsureDirectory(path); err != nil {
 			return err
 		}
-		if err := fileio.AtomicFile(filepath.Join(path, "state.json"), r); err != nil {
+		if err := fileio.AtomicFile(filepath.Join(path, "state.json"), storedSession(r)); err != nil {
 			return err
 		}
 	}

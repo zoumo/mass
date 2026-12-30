@@ -106,6 +106,7 @@ func TestInitialSessionConfigurationCodexCreateResume(t *testing.T) {
 			}
 			fixture.EnsureReadyObservation(scenario, "codex")
 			path, cwd := fixture.WriteNativeScenario(t, scenario)
+			path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexMissingInitialPage, nil)
 			svc, dir := setup(t, nil)
 			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 			require.NoError(t, err)
@@ -195,7 +196,7 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 	for _, tc := range initialCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var setup *ticket07Setup
-			_, url, cwd, evidence := ticket07HTTP(t, "", fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
+			_, url, cwd, evidence := ticket07HTTP(t, "no-startup-idle", fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
 				setup = s
 			})
 			c := fixture.NewRPCClient(t, url, "")
@@ -210,7 +211,7 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			// Supply the SDK preflight's native-format metadata for the assigned identity.
 			raw, err := os.ReadFile(setup.path)
 			require.NoError(t, err)
-			id := created.Status.SessionID
+			id := created.Status.NativeID
 			nativePath := filepath.Join(filepath.Dir(setup.path), id+".jsonl")
 			require.NoError(t, os.WriteFile(nativePath, bytes.ReplaceAll(raw, []byte(fixture.ClaudeLoadID), []byte(id)), 0o600))
 			ref := resource.SessionRef{SessionID: created.Status.SessionID}
@@ -219,21 +220,38 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			var resumed resource.Session
 			require.NoError(t, c.ResumeSession(fixture.Context(t), ref, &resumed))
 			require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
+			require.Equal(t, id, resumed.Status.NativeID)
 			require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
 			require.Equal(t, created.Spec, resumed.Spec)
+			ctx := fixture.Context(t)
+			subscription, err := c.Subscribe(ctx, ref)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, subscription.Close()) })
 			var receipt runtime.InputReceipt
-			require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}, &receipt))
-			require.Eventually(t, func() bool {
-				var r resource.Session
-				return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.State == events.Idle
-			}, time.Second, time.Millisecond)
+			require.NoError(t, c.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}).WithID(), &receipt))
+			require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
+			for sawReply, idle := false, false; !idle; {
+				event, err := subscription.Next(ctx)
+				require.NoError(t, err)
+				require.Equal(t, ref.SessionID, event.SessionID)
+				switch payload := event.Payload().(type) {
+				case events.AgentMessage:
+					metadata, _ := event.Meta["claude"].(map[string]any)
+					if event.Replay == nil && metadata["origin"] != "recovery" {
+						require.Equal(t, []events.ContentBlock{events.Text("same retained process")}, payload.Content)
+						sawReply = true
+					}
+				case events.StateUpdate:
+					idle = sawReply && payload.State == events.Idle
+				}
+			}
 			initialClaudeArgs(t, evidence, tc.config, 2, true)
 			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
 		})
 	}
 }
 
-func initialLoadComplete(t *testing.T, c *client.Client, id string, config *runtime.InitialSessionConfig) {
+func initialLoadComplete(t *testing.T, c *client.Client, id, nativeID string, config *runtime.InitialSessionConfig) {
 	t.Helper()
 	ref := resource.SessionRef{SessionID: id}
 	var loaded resource.Session
@@ -243,8 +261,9 @@ func initialLoadComplete(t *testing.T, c *client.Client, id string, config *runt
 	require.Equal(t, "completed", loaded.Status.HistoryLoad.Phase, "%+v", loaded.Status.HistoryLoad)
 	require.Equal(t, config, loaded.Spec.Config)
 	require.Equal(t, id, loaded.Status.SessionID)
+	require.Equal(t, nativeID, loaded.Status.NativeID)
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), &receipt))
 	require.Eventually(t, func() bool {
 		var history store.HistoryPage
 		if c.History(fixture.Context(t), ref, store.HistoryQuery{}, &history) != nil {
@@ -285,7 +304,7 @@ func TestInitialSessionConfigurationLoadNative(t *testing.T) {
 				var accepted resource.SessionLoadAccepted
 				initialCLI(t, url, "load", cwd, id, tc.config, &accepted)
 				require.Equal(t, tc.config, accepted.Session.Spec.Config)
-				initialLoadComplete(t, c, id, tc.config)
+				initialLoadComplete(t, c, accepted.Session.Status.SessionID, id, tc.config)
 				if kind == "claude" {
 					initialClaudeArgs(t, evidence, tc.config, 1, false)
 				} else {
@@ -310,7 +329,7 @@ func TestInitialSessionConfigurationLoadNative(t *testing.T) {
 					}
 					require.Equal(t, 1, found)
 				}
-				require.NoError(t, c.CloseSession(fixture.Context(t), resource.SessionRef{SessionID: id}, nil))
+				require.NoError(t, c.CloseSession(fixture.Context(t), resource.SessionRef{SessionID: accepted.Session.Status.SessionID}, nil))
 			})
 		}
 	}

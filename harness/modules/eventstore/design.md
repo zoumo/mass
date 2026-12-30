@@ -4,8 +4,8 @@ title: EventStore 模块设计
 description: 独立管理 Session 事件，文件日志权威，SQLite 提供可重建的完整查询副本。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-13T05:37:35+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-30T19:21:30+08:00"
 sources:
   - id: split-direction
     resource: 项目负责人在 2026-10-20 确认 EventStore 仍然文件权威、SQL 可重建，并与 MetaStore 分开管理
@@ -24,7 +24,7 @@ Agent 观察由 Runtime adapter 转换为统一 SessionEvent。Service 核对已
 
 WAL 段与原始身份文件保存在同一个 Session ID 目录。目录复用须通过原始身份校验，同名的新 Session ID 单独写入自己的日志。打开遇到旧文件布局或目录身份冲突时明确失败并保留原文件。
 
-仅接收[事件合同](../runtime/events.md)规定的五种持久类型；chunk 和临时通知不进入公共历史。不得跨事件拼接预览制造完整历史，不常驻全量事件正文或身份/位置索引。
+只接收[事件合同](../runtime/events.md)定义的持久公共类型和[私有意图记录](../../bindings/storage.md#事件文件与查询副本)；私有记录、chunk 和临时通知不进入公开历史。不得跨事件拼接预览制造完整事实。
 
 ## 追加、查询与同步进度
 
@@ -34,7 +34,7 @@ WAL 直接保存 SessionEvent，保留原 eventId 和 time。每个新 eventId �
 
 SQLite 按 `(sessionId, type, itemId)` 投影。新键占用首次追加的位置，已有键收到新交付时在原位替换完整事件，包括 eventId、time、payload 和元信息。批内、跨批和重建均按 WAL 顺序处理，不比较 UUID 或时间。详见 [ADR-0007](../../adr/0007-history-revisions.md)。
 
-getSyncProgress 返回 SQLite 已消费的 WAL 前缀末尾的 syncedEventId，尚无投影时为 null。修订推进进度，即使历史行数不变。旧事件重试不改变进度。ID 无大小关系，不能计算剩余数量，也不能据此宣称追平上游。
+getSyncProgress 返回 SQLite 已消费前缀中最后一条公共事件的 syncedEventId，尚无公共投影时为 null。修订推进进度，即使历史行数不变；私有事件及旧事件重试不改变公共进度。ID 无大小关系，不能据此宣称追平上游。
 
 需要持久化结果的 append 在本批全部事件通过 WAL 持久化屏障后返回已落盘尾位的事件 ID。供 Service 实时交付使用的 appendLive 在整批写入 WAL 后返回本批新写入的事件 ID。调用方根据这份回执维持原顺序并消重。两条路径共用同一个 WAL、顺序与幂等规则。追加失败或结果未知时，调用方保留原事件和 eventId，以同一批内容重试。依赖持久性的流程通过 flushHistory 结算调用时的写入前缀。查询视图由后台追赶。
 

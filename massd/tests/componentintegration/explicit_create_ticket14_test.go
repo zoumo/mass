@@ -1,6 +1,7 @@
 package componentintegration_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,7 +53,7 @@ func TestTicket14ExplicitClaudeCreateHTTP(t *testing.T) {
 	require.NoError(t, c.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{
 		Metadata:     resource.Metadata{Namespace: "default", Name: "first"},
 		Spec:         resource.SessionSpec{RuntimeRef: "explicit", SessionSpec: runtime.SessionSpec{Cwd: work}},
-		InitialInput: &input,
+		InitialInput: new(input.WithID()),
 	}, &got), "explicit input must release the native init wait")
 	_, err = uuid.Parse(got.Status.SessionID)
 	require.NoError(t, err)
@@ -80,6 +81,12 @@ func TestTicket14ExplicitClaudeCreateHTTP(t *testing.T) {
 	require.NotContains(t, string(raw), "hello")
 }
 
+func requireCLIInputID(t *testing.T, stderr, id string) {
+	t.Helper()
+	require.NoError(t, uuid.Validate(id))
+	require.Equal(t, "inputId: "+id, strings.TrimSpace(stderr))
+}
+
 func TestTicket14ExplicitCreateCLI(t *testing.T) {
 	svc, _ := setup(t, nil)
 	path, work := fixture.NativeScenario(t, "claude", "explicit-create")
@@ -93,13 +100,16 @@ func TestTicket14ExplicitCreateCLI(t *testing.T) {
 	server := httptest.NewServer(h)
 	defer server.Close()
 	cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", fixture.RPCEndpoint(server.URL), "-o", "json", "session", "create", "first", "-n", "default", "--runtime", "agent", "--cwd", work, "--text", "hello")
-	raw, err := cmd.CombinedOutput()
-	require.NoError(t, err, "%s", raw)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	raw, err := cmd.Output()
+	require.NoError(t, err, "%s", stderr.String())
 	var result resource.SessionCreated
 	require.NoError(t, json.Unmarshal(raw, &result))
 	_, err = uuid.Parse(result.Status.SessionID)
 	require.NoError(t, err)
 	require.NotNil(t, result.InitialInputReceipt)
+	requireCLIInputID(t, stderr.String(), result.InitialInputReceipt.InputID)
 	require.Equal(t, runtime.Bool(true), result.InitialInputReceipt.Acceptance.Sent)
 	require.Nil(t, result.InitialInputReceipt.Acceptance.NativeAccepted)
 }
@@ -117,6 +127,9 @@ func TestTicket14StructuredCreateAndValidation(t *testing.T) {
 				bin = claudeMock
 			}
 			path, work := fixture.NativeScenario(t, kind, mode)
+			if kind == "codex" {
+				path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexNoCatchUp, nil)
+			}
 			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
@@ -149,12 +162,15 @@ func TestTicket14StructuredCreateAndValidation(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(inputPath, raw, 0o600))
 			cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", fixture.RPCEndpoint(server.URL), "-o", "json", "session", "create", "first", "-n", "default", "--runtime", "agent", "--cwd", work, "--input-file", inputPath)
-			raw, err = cmd.CombinedOutput()
-			require.NoError(t, err, "%s", raw)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			raw, err = cmd.Output()
+			require.NoError(t, err, "%s", stderr.String())
 			var got resource.SessionCreated
 			require.NoError(t, json.Unmarshal(raw, &got))
 			require.NotNil(t, got.InitialInputReceipt)
 			receipt := got.InitialInputReceipt
+			requireCLIInputID(t, stderr.String(), receipt.InputID)
 			require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
 			require.Nil(t, receipt.Acceptance.NativeRecorded)
 			if kind == "codex" {
@@ -189,7 +205,7 @@ func TestTicket14StructuredCreateAndValidation(t *testing.T) {
 					b, err := json.Marshal(e)
 					require.NoError(t, err)
 					if kind == "claude" {
-						require.Equal(t, "first-answer:0", e.ItemID)
+						require.Equal(t, fixture.ScopedItemID(got.Status.NativeID, "first-answer:0"), e.ItemID)
 						require.Contains(t, string(b), "explicit first answer")
 					}
 				}
@@ -281,10 +297,11 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	require.NotNil(t, got.InitialInputReceipt)
 	ref := resource.SessionRef{SessionID: got.Status.SessionID}
 	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.State == events.Idle }, 5*time.Second, 10*time.Millisecond)
+	messages := store.HistoryQuery{Types: []string{"agent.message"}}
 	var first store.HistoryPage
 	require.Eventually(t, func() bool {
 		var err error
-		first, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		first, err = svc.ListHistoryEvents(ref, messages)
 		return err == nil && len(first.Events) == 1
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Len(t, first.Events, 1)
@@ -310,7 +327,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	require.NoError(t, err)
 	defer observer.Close()
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("second")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("second")}}).WithID(), &receipt))
 	require.NotEqual(t, got.InitialInputReceipt.Submission, receipt.Submission)
 	var streamed events.SessionEvent
 	for {
@@ -323,7 +340,11 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 			break
 		}
 	}
-	history := awaitServiceHistory(t, svc, ref, streamed.EventID)
+	var history store.HistoryPage
+	require.Eventually(t, func() bool {
+		history, err = svc.ListHistoryEvents(ref, messages)
+		return err == nil && len(history.Events) == 2 && history.Events[1].EventID == streamed.EventID
+	}, 5*time.Second, 10*time.Millisecond)
 	require.Len(t, history.Events, 2)
 	persisted, err := json.Marshal(history.Events[1])
 	require.NoError(t, err)
@@ -332,23 +353,23 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	wire, err := json.Marshal(streamed.WithoutNative())
 	require.NoError(t, err)
 	require.JSONEq(t, string(persisted), string(wire))
-	require.Equal(t, "message-2:0", history.Events[1].ItemID)
+	require.Equal(t, fixture.ScopedItemID(got.Status.NativeID, "message-2:0"), history.Events[1].ItemID)
 	_, err = svc.CloseSession(fixture.Context(t), ref)
 	require.NoError(t, err)
 	project := regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(work, "-")
 	transcriptDir := filepath.Join(configDir, "projects", project)
 	require.NoError(t, os.MkdirAll(transcriptDir, 0o700))
 	row, err := json.Marshal(map[string]any{
-		"type": "user", "sessionId": ref.SessionID, "cwd": work, "uuid": "saved-user",
+		"type": "user", "sessionId": got.Status.NativeID, "cwd": work, "uuid": "saved-user",
 		"message": map[string]any{"role": "user", "content": "saved"},
 	})
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, ref.SessionID+".jsonl"), append(row, '\n'), 0o600))
-	var resumed resource.SessionResumed
-	require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}}, &resumed))
-	require.Nil(t, resumed.InputError())
-	require.NotNil(t, resumed.InitialInputReceipt)
-	require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)
+	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, got.Status.NativeID+".jsonl"), append(row, '\n'), 0o600))
+	var resumed resource.SessionTransition
+	require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}).WithID())}, &resumed))
+	require.Nil(t, resumed.PromptError)
+	require.NotNil(t, resumed.PromptReceipt)
+	require.Equal(t, runtime.Bool(true), resumed.PromptReceipt.Acceptance.Sent)
 	var resumedMessage bool
 	for {
 		e, err := observer.Next(fixture.Context(t))
@@ -397,7 +418,7 @@ func TestTicket14UnrelatedResultsKeepCurrentWorkOpen(t *testing.T) {
 			require.NotNil(t, got.InitialInputReceipt)
 			ref := resource.SessionRef{SessionID: got.Status.SessionID}
 			require.Eventually(t, func() bool {
-				page, e := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+				page, e := svc.ListHistoryEvents(ref, store.HistoryQuery{Types: []string{"agent.message"}})
 				if e != nil || len(page.Events) != 1 {
 					return false
 				}
@@ -454,6 +475,11 @@ func TestTicket14IdentityCommitOwnsFirstFacts(t *testing.T) {
 					mode = "explicit-structured"
 				}
 				path, work := fixture.NativeScenario(t, kind, mode)
+				if kind == "codex" && uncertain {
+					path, work = fixture.CodexIdentityScenario(t, "codex-explicit")
+				} else if kind == "codex" {
+					path = fixture.ExpectCodexUserAttempts(t, path, fixture.CodexNoCatchUp, nil)
+				}
 				_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 				require.NoError(t, err)
 				_, err = svc.StartRuntime(fixture.Context(t), "agent")
@@ -507,6 +533,9 @@ func TestTicket14IdentityCommitOwnsFirstFacts(t *testing.T) {
 					require.NotNil(t, got.value.InitialInputReceipt)
 				}
 				wantMessages := 1
+				if uncertain {
+					wantMessages = 0
+				}
 				require.Eventually(t, func() bool {
 					page, e := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 					if e != nil {
@@ -524,6 +553,9 @@ func TestTicket14IdentityCommitOwnsFirstFacts(t *testing.T) {
 				require.NoError(t, err)
 				persisted, err := svc.GetSession(ref)
 				require.NoError(t, err)
+				if uncertain {
+					require.Empty(t, page.Events, "initial input must wait for identity settlement")
+				}
 				for _, e := range page.Events {
 					require.Equal(t, persisted.Status.SessionID, e.SessionID)
 					require.Equal(t, "first", e.SessionName)
@@ -551,16 +583,26 @@ func TestTicket14CodexLateInitialReceiptKeepsOwner(t *testing.T) {
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
-			input := resource.SessionCreateInput{Metadata: resource.Metadata{Namespace: "default", Name: "first"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: dir}}, InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("caller first")}}}
+			input := resource.SessionCreateInput{Metadata: resource.Metadata{Namespace: "default", Name: "first"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: dir}}, InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("caller first")}}).WithID())}
 			caller, cancel := context.WithCancel(fixture.Context(t))
 			defer cancel()
-			done := make(chan error, 1)
-			go func() { _, e := svc.CreateSessionWithInput(caller, input); done <- e }()
+			type createResult struct {
+				created resource.SessionCreated
+				err     error
+			}
+			done := make(chan createResult, 1)
+			go func() { created, err := svc.CreateSessionWithInput(caller, input); done <- createResult{created, err} }()
 			require.Eventually(t, func() bool { _, e := os.Stat(filepath.Join(dir, "dispatched")); return e == nil }, 5*time.Second, 10*time.Millisecond)
 			cancel()
+			var original resource.SessionCreated
 			select {
-			case e := <-done:
-				require.ErrorContains(t, e, "outcome_unknown")
+			case result := <-done:
+				require.NoError(t, result.err)
+				original = result.created
+				require.Equal(t, "native-1", original.Status.NativeID)
+				require.Equal(t, original.Metadata.UID, original.Status.SessionID)
+				require.NotNil(t, original.InitialInputError)
+				require.Equal(t, "outcome_unknown", original.InitialInputError.Code)
 			case <-fixture.Context(t).Done():
 				t.Fatal("abandoned caller did not return")
 			}
@@ -589,7 +631,8 @@ func TestTicket14CodexLateInitialReceiptKeepsOwner(t *testing.T) {
 				input.Metadata.Name = "healthy"
 				got, e := svc.CreateSessionWithInput(fixture.Context(t), input)
 				require.NoError(t, e)
-				require.Equal(t, "native-2", got.Status.SessionID)
+				require.Equal(t, "native-2", got.Status.NativeID)
+				require.Equal(t, got.Metadata.UID, got.Status.SessionID)
 				require.Equal(t, "turn-native-2", got.InitialInputReceipt.Submission)
 				_, e = svc.CloseSession(fixture.Context(t), resource.SessionRef{SessionID: got.Status.SessionID})
 				require.NoError(t, e)
@@ -615,8 +658,10 @@ func TestTicket14CodexLateInitialReceiptKeepsOwner(t *testing.T) {
 				_, err = svc.StopRuntime(fixture.Context(t), "agent")
 				require.NoError(t, err)
 			}
-			_, err = svc.GetSession(resource.SessionRef{Namespace: "default", Name: "first"})
-			require.ErrorIs(t, err, store.ErrNotFound, "abandoned create must release its native owner without publishing an uncommitted resource")
+			settled, err := svc.GetSession(resource.SessionRef{SessionID: original.Status.SessionID})
+			require.NoError(t, err)
+			require.Equal(t, events.SessionState("offline"), settled.Status.State)
+			require.Equal(t, original.Status.NativeID, settled.Status.NativeID)
 			raw, err := os.ReadFile(filepath.Join(dir, "pid"))
 			require.NoError(t, err)
 			pid, err := strconv.Atoi(string(raw))

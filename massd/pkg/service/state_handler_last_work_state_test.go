@@ -155,7 +155,8 @@ func TestStateHandlerLastWorkStateCoalescing(t *testing.T) {
 					Metadata: resource.Metadata{Namespace: "one", Name: tc.name},
 					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 					Status: resource.SessionStatus{
-						SessionID:         "id-" + tc.name,
+						SessionID:         serviceTestSessionID("id-" + tc.name),
+						NativeID:          "id-" + tc.name,
 						State:             tc.initialState,
 						LastWorkState:     tc.initialLast,
 						AppliedGeneration: 1,
@@ -304,7 +305,8 @@ func TestLastWorkStateObservationLossAndGetSessionDowngrade(t *testing.T) {
 				Metadata: resource.Metadata{Namespace: "one", Name: tc.name},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 				Status: resource.SessionStatus{
-					SessionID:         "id-" + tc.name,
+					SessionID:         serviceTestSessionID("id-" + tc.name),
+					NativeID:          "id-" + tc.name,
 					State:             tc.persistedState,
 					LastWorkState:     tc.persistedLast,
 					AppliedGeneration: 1,
@@ -367,7 +369,7 @@ func TestLastWorkStatePendingSettlementAndReconcileOpening(t *testing.T) {
 	saved, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "pending-restore"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: "pending-restore", State: "opening", LastWorkState: events.RequiresAction, AppliedGeneration: 1},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID("pending-restore"), NativeID: "pending-restore", State: "opening", LastWorkState: events.RequiresAction, AppliedGeneration: 1},
 	})
 	require.NoError(t, err)
 	source := events.NewSource()
@@ -377,9 +379,9 @@ func TestLastWorkStatePendingSettlementAndReconcileOpening(t *testing.T) {
 		done:         make(chan struct{}),
 		restoring:    true,
 		operationErr: runtime.ErrWorkUnsettled,
-		native:       runtime.SessionInfo{SessionID: saved.Status.SessionID, Source: source},
+		native:       runtime.SessionInfo{SessionID: saved.Status.NativeID, Source: source},
 		requested:    saved,
-		binding:      pendingBinding(d, saved.Status.SessionID),
+		binding:      pendingBinding(d, saved.Status.NativeID),
 	}
 	close(op.done)
 	run := &runBinding{
@@ -418,22 +420,22 @@ func TestLastWorkStatePendingSettlementAndReconcileOpening(t *testing.T) {
 	saved2, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "reconcile-restore"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: "reconcile-restore", State: events.Unknown, LastWorkState: events.Running, AppliedGeneration: 1},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID("reconcile-restore"), NativeID: "reconcile-restore", State: events.Unknown, LastWorkState: events.Running, AppliedGeneration: 1},
 	})
 	require.NoError(t, err)
 	op2 := &opening{
 		address:   runtime.Address{Namespace: "one", SessionName: "reconcile-restore"},
 		done:      make(chan struct{}),
 		restoring: true,
-		native:    runtime.SessionInfo{SessionID: saved2.Status.SessionID, Source: events.NewSource()},
+		native:    runtime.SessionInfo{SessionID: saved2.Status.NativeID, Source: events.NewSource()},
 		requested: saved2,
-		binding:   pendingBinding(d, saved2.Status.SessionID),
+		binding:   pendingBinding(d, saved2.Status.NativeID),
 	}
 	close(op2.done)
 	svc.mu.Lock()
 	run.pending[addressKey(op2.address)] = op2
 	svc.mu.Unlock()
-	reconciled, err := svc.reconcileOpening(t.Context(), run, op2)
+	reconciled, err := svc.reconcileOpening(t.Context(), run, op2, false)
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), reconciled.Status.State)
 	require.Equal(t, events.Running, reconciled.Status.LastWorkState)

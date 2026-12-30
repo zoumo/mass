@@ -20,16 +20,27 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
+type transitionInputID string
+
+func (id *transitionInputID) UnmarshalJSON(raw []byte) error {
+	var value string
+	if json.Unmarshal(raw, &value) != nil || !runtime.ValidInputID(value) {
+		return invalid("Invalid SessionInput JSON")
+	}
+	*id = transitionInputID(value)
+	return nil
+}
+
 func (o *options) sessionCommands() *cobra.Command {
 	root := group("session", "Manage Sessions and observe future events")
-	for _, action := range []string{"create", "load", "set-config", "get", "list", "archive", "unarchive", "close", "resume", "cancel", "cancel-load", "inject", "prompt", "history", "watch"} {
+	for _, action := range []string{"create", "load", "set-config", "get", "list", "archive", "unarchive", "close", "resume", "handoff", "cancel", "cancel-load", "inject", "prompt", "history", "watch"} {
 		cmd := &cobra.Command{Use: action + " NAME_OR_ID", Short: action + " Session", Args: cobra.ExactArgs(1)}
 		cmd.Long = "Use NAME -n NAMESPACE or a raw global Session ID without namespace. No default namespace or lookup fallback."
 		cmd.Example = "  massctl session " + action + " review -n demo\n  massctl session " + action + " SESSION_ID"
 		var namespace, runtimeRef, cwd, systemPrompt, systemFile, text, after, inputFile string
-		var nativeSessionID, loadID, configID, configValue string
+		var nativeSessionID, loadID, configID, configValue, inputID string
 		var state, archive string
-		var force bool
+		var force, withoutHistory bool
 		if action == "archive" {
 			cmd.Flags().BoolVar(&force, "force", false, "Attempt to interrupt active work and close before archiving")
 		}
@@ -49,7 +60,7 @@ func (o *options) sessionCommands() *cobra.Command {
 		}
 		var optionsInput sessionOptionsInput
 		var initialConfig runtime.InitialSessionConfig
-		if action == "create" || action == "load" {
+		if action == "create" || action == "load" || action == "handoff" {
 			cmd.Flags().StringVar(&initialConfig.Model, "model", "", "Initial native model (literal; empty omits)")
 			cmd.Flags().StringVar(&initialConfig.Effort, "effort", "", "Initial native effort (literal; empty omits)")
 		}
@@ -69,18 +80,28 @@ func (o *options) sessionCommands() *cobra.Command {
 				_ = cmd.MarkFlagRequired(flag)
 			}
 		}
-		if action == "create" || action == "resume" || action == "inject" {
+		if action == "create" || action == "resume" || action == "inject" || action == "handoff" {
 			cmd.Flags().StringVar(&text, "text", "", "New explicit user text for this operation only")
 			cmd.Flags().StringVar(&inputFile, "input-file", "", "UTF-8 SessionInput JSON file (- for stdin, never replayed)")
 			cmd.MarkFlagsMutuallyExclusive("text", "input-file")
+		}
+		if action == "create" || action == "resume" || action == "prompt" || action == "handoff" {
+			cmd.Flags().StringVar(&inputID, "input-id", "", "Stable ID for the same input request")
 		}
 		if action == "inject" {
 			cmd.Example = "  massctl session inject review -n demo --text 'Read-only review'\n  massctl session inject SESSION_ID --input-file context.json"
 			cmd.Long += " Append context without requesting a model response. Supply exactly one of --text or --input-file. Receipt reports acceptance only; calls never retry or resume."
 			cmd.MarkFlagsOneRequired("text", "input-file")
 		}
+		if action == "handoff" {
+			cmd.Long += " Switch to a trusted target Runtime, optionally with --model and --effort. Supply --text or --input-file to submit once after switching; omit both to send nothing. The first prompt may include bounded conversation context; use --without-history to skip sharing. After switching, massd attempts to stop and release the original attachment. If input fails, the command prints the switched Session and exits nonzero."
+			cmd.Example = "  massctl session handoff review -n demo --to claude\n  massctl session handoff SESSION_ID --to codex --model MODEL_ID --effort high --text 'Continue' --input-id continue-1"
+			cmd.Flags().StringVar(&runtimeRef, "to", "", "Target Runtime name (required)")
+			cmd.Flags().BoolVar(&withoutHistory, "without-history", false, "Do not carry conversation history into the target's first prompt")
+			_ = cmd.MarkFlagRequired("to")
+		}
 		if action == "resume" {
-			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Inspect initialInputError and initialInputReceipt with -o json. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
+			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Inspect promptError and promptReceipt with -o json. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
 			cmd.Flags().StringVar(&systemPrompt, "system-prompt", "", "Additional instructions for this attachment (empty clears them)")
 		}
 
@@ -144,6 +165,7 @@ func (o *options) sessionCommands() *cobra.Command {
 			if systemFile == "-" && inputFile == "-" {
 				return invalid("Only one file may read stdin")
 			}
+			isTransition := action == "resume" || action == "handoff"
 			var initial *runtime.Input
 			if cmd.Flags().Changed("text") {
 				initial = &runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
@@ -153,16 +175,54 @@ func (o *options) sessionCommands() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				var input runtime.Input
+				var input struct {
+					runtime.Input
+					ExplicitID transitionInputID `json:"inputId"`
+				}
+				target := any(&input.Input)
+				if isTransition {
+					target = &input
+				}
 				decoder := json.NewDecoder(bytes.NewReader(raw))
 				decoder.DisallowUnknownFields()
-				if err = decoder.Decode(&input); err != nil {
+				if err = decoder.Decode(target); err != nil {
 					return invalid("Invalid SessionInput JSON")
 				}
 				if decoder.Decode(new(any)) != io.EOF {
 					return invalid("Expected one SessionInput JSON value")
 				}
-				initial = &input
+				if isTransition {
+					input.InputID = string(input.ExplicitID)
+				}
+				initial = &input.Input
+			}
+			if action == "create" || isTransition {
+				hasInputID := inputID != "" || isTransition && cmd.Flags().Changed("input-id")
+				if initial == nil && hasInputID {
+					return invalid("--input-id requires input")
+				}
+				if initial != nil {
+					if hasInputID {
+						if isTransition && !runtime.ValidInputID(inputID) {
+							return invalid("Invalid SessionInput")
+						}
+						initial.InputID = inputID
+					}
+					if action == "create" {
+						*initial = initial.WithID()
+					}
+					if err := runtime.ValidateInput(*initial); err != nil {
+						return invalid("Invalid SessionInput")
+					}
+					if initial.InputID != "" {
+						fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", initial.InputID)
+					}
+				}
+			}
+			if action == "inject" && initial != nil {
+				if err := runtime.ValidateInput(*initial); err != nil {
+					return invalid("Invalid SessionInput")
+				}
 			}
 			var config *runtime.InitialSessionConfig
 			if action == "create" || action == "load" {
@@ -221,7 +281,24 @@ func (o *options) sessionCommands() *cobra.Command {
 						return err
 					}
 					request := resource.SessionCreateInput{Metadata: v.Metadata, Spec: v.Spec, InitialInput: &copyInput}
-					call = func(ctx context.Context, out any) error { return o.client.CreateSessionWithInput(ctx, request, out) }
+					var result resource.SessionCreated
+					snapshot := func(ctx context.Context, _ any) error {
+						return o.client.CreateSessionWithInput(ctx, request, &result)
+					}
+					if err := o.request(cmd, "session.create", snapshot, nil); err != nil {
+						return err
+					}
+					raw, err := json.Marshal(result)
+					if err != nil {
+						return requestError(err, "session.create")
+					}
+					if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+						return err
+					}
+					if result.InitialInputError != nil {
+						return requestError(result.InitialInputError, "session.create")
+					}
+					return nil
 				} else {
 					call = func(ctx context.Context, out any) error { return o.client.CreateSession(ctx, v, out) }
 				}
@@ -244,8 +321,13 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "inject":
 				call = func(ctx context.Context, out any) error { return o.client.Inject(ctx, ref, *initial, out) }
 			case "prompt":
+				input := (runtime.Input{InputID: inputID, Content: []events.ContentBlock{events.Text(text)}}).WithID()
+				if err := runtime.ValidateInput(input); err != nil {
+					return invalid("Invalid SessionInput")
+				}
+				fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", input.InputID)
 				call = func(ctx context.Context, out any) error {
-					return o.client.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text(text)}}, out)
+					return o.client.SendPrompt(ctx, ref, input, out)
 				}
 			case "get":
 				call = func(ctx context.Context, out any) error { return o.client.GetSession(ctx, ref, out) }
@@ -257,27 +339,31 @@ func (o *options) sessionCommands() *cobra.Command {
 				call = func(ctx context.Context, out any) error { return o.client.UnarchiveSession(ctx, ref, out) }
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
-			case "resume":
-				options := resource.SessionResume{InitialInput: initial}
-				if cmd.Flags().Changed("system-prompt") {
-					options.SystemPrompt = &systemPrompt
+			case "handoff", "resume":
+				var result resource.SessionTransition
+				if action == "handoff" {
+					options := resource.SessionHandoff{
+						Target:         resource.SessionHandoffTarget{RuntimeRef: runtimeRef, Model: initialConfig.Model, Effort: initialConfig.Effort},
+						WithoutHistory: withoutHistory, Prompt: initial,
+					}
+					call = func(ctx context.Context, _ any) error {
+						return o.client.HandoffSession(ctx, ref, options, &result)
+					}
+				} else {
+					options := resource.SessionResume{Prompt: initial}
+					if cmd.Flags().Changed("system-prompt") {
+						options.SystemPrompt = &systemPrompt
+					}
+					call = func(ctx context.Context, _ any) error {
+						return o.client.ResumeSessionWithOptions(ctx, ref, options, &result)
+					}
 				}
-				var result resource.SessionResumed
-				call = func(ctx context.Context, _ any) error {
-					return o.client.ResumeSessionWithOptions(ctx, ref, options, &result)
-				}
-				if err := o.request(cmd, "session.resume", call, nil); err != nil {
+				operation := "session." + action
+				if err := o.request(cmd, operation, call, nil); err != nil {
 					return err
 				}
-				raw, err := json.Marshal(result)
-				if err != nil {
-					return requestError(err, "session.resume")
-				}
-				if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+				if err := o.printSessionTransition(cmd, result, initial, operation); err != nil {
 					return err
-				}
-				if result.InitialInputError != nil {
-					return requestError(result.InitialInputError, "session.resume")
 				}
 				return nil
 			case "cancel":
@@ -294,6 +380,31 @@ func (o *options) sessionCommands() *cobra.Command {
 		root.AddCommand(cmd)
 	}
 	return root
+}
+
+func (o *options) printSessionTransition(cmd *cobra.Command, result resource.SessionTransition, prompt *runtime.Input, operation string) error {
+	var output any = result.Session
+	if o.output == "json" {
+		output = result
+	}
+	raw, err := json.Marshal(output)
+	if err != nil {
+		return requestError(err, operation)
+	}
+	if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+		return err
+	}
+	if prompt != nil && prompt.InputID == "" && result.PromptReceipt != nil && result.PromptReceipt.InputID != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", result.PromptReceipt.InputID)
+	}
+	for _, warning := range result.Warnings {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s (%s)\n", warning.Message, warning.Code)
+	}
+	if result.PromptError != nil {
+		fmt.Fprintln(cmd.ErrOrStderr(), "The Session operation succeeded, but the prompt failed or could not be confirmed. Check the current route and input evidence before sending again.")
+		return requestError(result.PromptError, operation+".prompt")
+	}
+	return nil
 }
 
 //nolint:contextcheck // Cobra's command carries the execution context.

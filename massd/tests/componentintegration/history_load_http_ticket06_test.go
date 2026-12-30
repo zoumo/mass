@@ -35,9 +35,10 @@ func TestTicket06CLILoadRPCHistoryAndFutureEvents(t *testing.T) {
 	var accepted resource.SessionLoadAccepted
 	require.NoError(t, json.Unmarshal(out, &accepted), string(out))
 	require.NotEmpty(t, accepted.LoadID)
-	require.Equal(t, "native-thread", accepted.Session.Status.SessionID)
+	require.Equal(t, "native-thread", accepted.Session.Status.NativeID)
+	require.NotEqual(t, accepted.Session.Status.NativeID, accepted.Session.Status.SessionID)
 	c := fixture.NewRPCClient(t, server.URL, "load-token")
-	ref := resource.SessionRef{Namespace: "one", Name: "imported"}
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	var r resource.Session
 	require.Eventually(t, func() bool {
 		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.Phase == "completed" && r.Status.HistoryLoad.NativeVerified && r.Status.HistoryLoad.NativeResumed && r.Status.HistoryLoad.NativeCompleted && r.Status.HistoryLoad.DeliveryCompleted && !r.Status.HistoryLoad.CleanupCompleted
@@ -55,7 +56,7 @@ func TestTicket06CLILoadRPCHistoryAndFutureEvents(t *testing.T) {
 	require.NoError(t, err)
 	defer observer.Close()
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), &receipt))
 	require.Equal(t, "continued", receipt.Submission)
 	for {
 		e, nextErr := observer.Next(fixture.Context(t))

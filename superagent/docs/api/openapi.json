@@ -1234,11 +1234,12 @@
           },
           "type": {
             "enum": [
-              "user.message",
+              "dialogue.user",
               "agent.message",
               "agent.thinking",
               "agent.tool_call",
-              "agent.tool_result"
+              "agent.tool_result",
+              "session.history_coverage"
             ],
             "type": "string"
           }
@@ -1288,6 +1289,9 @@
         "properties": {
           "acceptance": {
             "$ref": "#/components/schemas/Acceptance"
+          },
+          "inputId": {
+            "type": "string"
           },
           "result": {
             "type": "string"
@@ -4173,6 +4177,9 @@
             "type": "string"
           },
           "answer": {},
+          "inputId": {
+            "type": "string"
+          },
           "interaction": {
             "type": "string"
           },

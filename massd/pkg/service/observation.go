@@ -69,11 +69,11 @@ func (s *Service) watchFailedResumeProcess(ctx context.Context, run *runBinding,
 }
 
 func (s *Service) releaseFailedResumeProcess(ctx context.Context, run *runBinding, op *opening, native runtime.SessionInfo) {
-	id := native.SessionID
+	id := op.requested.Status.SessionID
 	key := addressKey(op.address)
 	currentLocked := func() bool {
 		return s.runs[run.runtimeName] == run && run.pending[key] == op && run.lanes[id] == nil &&
-			op.native.SessionID == id && op.native.Source.SameRun(native.Source)
+			op.native.SessionID == native.SessionID && op.native.Source.SameRun(native.Source)
 	}
 	s.mu.Lock()
 	current := currentLocked()
@@ -102,6 +102,13 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 		return s.runs[l.session.Spec.RuntimeRef] == run && run.lanes[id] == l && l.source.SameRun(source)
 	}
 	s.mu.Lock()
+	if currentLocked() && l.parked {
+		l.processExited = true
+		old := handoffSource{run: run, lane: l, route: l.route}
+		s.mu.Unlock()
+		s.stopHandoffSource(ctx, old)
+		return
+	}
 	// Load cleanup can record the exit before the watcher claims release.
 	if !currentLocked() || l.processExited && l.releasing {
 		s.mu.Unlock()
@@ -117,7 +124,9 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 	defer cancel()
 	log := slog.With("scope", "session", "runtime", l.session.Spec.RuntimeRef, "session_id", id, "source", source)
 	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: id}, func(current resource.Session, _ bool) bool {
-		return current.Metadata.UID == l.session.Metadata.UID && currentLocked() && !s.closing && !run.stopping && !l.closing
+		return current.Metadata.UID == l.session.Metadata.UID && current.Spec.RuntimeRef == l.session.Spec.RuntimeRef &&
+			current.Status.NativeID == l.session.Status.NativeID &&
+			!l.parked && currentLocked() && !s.closing && !run.stopping && !l.closing
 	})
 	if err == nil {
 		log.Info("Owner settled", "stage", "session_release")
@@ -151,6 +160,6 @@ func (s *Service) observationLost(run *runBinding, l *lane, native runtime.Sessi
 }
 
 func (s *Service) observationCurrentLocked(run *runBinding, l *lane, native runtime.SessionInfo) bool {
-	return !s.closing && !run.stopping && !l.closing && !l.releasing &&
+	return !s.closing && !run.stopping && !l.parked && !l.closing && !l.releasing &&
 		s.runs[l.session.Spec.RuntimeRef] == run && run.lanes[native.SessionID] == l && l.source.SameRun(native.Source)
 }

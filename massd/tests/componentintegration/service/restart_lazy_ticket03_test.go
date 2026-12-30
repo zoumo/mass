@@ -138,7 +138,7 @@ func observeTicket03Idle(t *testing.T, svc *service.Service, d *ticket03Driver, 
 		EventID:     uuid.NewString(),
 		Namespace:   r.Metadata.Namespace,
 		SessionName: r.Metadata.Name,
-		SessionID:   r.Status.SessionID,
+		SessionID:   r.Status.NativeID,
 		Time:        time.Now().UTC(),
 	}, events.StateUpdate{State: idle}, d.source)
 	require.NoError(t, err)
@@ -206,11 +206,15 @@ func createTicket03Runtime(t *testing.T, st *massdtest.FileStores, name, state s
 
 func createTicket03Session(t *testing.T, st *massdtest.FileStores, runtimeRef, name string, state events.SessionState) resource.Session {
 	t.Helper()
+	runtimeRecord, err := st.Meta.GetRuntime(runtimeRef)
+	require.NoError(t, err)
 	r, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "default", Name: name},
 		Spec:     resource.SessionSpec{RuntimeRef: runtimeRef, SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}},
+		Recovery: resource.SessionRecovery{RuntimeUID: runtimeRecord.Metadata.UID},
 		Status: resource.SessionStatus{
-			SessionID:         name,
+			SessionID:         uuid.NewString(),
+			NativeID:          name,
 			State:             state,
 			AppliedGeneration: 2,
 			RuntimeGeneration: 1,
@@ -315,7 +319,8 @@ func TestTicket03CreateSessionStartsRuntimeOnDemandAndReusesIt(t *testing.T) {
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "first", first.Status.SessionID)
+	require.Equal(t, "first", first.Status.NativeID)
+	require.Equal(t, first.Metadata.UID, first.Status.SessionID)
 	require.EqualValues(t, 1, factory.created.Load())
 	driver := factory.only(t)
 	require.EqualValues(t, 1, driver.starts.Load())
@@ -330,7 +335,8 @@ func TestTicket03CreateSessionStartsRuntimeOnDemandAndReusesIt(t *testing.T) {
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "second", second.Status.SessionID)
+	require.Equal(t, "second", second.Status.NativeID)
+	require.Equal(t, second.Metadata.UID, second.Status.SessionID)
 	require.EqualValues(t, 1, factory.created.Load())
 	require.EqualValues(t, 1, driver.starts.Load())
 	require.EqualValues(t, 2, driver.opens.Load())
@@ -413,7 +419,7 @@ func TestTicket03UnknownResumeStartsRuntimeAndUsesObservedState(t *testing.T) {
 		require.NoError(t, svc.Shutdown(ctx))
 	})
 
-	resumed, err := svc.ResumeSession(context.Background(), resource.SessionRef{SessionID: "restored"})
+	resumed, err := svc.ResumeSession(context.Background(), resource.SessionRef{Namespace: "default", Name: "restored"})
 	require.NoError(t, err)
 	require.Equal(t, original.Status.SessionID, resumed.Status.SessionID)
 	require.EqualValues(t, 1, factory.created.Load())
@@ -425,7 +431,7 @@ func TestTicket03UnknownResumeStartsRuntimeAndUsesObservedState(t *testing.T) {
 	require.Zero(t, driver.answers.Load())
 
 	require.Eventually(t, func() bool {
-		r, err := svc.GetSession(resource.SessionRef{SessionID: "restored"})
+		r, err := svc.GetSession(resource.SessionRef{Namespace: "default", Name: "restored"})
 		return err == nil && r.Status.State == events.Idle
 	}, time.Second, time.Millisecond)
 	runtimeResource, err := svc.GetRuntime("agent")
@@ -465,7 +471,7 @@ func TestTicket03ColdRestartStartsUnknownRuntimeAndResumesSession(t *testing.T) 
 
 	ref := resource.SessionRef{SessionID: original.Status.SessionID}
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("unsupported")}}
-	_, err = svc.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: &input})
+	_, err = svc.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{Prompt: &input})
 	var failure *runtime.OperationError
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, "unsupported", failure.Code)
@@ -509,9 +515,9 @@ func TestTicket03UnknownResumeFailureKeepsUnknown(t *testing.T) {
 		require.NoError(t, svc.Shutdown(ctx))
 	})
 
-	_, err := svc.ResumeSession(context.Background(), resource.SessionRef{SessionID: "restored"})
+	_, err := svc.ResumeSession(context.Background(), resource.SessionRef{Namespace: "default", Name: "restored"})
 	require.Error(t, err)
-	current, err := svc.GetSession(resource.SessionRef{SessionID: "restored"})
+	current, err := svc.GetSession(resource.SessionRef{Namespace: "default", Name: "restored"})
 	require.NoError(t, err)
 	require.Equal(t, events.Unknown, current.Status.State)
 	require.Equal(t, original.Spec, current.Spec)
@@ -593,7 +599,7 @@ func TestTicket03PromptFailsFastOnDetachedUnknownAndNonExecutableStates(t *testi
 
 	for _, state := range []events.SessionState{"offline", events.Unknown, "opening", "closing"} {
 		t.Run(string(state), func(t *testing.T) {
-			_, err := svc.SendPrompt(context.Background(), resource.SessionRef{SessionID: "prompt-" + string(state)}, runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}})
+			_, err := svc.SendPrompt(context.Background(), resource.SessionRef{Namespace: "default", Name: "prompt-" + string(state)}, runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}})
 			requireTicket03ResumeError(t, err, state)
 		})
 	}
@@ -614,7 +620,7 @@ func TestTicket03AnswerAndCancelFailFastWithoutEffectiveRun(t *testing.T) {
 		defer cancel()
 		require.NoError(t, svc.Shutdown(ctx))
 	})
-	ref := resource.SessionRef{SessionID: "detached"}
+	ref := resource.SessionRef{Namespace: "default", Name: "detached"}
 
 	_, err := svc.AnswerInteraction(context.Background(), ref, "old-interaction", map[string]any{"outcome": "selected", "optionId": "allow-once"})
 	requireTicket03ResumeError(t, err, "offline")
@@ -732,7 +738,7 @@ func TestTicket03ObservedUnknownRejectsWorkWithoutDispatchSideEffects(t *testing
 		EventID:     "10000000-0000-4000-8000-000000000304",
 		Namespace:   created.Metadata.Namespace,
 		SessionName: created.Metadata.Name,
-		SessionID:   created.Status.SessionID,
+		SessionID:   created.Status.NativeID,
 		Time:        time.Now().UTC(),
 	}, events.StateUpdate{State: events.Unknown}, driver.source)
 	require.NoError(t, err)
@@ -797,7 +803,7 @@ func TestTicket03ResumeRejectsNonResumableStateBeforeStartingRuntime(t *testing.
 		require.NoError(t, svc.Shutdown(ctx))
 	})
 
-	_, err := svc.ResumeSession(context.Background(), resource.SessionRef{SessionID: "still-idle"})
+	_, err := svc.ResumeSession(context.Background(), resource.SessionRef{Namespace: "default", Name: "still-idle"})
 	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
 	require.Zero(t, factory.created.Load(), "resume must reject before starting the Runtime")
 }

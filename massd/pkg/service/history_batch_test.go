@@ -75,7 +75,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			}}
 			svc := NewWithOptions(nil, wrapper, nil, Options{})
 			t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
-			l := &lane{session: resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "demo"}, Status: resource.SessionStatus{SessionID: "native"}}, source: src, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
+			l := &lane{session: resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "demo"}, Status: resource.SessionStatus{SessionID: serviceTestSessionID("native"), NativeID: "native"}}, source: src, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 			run := &runBinding{}
 			svc.mu.Lock()
 			owned, err := svc.sessionBroadcastLocked(l.session)
@@ -84,6 +84,11 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			sub, err := owned.broadcast.Subscribe()
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, sub.Close()) })
+			public := func(e events.SessionEvent) events.SessionEvent {
+				e.SessionID = l.session.Status.SessionID
+				e.ItemID = nativeItemKey("native", e.ItemID)
+				return e
+			}
 			push := func(e events.SessionEvent) {
 				l.queue.push(svc.admitDeliveryLocked(l, events.StreamItem{Event: e}))
 			}
@@ -96,7 +101,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			push(a)
 			l.queue.close()
 			go svc.process(t.Context(), run, l)
-			require.Equal(t, []events.SessionEvent{a.WithoutNative(), b, b}, awaitBatch(t, calls))
+			require.Equal(t, []events.SessionEvent{public(a.WithoutNative()), public(b), public(b)}, awaitBatch(t, calls))
 			require.Equal(t, lead.EventID, awaitBatch(t, sub.Events()).EventID)
 			require.Empty(t, sub.Events(), "later preview may not overtake an uncommitted fact")
 			svc.mu.Lock()
@@ -112,7 +117,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 				require.NoError(t, svc.retryLaneHistory(ctx, l))
 				cancel()
-				require.Equal(t, []events.SessionEvent{a.WithoutNative(), b, b}, awaitBatch(t, calls))
+				require.Equal(t, []events.SessionEvent{public(a.WithoutNative()), public(b), public(b)}, awaitBatch(t, calls))
 			}
 			for _, want := range []events.SessionEvent{a, middle, standalone, b} {
 				e := awaitBatch(t, sub.Events())
@@ -120,7 +125,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 				require.Equal(t, want.Native, e.Native)
 			}
 			awaitBatch(t, barrier)
-			require.Equal(t, []events.SessionEvent{revision, a.WithoutNative()}, awaitBatch(t, calls))
+			require.Equal(t, []events.SessionEvent{public(revision), public(a.WithoutNative())}, awaitBatch(t, calls))
 			require.Equal(t, revision.EventID, awaitBatch(t, sub.Events()).EventID)
 			awaitBatch(t, l.done)
 			_, business = l.queue.depth()
@@ -130,7 +135,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			reopened, err := eventfile.Open(path, false)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-			page, err := reopened.ListHistory("native", store.HistoryQuery{})
+			page, err := reopened.ListHistory(l.session.Status.SessionID, store.HistoryQuery{})
 			require.NoError(t, err)
 			require.Len(t, page.Events, 2)
 			for i, e := range []events.SessionEvent{revision, b} {

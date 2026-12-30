@@ -88,7 +88,7 @@ func (sys peerSystem) assertDormantTicket(t *testing.T, ticket ticketpkg.Ticket,
 
 func TestSystemTicketQuotedReply(t *testing.T) {
 	sys := startPeerSystem(t)
-	f, p, mass, agent, traceDir := sys.f, sys.p, sys.mass, sys.runtime, sys.traceDir
+	f, p, mass, agent := sys.f, sys.p, sys.mass, sys.runtime
 
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	firstInput := corefixture.TriggerInput("system-region-request")
@@ -193,7 +193,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	}
 	agentPIDs := map[string]int{}
 	for _, step := range steps {
-		pid := assertSystemAgentStep(t, traceDir, p.Endpoint, step.binding, step.eventID, step.step)
+		pid := sys.assertAgentStep(t, step.binding, step.eventID, step.step)
 		if original, known := agentPIDs[step.binding.Role]; known {
 			require.Equal(t, original, pid, "the role must stay on its original Agent process")
 		}
@@ -236,11 +236,17 @@ type systemAgentTrace struct {
 	SessionID, BindingID, Role, MCPURL, EventID, Step string
 }
 
-func assertSystemAgentStep(t *testing.T, dir, endpoint string, b sessionpkg.SessionBinding, event, step string) int {
+func (sys peerSystem) assertAgentStep(t *testing.T, b sessionpkg.SessionBinding, event, step string) int {
 	t.Helper()
+	var session resource.Session
+	require.NoError(t, sys.mass.GetSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, &session))
+	require.Equal(t, b.SessionUID, session.Metadata.UID)
+	require.Equal(t, b.SessionID, session.Status.SessionID)
+	require.NotEmpty(t, session.Status.NativeID)
+	require.NotEqual(t, b.SessionID, session.Status.NativeID)
 	var pid int
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		paths, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+		paths, err := filepath.Glob(filepath.Join(sys.traceDir, "*.jsonl"))
 		require.NoError(c, err)
 		var matches []systemAgentTrace
 		for _, path := range paths {
@@ -264,9 +270,9 @@ func assertSystemAgentStep(t *testing.T, dir, endpoint string, b sessionpkg.Sess
 		if assert.Len(c, matches, 1, "Agent step %s for event %s", step, event) {
 			row := matches[0]
 			assert.Equal(c, b.ID, row.BindingID)
-			assert.Equal(c, b.SessionID, row.SessionID)
+			assert.Equal(c, session.Status.NativeID, row.SessionID)
 			assert.Equal(c, b.Role, row.Role)
-			assert.Equal(c, endpoint+"/apis/mcp/"+b.Role, row.MCPURL)
+			assert.Equal(c, sys.p.Endpoint+"/apis/mcp/"+b.Role, row.MCPURL)
 			assert.Positive(c, row.PID)
 			pid = row.PID
 		}

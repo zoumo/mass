@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -34,7 +35,7 @@ type ticketResumeBoundary struct {
 	restarting    atomic.Bool
 	busyProbes    atomic.Int32
 	rejectBusy    atomic.Bool
-	historyReads  atomic.Int32
+	evidenceReads atomic.Int32
 }
 
 func (api *ticketResumeBoundary) targeted(ref resource.SessionRef) bool {
@@ -76,9 +77,9 @@ func (api *ticketResumeBoundary) UnarchiveSession(ref resource.SessionRef) (reso
 	return found, err
 }
 
-func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionResumed, error) {
+func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionTransition, error) {
 	if api.targeted(ref) {
-		if input.InitialInput != nil || api.unarchives.Load() > 0 && !api.unarchiveRead.Load() {
+		if input.Prompt != nil || api.unarchives.Load() > 0 && !api.unarchiveRead.Load() {
 			api.unsafeResume.Store(true)
 		}
 		attempt := api.resumes.Add(1)
@@ -87,15 +88,15 @@ func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, r
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
-				return resource.SessionResumed{}, ctx.Err()
+				return resource.SessionTransition{}, ctx.Err()
 			case <-timer.C:
 			}
 		}
 		if api.mode == "retry" && attempt == 1 || api.mode == "slow-retry" && attempt <= 2 {
-			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
+			return resource.SessionTransition{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
 		}
 		if api.mode == "missing-material" {
-			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
+			return resource.SessionTransition{}, &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
 		}
 	}
 	return api.API.ResumeSessionWithOptions(ctx, ref, input)
@@ -107,19 +108,23 @@ func (api *ticketResumeBoundary) SendPrompt(ctx context.Context, ref resource.Se
 		if err == nil && found.Status.State == events.Running {
 			api.busyProbes.Add(1)
 			if api.rejectBusy.Load() {
-				return runtime.InputReceipt{Result: "not_applied", Acceptance: runtime.Acceptance{Sent: new(true)}}, nil
+				return runtime.InputReceipt{InputID: input.InputID, Result: "not_applied", Acceptance: runtime.Acceptance{Sent: new(true)}}, nil
 			}
 		}
 	}
 	return api.API.SendPrompt(ctx, ref, input)
 }
 
-func (api *ticketResumeBoundary) ListHistoryEvents(ref resource.SessionRef, query store.HistoryQuery) (store.HistoryPage, error) {
+func (api *ticketResumeBoundary) InputEvidence(ref resource.SessionRef, id string) (runtime.InputEvidence, error) {
 	if api.targeted(ref) {
-		api.historyReads.Add(1)
-		return store.HistoryPage{}, runtime.Unavailable("fixture_native_history_unavailable")
+		api.evidenceReads.Add(1)
 	}
-	return api.API.ListHistoryEvents(ref, query)
+	if reader, ok := api.API.(interface {
+		InputEvidence(resource.SessionRef, string) (runtime.InputEvidence, error)
+	}); ok {
+		return reader.InputEvidence(ref, id)
+	}
+	return runtime.InputEvidence{}, store.ErrNotFound
 }
 
 func ticketResumeFixture(t *testing.T, api transport.API) *corefixture.Fixture {
@@ -170,7 +175,7 @@ func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
 	require.Equal(t, running.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
 	update := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, ownerToken, "send_to_ticket", corefixture.TicketLifecycle("keep-peer-working", peerWork.Ticket))
 	waitInternalEvent(t, fixture, update.NotificationEventID, "sent")
-	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, companion.SessionID, update.NotificationEventID))
+	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, companion.SessionID), update.NotificationEventID))
 }
 
 func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testing.T) {
@@ -243,7 +248,7 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 				require.EqualValues(t, 2, api.unarchives.Load())
 				require.EqualValues(t, wantResumes, api.resumes.Load())
 				require.False(t, api.unsafeResume.Load())
-				require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, original.SessionID, reopened.NotificationEventID))
+				require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, original.SessionID), reopened.NotificationEventID))
 			case "mismatched-uid":
 				blocked := corefixture.WaitBinding(t, process, "ticket", original.ID, "blocked")
 				require.Equal(t, "session_configuration_conflict", blocked.LastError)
@@ -260,7 +265,7 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 			process.Stop(t, false)
 			if scenario != "retry" && scenario != "slow-retry" {
 				require.Zero(t, api.resumes.Load())
-				require.Zero(t, reconciliationDeliveryCount(boundary.Driver, original.SessionID, reopened.NotificationEventID))
+				require.Zero(t, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, original.SessionID), reopened.NotificationEventID))
 			}
 		})
 	}
@@ -310,7 +315,7 @@ func TestTicketPromptRejectionRequiresPreparationDespiteStaleSnapshot(t *testing
 			require.Zero(t, api.withInput.Load())
 			require.EqualValues(t, 2, api.prompts.Load())
 			require.EqualValues(t, 1, api.resumeNeeded.Load())
-			require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, original.SessionID, queued.NotificationEventID))
+			require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, original.SessionID), queued.NotificationEventID))
 		})
 	}
 }
@@ -345,8 +350,8 @@ func testTicketReconciliationQueuesRejectedBusyInput(t *testing.T, scenario stri
 	_, err := db.ExecContext(t.Context(), `INSERT INTO internal_events
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,content,refs,attempts)
  SELECT ?,'ticket_session_update',sender_kind,sender_id,receiver_kind,receiver_id,?,1,'dispatching',content,refs,
- json_array(json_object('id','lost','bindingId',?,'sessionId',?,'sessionUid',?,'inputHash','unconfirmed','outcome','transport_unknown'))
- FROM internal_events WHERE event_id=?`, unknown, model.Now(), binding.ID, binding.SessionID, binding.SessionUID, steered.NotificationEventID)
+ json_array(json_object('id',?,'method','start_or_steer','bindingId',?,'sessionId',?,'sessionUid',?,'inputHash','unconfirmed','outcome','transport_unknown'))
+ FROM internal_events WHERE event_id=?`, unknown, model.Now(), uuid.NewString(), binding.ID, binding.SessionID, binding.SessionUID, steered.NotificationEventID)
 	require.NoError(t, err)
 	api.rejectBusy.Store(true)
 	process = fixture.Start()
@@ -395,22 +400,22 @@ func testTicketReconciliationQueuesRejectedBusyInput(t *testing.T, scenario stri
 	}
 	for _, id := range []string{first.NotificationEventID, second.NotificationEventID} {
 		corefixture.WaitWorkEvent(t, process, id, "sent")
-		require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, binding.SessionID, id))
+		require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, binding.SessionID), id))
 	}
 	reminder := waitReminder(t, process, binding)
 	corefixture.WaitWorkEvent(t, process, reminder.ReminderEventID, "sent")
 	require.Len(t, corefixture.WorkEvents(t, process, replyReminder), 1)
-	require.Eventually(t, func() bool { return api.historyReads.Load() > 0 }, 5*time.Second, 25*time.Millisecond)
+	require.Eventually(t, func() bool { return api.evidenceReads.Load() > 0 }, 5*time.Second, 25*time.Millisecond)
 	var unresolved bool
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT delivery_status='dispatching' AND json_array_length(attempts)=1
  AND attempts->>'$[0].outcome'='transport_unknown' FROM internal_events WHERE event_id=?`, unknown).Scan(&unresolved))
 	require.True(t, unresolved)
-	require.Zero(t, reconciliationDeliveryCount(boundary.Driver, binding.SessionID, unknown))
-	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, binding.SessionID, work.NotificationEventID))
-	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, binding.SessionID, steered.NotificationEventID))
+	require.Zero(t, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, binding.SessionID), unknown))
+	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, binding.SessionID), work.NotificationEventID))
+	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, binding.SessionID), steered.NotificationEventID))
 	boundary.Driver.Mu.Lock()
 	var delivered strings.Builder
-	for _, input := range boundary.Driver.Inputs[binding.SessionID] {
+	for _, input := range boundary.Driver.Inputs[boundary.NativeID(t, binding.SessionID)] {
 		for _, block := range input.Content {
 			if block.Text != nil {
 				delivered.WriteString(block.Text.Text)
@@ -452,5 +457,5 @@ func TestTicketReconciliationContextWaitsForWorkBeforeUnarchiving(t *testing.T) 
 	require.EqualValues(t, 1, api.unarchives.Load())
 	require.EqualValues(t, 1, api.resumes.Load())
 	require.False(t, api.unsafeResume.Load())
-	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, binding.SessionID, next.NotificationEventID))
+	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, binding.SessionID), next.NotificationEventID))
 }

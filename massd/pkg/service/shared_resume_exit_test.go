@@ -109,24 +109,25 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 		}}
 	}, func(meta metastore.MetaStore) metastore.MetaStore {
 		if bindingWriteFails {
-			return failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
+			return failResumeBindingStore{MetaStore: meta, sessionID: serviceTestSessionID(id), err: bindingErr}
 		}
 		return meta
 	})
 	_, err := svc.meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID(id), NativeID: id, State: "offline"},
+		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 	t.Cleanup(func() {
 		fault.Store(false)
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		_ = svc.ReconcileHistory(cleanup, ref)
 	})
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	if bindingWriteFails {
 		require.ErrorIs(t, err, bindingErr)

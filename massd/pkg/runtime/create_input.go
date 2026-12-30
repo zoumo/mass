@@ -2,15 +2,38 @@ package runtime
 
 import (
 	"encoding/json"
+	"regexp"
+
+	"github.com/google/uuid"
+	"github.com/zoumo/agent-sdk-go/agent"
 )
+
+var inputIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+func ValidInputID(id string) bool { return inputIDPattern.MatchString(id) }
 
 // ValidateInput checks the shared contract. The SDK adapter checks whether its
 // provider can carry the requested blocks.
 func ValidateInput(input Input) error {
-	if err := input.Validate(); err != nil {
+	if err := input.SDK().Validate(); err != nil {
 		return InvalidArgument("invalid content block")
 	}
+	if input.InputID != "" && !ValidInputID(input.InputID) {
+		return InvalidArgument("invalid inputId")
+	}
+	switch input.Purpose {
+	case "", agent.UserInputPurposeUser, agent.UserInputPurposeInternal, agent.UserInputPurposeCommand, agent.UserInputPurposeContext:
+	default:
+		return InvalidArgument("invalid input purpose")
+	}
 	return nil
+}
+
+func (i Input) WithID() Input {
+	if i.InputID == "" {
+		i.InputID = uuid.NewString()
+	}
+	return i
 }
 
 // CopyInput validates and snapshots input with the SDK input codec before

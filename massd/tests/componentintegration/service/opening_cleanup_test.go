@@ -52,7 +52,7 @@ func TestOpeningCleanupClaudeInitializeEOF(t *testing.T) {
 	var nativeFailure *nativeclaude.Error
 	require.ErrorAs(t, err, &nativeFailure, "release classification must retain the native failure")
 	require.Equal(t, "initialize", nativeFailure.Op)
-	require.Empty(t, created.Status.SessionID)
+	require.Empty(t, created.Status.NativeID)
 	require.Nil(t, created.InitialInputReceipt)
 	t.Logf("opening failure preserved: %v", err)
 	pidText, err := os.ReadFile(pidFile)

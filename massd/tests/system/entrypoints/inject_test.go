@@ -106,7 +106,7 @@ func TestInjectNativeDaemonSuccess(t *testing.T) {
 				expected := runtime.Acceptance{Sent: runtime.Bool(true)}
 				if kind == "codex" {
 					require.Equal(t, "thread/inject_items", call.Method)
-					require.Equal(t, ref.SessionID, call.Params["threadId"])
+					require.Equal(t, peer.ID, call.Params["threadId"])
 					items := call.Params["items"].([]any)
 					require.Len(t, items, 1)
 					require.Equal(t, map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": "context only"}}}, items[0])
@@ -199,7 +199,7 @@ func TestStructuredInputThroughNativeDaemon(t *testing.T) {
 			prompted := make(chan error, 1)
 			go func() {
 				var receipt runtime.InputReceipt
-				prompted <- c.SendPrompt(fixture.Context(t), ref, input, &receipt)
+				prompted <- c.SendPrompt(fixture.Context(t), ref, input.WithID(), &receipt)
 			}()
 			call = peer.Next(t)
 			if kind == "codex" {
@@ -277,7 +277,7 @@ func TestInjectNativeDaemonConcurrencyAndClosing(t *testing.T) {
 	require.Equal(t, "input_in_flight", p.Reason)
 	require.Equal(t, runtime.Bool(false), second.receipt.Acceptance.Sent)
 	var prompt runtime.InputReceipt
-	err := c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not steer")}}, &prompt)
+	err := c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("must not steer")}}).WithID(), &prompt)
 	injectProblem(t, err, "conflict")
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- c.CloseSession(fixture.Context(t), ref, nil) }()
@@ -305,7 +305,7 @@ func TestInjectNativeDaemonUnknown(t *testing.T) {
 	first := injectAsync(t, c, ref)
 	call := peer.Next(t)
 	require.Equal(t, "thread/inject_items", call.Method)
-	require.Equal(t, ref.SessionID, call.Params["threadId"])
+	require.Equal(t, peer.ID, call.Params["threadId"])
 	call.AwaitWriteBarrier(t)
 	call.Disconnect()
 	result := injectResultOf(t, first)
@@ -323,7 +323,7 @@ func TestInjectNativeDaemonPromptExcludesInject(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		var r runtime.InputReceipt
-		done <- c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("work")}}, &r)
+		done <- c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("work")}}).WithID(), &r)
 	}()
 	call := peer.Next(t)
 	require.Equal(t, "turn/start", call.Method)

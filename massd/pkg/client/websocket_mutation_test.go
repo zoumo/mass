@@ -39,9 +39,9 @@ func (a *blockingMutationAPI) CreateSessionWithInput(context.Context, resource.S
 	return resource.SessionCreated{}, nil
 }
 
-func (a *blockingMutationAPI) ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionResumed, error) {
+func (a *blockingMutationAPI) ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionTransition, error) {
 	a.wait("session/resume")
-	return resource.SessionResumed{}, nil
+	return resource.SessionTransition{}, nil
 }
 
 func (a *blockingMutationAPI) CloseSession(context.Context, resource.SessionRef) (resource.Session, error) {
@@ -103,7 +103,7 @@ func newBlockingMutationClient(t *testing.T) (*client.Client, *blockingMutationA
 
 func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 	ref := resource.SessionRef{SessionID: "native"}
-	input := runtime.Input{Content: []events.ContentBlock{events.Text("mutate")}}
+	input := (runtime.Input{Content: []events.ContentBlock{events.Text("mutate")}}).WithID()
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "mutate"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
@@ -137,7 +137,7 @@ func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 			return c.ResumeSession(ctx, ref, nil)
 		}},
 		{name: "resume session with input", method: "session/resume", call: func(ctx context.Context, c *client.Client) error {
-			return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input}, &resource.SessionResumed{})
+			return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: new(input.WithID())}, &resource.SessionTransition{})
 		}},
 		{name: "close session", method: "session/close", call: func(ctx context.Context, c *client.Client) error {
 			return c.CloseSession(ctx, ref, nil)

@@ -2,6 +2,40 @@ import "../../shared/history-models.tsp";
 
 namespace MASS.Design;
 
+model InputJournalPayload {
+  request: AgentSDK.UserSubmitRequest;
+  nativeId: string;
+  generation: uint64;
+  result?: InputJournalResult;
+  submitted?: AgentSDK.InputSubmittedFact;
+  errorCode?: string;
+  errorReason?: string;
+}
+
+/** 既有私有记录保存 SDK 回执结构的字段名。空串或 null 表示未知，不作为未应用。 */
+model InputJournalResult {
+  Submission: string;
+  Result: AgentSDK.InputResult | "";
+  Acceptance: {
+    Sent: boolean | null;
+    NativeAccepted: boolean | null;
+    NativeRecorded: boolean | null;
+  };
+}
+
+/** 持久输入意图及结算；只在内部 WAL，不能作为公开 SessionEvent。 */
+model InputJournalRecord extends HistoryItemEvent<
+  "input.intent",
+  InputJournalPayload
+> {
+  replay?: never;
+}
+
+model DurableAppendReceipt {
+  /** 已持久的 WAL 末尾 ID，可指向私有记录。 */
+  lastCommittedEventId: string;
+}
+
 model LiveAppendReceipt {
   /** 本批新写入的 eventId 集合，发布顺序取原批次。 */
   writtenEventIds: string[];
@@ -14,12 +48,14 @@ interface EventStore {
    * 成功表示该批通过 WAL 持久化屏障，返回最后已落盘的 eventId。SQLite 由后台追赶。
    * 同一 sessionId/eventId 的相同事件可幂等重试，冲突内容报错。
    * 出错时保留原事件和 ID，按原批重试。 */
-  append(sessionId: string, @minItems(1) events: SessionEvent[]):
-    | HistorySyncProgress
-    | OperationError;
+  append(
+    sessionId: string,
+    @minItems(1) events: (HistoryEvent | InputJournalRecord)[],
+  ): DurableAppendReceipt | OperationError;
 
-  /** 使用同一 WAL 和幂等规则。整批写入成功后返回新增 ID，耐久性由后台刷盘结算。 */
-  appendLive(sessionId: string, @minItems(1) events: SessionEvent[]):
+  /** 使用同一 WAL 和幂等规则。整批写入成功后返回新增 ID，耐久性由后台刷盘结算。
+   * 输入意图、规范用户消息与覆盖缺口不经此路径提前发布。 */
+  appendLive(sessionId: string, @minItems(1) events: HistoryEvent[]):
     | LiveAppendReceipt
     | OperationError;
 
@@ -34,6 +70,6 @@ interface EventStore {
    * 查询只包含同一快照已投影的持久前缀。 */
   list(sessionId: string, query?: HistoryQuery): HistoryPage | OperationError;
 
-  /** 返回 SQLite 已消费的 WAL 前缀末尾的 eventId，尚无投影时为 null。 */
+  /** 返回 SQLite 已消费的公开 WAL 末尾 eventId；私有记录不前移该进度。 */
   getSyncProgress(sessionId: string): HistorySyncProgress | OperationError;
 }

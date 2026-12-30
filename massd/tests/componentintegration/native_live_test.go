@@ -61,7 +61,7 @@ func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
 			}, &session))
 			ref := resource.SessionRef{SessionID: session.Status.SessionID}
 			wantIDs := observeNativePrompt(t, ctx, c, ref, mode.disabled)
-			awaitRPCHistory(t, c, ref, store.HistoryQuery{}, wantIDs[len(wantIDs)-1])
+			awaitRPCHistory(t, c, ref, store.HistoryQuery{Types: []string{"agent.message"}}, wantIDs[len(wantIDs)-1])
 			closeFirst()
 
 			c, closeSecond := nativeLiveClient(t, storeRoot)
@@ -71,7 +71,7 @@ func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
 			require.NoError(t, c.ResumeSession(ctx, ref, &session))
 			require.Equal(t, mode.disabled, session.Spec.DisableNativeEvents)
 			wantIDs = append(wantIDs, observeNativePrompt(t, ctx, c, ref, mode.disabled)...)
-			awaitRPCHistory(t, c, ref, store.HistoryQuery{}, wantIDs[len(wantIDs)-1])
+			awaitRPCHistory(t, c, ref, store.HistoryQuery{Types: []string{"agent.message"}}, wantIDs[len(wantIDs)-1])
 			assertNativeFreeHistory(t, ctx, c, ref, wantIDs)
 			closeSecond()
 
@@ -83,17 +83,31 @@ func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
 			defer func() { require.NoError(t, log.Close()) }()
 			last, err := log.LastIndex()
 			require.NoError(t, err)
-			require.EqualValues(t, len(wantIDs), last, "standalone observations never advance the WAL")
-			for i, id := range wantIDs {
-				raw, readErr := log.Read(uint64(i + 1))
+			var ids []string
+			var journal, gaps int
+			for position := uint64(1); position <= last; position++ {
+				raw, readErr := log.Read(position)
 				require.NoError(t, readErr)
 				var event events.SessionEvent
 				require.NoError(t, events.DecodeSessionEvent(raw, &event))
-				require.Equal(t, id, event.EventID)
+				switch payload := event.Payload().(type) {
+				case events.AgentMessage:
+					ids = append(ids, event.EventID)
+				case events.InputJournal:
+					journal++
+				case events.HistoryCoverage:
+					require.Equal(t, "missing_initial_turns_page", payload.Reason)
+					gaps++
+				default:
+					t.Fatalf("unexpected WAL event: %s", event.Type())
+				}
 				require.Nil(t, event.Native)
 				require.NotContains(t, string(raw), standaloneNativeMarker)
 				require.NotContains(t, string(raw), attachedNativeMarker)
 			}
+			require.Equal(t, wantIDs, ids)
+			require.Equal(t, 4, journal)
+			require.Equal(t, 1, gaps)
 		})
 	}
 }
@@ -108,7 +122,7 @@ func nativeLiveClient(t *testing.T, root string) (*client.Client, func()) {
 	handler, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: token}))
 	require.NoError(t, err)
 	server := httptest.NewServer(handler)
-	c := fixture.NewRPCClient(t, server.URL, token)
+	c := fixture.NewRPCClient(t, server.URL, token, 32)
 	closeAll := sync.OnceFunc(func() {
 		handler.Shutdown()
 		server.Close()
@@ -129,7 +143,7 @@ func observeNativePrompt(t *testing.T, ctx context.Context, c *client.Client, re
 	second, err := c.Subscribe(ctx, ref)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, second.Close()) }()
-	require.NoError(t, c.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, nil))
+	require.NoError(t, c.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
 	ids := readNativePrompt(t, ctx, first, ref, disabled)
 	require.Equal(t, ids, readNativePrompt(t, ctx, second, ref, disabled))
 	return ids
@@ -178,7 +192,7 @@ func readNativePrompt(t *testing.T, ctx context.Context, sub *client.Subscriptio
 func assertNativeFreeHistory(t *testing.T, ctx context.Context, c *client.Client, ref resource.SessionRef, want []string) {
 	t.Helper()
 	var page store.HistoryPage
-	require.NoError(t, c.History(ctx, ref, store.HistoryQuery{}, &page))
+	require.NoError(t, c.History(ctx, ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page))
 	require.Len(t, page.Events, len(want))
 	for i, event := range page.Events {
 		require.Equal(t, want[i], event.EventID)

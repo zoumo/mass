@@ -68,6 +68,7 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 					Input struct {
 						resource.SessionCreateInput
 						Content []agent.ContentBlock `json:"content"`
+						InputID string               `json:"inputId"`
 					} `json:"input"`
 					Session      resource.SessionRef                `json:"session"`
 					Precondition *resource.SessionClosePrecondition `json:"precondition"`
@@ -234,13 +235,13 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 				}
 				observed.Status.State, observed.Status.Reason = "idle", ""
 				peer.sessions[key] = observed
-				result = resource.SessionResumed{Session: observed}
+				result = resource.SessionTransition{Session: observed}
 			case "session/prompt":
 				peer.inputs++
 				if peer.acceptPrompts {
 					peer.promptTargets = append(peer.promptTargets, req.Params.Session)
 					peer.prompts = append(peer.prompts, runtime.Input{Content: req.Params.Input.Content})
-					result = runtime.InputReceipt{Submission: "test", Result: "applied", Acceptance: runtime.Acceptance{Sent: new(true)}}
+					result = runtime.InputReceipt{Submission: "test", InputID: req.Params.Input.InputID, Result: "applied", Acceptance: runtime.Acceptance{Sent: new(true)}}
 				}
 			case "session/inject":
 				peer.inputs++

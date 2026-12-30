@@ -82,7 +82,7 @@ func TestRoutingPublicProcess(t *testing.T) {
 	issueToken := corefixture.RoleToken(t, f, issue)
 	corefixture.WaitDelivered(t, p, first.MessageID, "issue", issueID)
 	boundary.Driver.Mu.Lock()
-	received := append([]runtime.Input(nil), boundary.Driver.Inputs[issue.SessionID]...)
+	received := append([]runtime.Input(nil), boundary.Driver.Inputs[boundary.NativeID(t, issue.SessionID)]...)
 	boundary.Driver.Mu.Unlock()
 	require.Len(t, received, 1)
 	text := received[0].Content[0].Text.Text
@@ -590,7 +590,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	short := corefixture.TriggerInput("short")
 	msg := corefixture.SubmitTriggerInput(t, p, f, short)
 	route := peer.next(t, "turn/start")
-	require.Equal(t, routerBinding.SessionID, route.session)
+	require.Equal(t, peer.nativeID(t, routerBinding.SessionID), route.session)
 	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"threadId":%q,"routing":{"requestEventId":%q,"state":"pending"}}]}`, msg.EventID, msg.MessageID, msg.ThreadID, msg.EventID), internalBatchJSON(t, route.text))
 	require.Len(t, route.blocks, 1)
 	require.Contains(t, route.text, "## 消息 1\n\n> 来源 · dws\n>\n> "+short.Message.Content[0].Text.Text+"\n")
@@ -621,7 +621,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	require.Contains(t, issueSession.Spec.SystemPrompt, "reason: null")
 	t.Logf("Injected Issue instructions:\n%s", issueSession.Spec.SystemPrompt)
 	delivered := peer.next(t, "turn/start")
-	require.Equal(t, binding.SessionID, delivered.session)
+	require.Equal(t, peer.nativeID(t, binding.SessionID), delivered.session)
 	issueView := fmt.Sprintf(`{"id":%q,"title":"Issue short-issue","workspace":%q,"status":"active","revision":1}`, target.IssueID, f.Dir)
 	require.JSONEq(t, fmt.Sprintf(`{"issue":%s,"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"inline":true}]}`, issueView, target.EventIDs[msg.MessageID], msg.MessageID), internalBatchJSON(t, delivered.text))
 	require.Len(t, delivered.blocks, 1)
@@ -636,7 +636,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 		}
 		receipt := corefixture.SubmitTriggerInput(t, p, f, req)
 		call := peer.next(t, "turn/start")
-		require.Equal(t, binding.SessionID, call.session)
+		require.Equal(t, peer.nativeID(t, binding.SessionID), call.session)
 		event := decodeInternalBatch(t, call, receipt.EventID)
 		require.Len(t, event, 1)
 		require.Len(t, call.blocks, 1)
@@ -673,7 +673,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	reply.InReplyToOutboxID = question.ID
 	answer := corefixture.SubmitTriggerInput(t, p, f, reply)
 	call := peer.next(t, "turn/start")
-	require.Equal(t, binding.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, binding.SessionID), call.session)
 	require.JSONEq(t, fmt.Sprintf(`{"issue":%s,"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"quotedReply":{"outboxId":%q}}]}`, issueView, answer.EventID, answer.MessageID, question.ID), internalBatchJSON(t, call.text))
 	call.answer <- nativeSubmitAnswer{complete: true}
 
@@ -682,7 +682,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	long.Message.Content[0].Text.Text = strings.Repeat("界", 700)
 	longReceipt := corefixture.SubmitTriggerInput(t, p, f, long)
 	longInput := peer.next(t, "turn/start")
-	require.Equal(t, routerBinding.SessionID, longInput.session)
+	require.Equal(t, peer.nativeID(t, routerBinding.SessionID), longInput.session)
 	decodeInternalBatch(t, longInput, longReceipt.EventID)
 	require.Len(t, longInput.blocks, 1)
 	require.Contains(t, longInput.text, longReceipt.EventID)
@@ -704,11 +704,17 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	var reads atomic.Int32
 	history := newReconciliationGate(t, 1)
 	defer history.open()
-	proxy := corefixture.ControlRPC(t, endpoint, nil, func(method string) {
-		if method == "session/history" && recovering.Load() && reads.Add(1) == 2 {
-			history.enter(method)
+	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
+		if method == "session/inputEvidence" && recovering.Load() {
+			switch reads.Add(1) {
+			case 1:
+				return "not_found", "fixture_evidence_withheld", true
+			case 2:
+				history.enter(method)
+			}
 		}
-	})
+		return "", "", false
+	}, nil)
 	f, _ := corefixture.EventFixture(t, proxy)
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -727,7 +733,7 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	targets := map[string]sessionpkg.SessionBinding{}
 	for _, target := range decision.Targets {
 		binding := corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready")
-		targets[binding.SessionID] = binding
+		targets[peer.nativeID(t, binding.SessionID)] = binding
 	}
 	confirmed := peer.next(t, "turn/start")
 	unconfirmed := peer.next(t, "turn/start")
@@ -754,7 +760,7 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 
 	recovering.Store(true)
 	p = f.Start()
-	require.Equal(t, "session/history", history.next(t))
+	require.Equal(t, "session/inputEvidence", history.next(t))
 	corefixture.WaitRouteStatus(t, p, bID, "dispatching")
 	bindingPath := "session-bindings/" + b.ID
 	require.Equal(t, "dispatch_effect_unconfirmed", corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, bindingPath).LastError)
@@ -768,14 +774,14 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	returnID := readReturnID(t, returned)
 	require.JSONEq(t, string(returned), string(corefixture.RoleCall(t, p, bToken, "decline_trigger_message", ret)))
 	corefixture.WaitRouteStatus(t, p, bID, "superseded")
-	commitNativeHistory(t, mass, unconfirmed)
+	commitNativeHistory(t, mass, b.SessionID, unconfirmed)
 	history.open()
 	require.Eventually(t, func() bool {
 		return corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, bindingPath).LastError == ""
 	}, 5*time.Second, 25*time.Millisecond)
 	require.Equal(t, original, readAttempts())
 	routerInput := peer.next(t, "turn/start")
-	require.Equal(t, router.SessionID, routerInput.session)
+	require.Equal(t, peer.nativeID(t, router.SessionID), routerInput.session)
 	event := decodeInternalBatch(t, routerInput, returnID)[0]
 	require.Equal(t, "route_request", event.Kind)
 	require.Nil(t, event.Content)

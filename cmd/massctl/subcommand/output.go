@@ -57,8 +57,10 @@ func (o *options) printHuman(w io.Writer, raw json.RawMessage, runtimeResource b
 			}
 			metadata, _ := v["metadata"].(map[string]any)
 			status, _ := v["status"].(map[string]any)
-			_, err := fmt.Fprintf(w, "Generation: %v  Applied generation: %v\n", field(metadata, "generation"), field(status, "appliedGeneration"))
-			return err
+			if _, err := fmt.Fprintf(w, "Generation: %v  Applied generation: %v\n", field(metadata, "generation"), field(status, "appliedGeneration")); err != nil {
+				return err
+			}
+			return nil
 		}
 	}
 	// Receipts and history retain every business field, including false/absent evidence.
