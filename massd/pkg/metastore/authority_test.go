@@ -11,6 +11,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
@@ -190,8 +191,16 @@ func (metaSuite *MetaStoreSuite) TestRuntimeWritesPersistAcrossSessionCommits() 
 	require.NoError(t, err)
 	require.Equal(t, updatedRuntime, current)
 
+	ref := resource.SessionRef{SessionID: first.Status.SessionID}
+	require.ErrorIs(t, s.DeleteRuntime("codex", updatedRuntime.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
+	current, err = s.GetRuntime("codex")
+	require.NoError(t, err)
+	require.Equal(t, updatedRuntime, current)
+	retainedSession, err := s.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, updatedSession, retainedSession)
+	require.NoError(t, s.DeleteSession(ref, updatedSession.Metadata.ResourceVersion))
 	require.NoError(t, s.DeleteRuntime("codex", updatedRuntime.Metadata.ResourceVersion))
-	require.NoError(t, s.DeleteSession(resource.SessionRef{SessionID: first.Status.SessionID}, updatedSession.Metadata.ResourceVersion))
 	_, err = s.GetRuntime("codex")
 	require.ErrorIs(t, err, store.ErrNotFound)
 	require.NoError(t, s.Close())

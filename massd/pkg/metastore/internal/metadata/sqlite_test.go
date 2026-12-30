@@ -144,8 +144,13 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
+	unreferenced, err := s.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "unreferenced"}})
+	require.NoError(t, err)
+	require.NoError(t, s.DeleteRuntime(unreferenced.Metadata.Name, unreferenced.Metadata.ResourceVersion))
+	require.ErrorIs(t, s.DeleteRuntime(unreferenced.Metadata.Name, unreferenced.Metadata.ResourceVersion), store.ErrNotFound)
+
 	// Damage an unrelated Runtime, a filtered-out Session, and the lookahead
-	// Session. Reads and writes can skip them. Reopening checks all rows.
+	// Session. Targeted reads can skip them. Reopening checks all rows.
 	_, err = s.sql.conn.ExecContext(t.Context(), `
 		UPDATE runtime SET payload = 'invalid payload' WHERE name = 'other';
 		UPDATE session SET payload = 'invalid payload' WHERE name IN ('b', 'c');
@@ -191,8 +196,10 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 	updated, err := s.UpdateRuntime(r)
 	require.NoError(t, err)
 	require.NotEqual(t, r.Metadata.ResourceVersion, updated.Metadata.ResourceVersion)
-	require.NoError(t, s.DeleteRuntime("fresh", fresh.Metadata.ResourceVersion))
-	require.ErrorIs(t, s.DeleteRuntime("fresh", fresh.Metadata.ResourceVersion), store.ErrNotFound)
+	require.ErrorContains(t, s.DeleteRuntime("fresh", fresh.Metadata.ResourceVersion), "invalid character", "a corrupt row cannot rule out a retained runtime reference")
+	retained, err := s.GetRuntime("fresh")
+	require.NoError(t, err)
+	require.Equal(t, fresh, retained)
 
 	r.Metadata.Name = "other"
 	_, err = s.UpdateRuntime(r)

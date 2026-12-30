@@ -85,8 +85,12 @@ func (s *Store) deleteRuntimeSQL(name, version string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := readRuntimeSQL(ctx, tx, name); err != nil {
+	saved, err := readRuntimeSQL(ctx, tx, name)
+	if err != nil {
 		return err
+	}
+	if saved.Metadata.ResourceVersion != version {
+		return store.ErrConflict
 	}
 	if err := checkSessionRecordsSQL(ctx, tx, func(session resource.Session) error {
 		if sessionReferencesRuntime(session, name) {

@@ -140,13 +140,30 @@ func TestSessionHandoffReservesCurrentAndPreviousNativeIDs(t *testing.T) {
 			current, err = reopened.GetSession(ref)
 			require.NoError(t, err)
 			require.Equal(t, saved, current)
+			require.ErrorIs(t, reopened.DeleteRuntime("missing", "stale"), store.ErrNotFound)
+			require.ErrorIs(t, reopened.DeleteRuntime("codex", "stale"), store.ErrConflict)
 			require.ErrorIs(t, reopened.DeleteRuntime("codex", sourceRuntime.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
+			require.ErrorIs(t, reopened.DeleteRuntime("claude", "stale"), store.ErrConflict)
+			require.ErrorIs(t, reopened.DeleteRuntime("claude", targetRuntime.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
+			for _, expected := range []resource.Runtime{sourceRuntime, targetRuntime} {
+				retained, err := reopened.GetRuntime(expected.Metadata.Name)
+				require.NoError(t, err)
+				require.Equal(t, expected, retained)
+			}
+			current, err = reopened.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, saved, current)
 			current.Spec.Archived = true
 			current, err = reopened.UpdateSession(current)
 			require.NoError(t, err)
 			require.True(t, current.Spec.Archived)
 			require.ErrorIs(t, reopened.DeleteRuntime("codex", sourceRuntime.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
 			require.ErrorIs(t, reopened.DeleteRuntime("claude", targetRuntime.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
+			unreferenced, err := reopened.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: sourceRuntime.Spec})
+			require.NoError(t, err)
+			require.NoError(t, reopened.DeleteRuntime("unused", unreferenced.Metadata.ResourceVersion))
+			_, err = reopened.GetRuntime("unused")
+			require.ErrorIs(t, err, store.ErrNotFound)
 		})
 	}
 }
