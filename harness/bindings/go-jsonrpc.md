@@ -4,8 +4,8 @@ title: Go JSON-RPC 绑定
 description: 定义 Go 调用、订阅、并发、取消与错误的可观察行为。
 status: draft
 generated:
-  by: "codex"
-  at: "2026-12-26T01:16:52+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-30T19:21:30+08:00"
 ---
 
 # Go JSON-RPC 绑定
@@ -18,7 +18,9 @@ generated:
 
 调用者的 context 控制接纳前检查、等待和观察。Service 管理已经接纳的工作。Call 超时或连接关闭时，调用者保留已经派发但尚未证实的结果；迟到响应不触发重试。写入超时使连接失效，并唤醒等待者。连接关闭后回收该连接所属的等待与处理任务。Client.Close 关闭客户端拥有的连接和订阅，Runtime 和 Session 继续按各自的生命周期运行。
 
-`Client.ListRuntimeModels(ctx, ref, refresh, out)` 调用 [v4 可选扩展](jsonrpc.md#v4-可选扩展)，将成功目录解入 `out`（可用 `*resource.RuntimeModelCatalog`），`refresh=false` 时省略该参数。未实现扩展的 v4 服务端返回的 `-32601` 保留为协议错误，不合成为目录状态，也不自动重试。
+`Client.ListRuntimeModels(ctx, ref, refresh, out)` 调用 [v5 可选扩展](jsonrpc.md#v5-可选扩展)，将成功目录解入 `out`（可用 `*resource.RuntimeModelCatalog`），`refresh=false` 时省略该参数。未实现扩展时的 `-32601` 保留为协议错误，不合成为目录状态，也不自动重试。
+
+Go 调用者在开始请求之前保留 `input := input.WithID()` 的结果，或显式提供稳定的 `InputID`。`SendPrompt`、`CreateSessionWithInput` 与带输入的 `ResumeSessionWithOptions` 不替调用者生成不可见 ID；未准备输入在客户端拒绝。同一 S 上丢回包时可用原值读取原结果，或以 `Client.InputEvidence` 只读查询。create 本身不承诺按输入 ID 幂等。
 
 ## 订阅与错误
 

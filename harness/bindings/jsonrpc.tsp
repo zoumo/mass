@@ -3,7 +3,7 @@ import "../modules/service/main.tsp";
 namespace MASS.Design.RPC;
 
 /** MASS 应用协议版本；与信封中的 JSON-RPC 2.0 分开表达。 */
-alias ProtocolVersion = "4";
+alias ProtocolVersion = "5";
 
 @minValue(0)
 @maxValue(9007199254740991)
@@ -67,7 +67,7 @@ model Subscribed {
   subscriptionId: string;
 }
 
-/** v4 必选方法。命名参数映射为 params 对象；RPC 错误由 Failure 表达。 */
+/** v5 必选方法。命名参数映射为 params 对象；RPC 错误由 Failure 表达。 */
 interface Methods {
   initialize(
     protocolVersion: ProtocolVersion,
@@ -101,6 +101,7 @@ interface Methods {
   ): Session;
   `session/inject`(session: SessionRef, input: SessionInput): InjectReceipt;
   `session/prompt`(session: SessionRef, input: SessionInput): InputReceipt;
+  `session/inputEvidence`(session: SessionRef, inputId: InputId): InputEvidence;
   `session/answer`(
     session: SessionRef,
     interaction: InteractionRef,
@@ -122,7 +123,7 @@ interface Methods {
   `session/unsubscribe`(subscriptionId: string): null;
 }
 
-/** v4 可选扩展，不改变 initialize。未实现时按未知方法返回 -32601。 */
+/** v5 可选扩展，不改变 initialize。未实现时按未知方法返回 -32601。 */
 interface OptionalMethods {
   /** 默认 refresh 为 false；目录状态在 result，操作失败在 error。 */
   `runtime/listModels`(

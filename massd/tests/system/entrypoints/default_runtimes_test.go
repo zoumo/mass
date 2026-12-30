@@ -284,7 +284,7 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				input := runtime.Input{Content: []events.ContentBlock{events.Text("seed native history")}}
 				var created resource.SessionCreated
 				require.NoError(t, c.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{
-					Metadata: resource.Metadata{Namespace: "default", Name: "original"}, Spec: spec, InitialInput: &input,
+					Metadata: resource.Metadata{Namespace: "default", Name: "original"}, Spec: spec, InitialInput: new(input.WithID()),
 				}, &created))
 				require.NotNil(t, created.InitialInputReceipt)
 				if scenario.sdkDefault {

@@ -222,7 +222,7 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
 			require.Equal(t, created.Spec, resumed.Spec)
 			var receipt runtime.InputReceipt
-			require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}, &receipt))
+			require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}).WithID(), &receipt))
 			require.Eventually(t, func() bool {
 				var r resource.Session
 				return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.State == events.Idle
@@ -244,7 +244,7 @@ func initialLoadComplete(t *testing.T, c *client.Client, id string, config *runt
 	require.Equal(t, config, loaded.Spec.Config)
 	require.Equal(t, id, loaded.Status.SessionID)
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), &receipt))
 	require.Eventually(t, func() bool {
 		var history store.HistoryPage
 		if c.History(fixture.Context(t), ref, store.HistoryQuery{}, &history) != nil {

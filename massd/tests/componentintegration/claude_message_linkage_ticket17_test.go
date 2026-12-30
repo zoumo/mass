@@ -151,7 +151,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			}
 			send := func(text string, proven bool) {
 				sendWith(text, proven, func(receipt *runtime.InputReceipt) error {
-					return c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text(text)}}, receipt)
+					return c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text(text)}}).WithID(), receipt)
 				})
 			}
 			send("warmup", false)
@@ -199,7 +199,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				// Same native ID on a new owned process cannot inherit old proof.
 				sendWith("linkage-no-start", false, func(receipt *runtime.InputReceipt) error {
 					var resumed resource.SessionResumed
-					if err := c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("linkage-no-start")}}}, &resumed); err != nil {
+					if err := c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("linkage-no-start")}}).WithID())}, &resumed); err != nil {
 						return err
 					}
 					if failure := resumed.InputError(); failure != nil {

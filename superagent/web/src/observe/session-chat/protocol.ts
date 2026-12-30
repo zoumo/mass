@@ -332,8 +332,9 @@ export function groupConversation(events: SessionEvent[], targets?: WeakMap<Sess
       linked.push(event)
       continue
     }
-    if (isUserEvent(event)) unattributed = rowCorrelations()
-    const { groups, calls } = eventSource(event) ? sourced : unattributed
+    const source = eventSource(event)
+    if (isUserEvent(event) && !source) unattributed = rowCorrelations()
+    const { groups, calls } = source ? sourced : unattributed
     const key = target ?? correlationKey(event)
     const callKey = key && event.itemId && JSON.stringify([key, event.itemId])
     const result = event.type === 'agent.tool_result'

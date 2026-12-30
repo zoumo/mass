@@ -601,7 +601,7 @@ func TestRPCTraceContext(t *testing.T) {
 		t.Helper()
 		var receipt runtime.InputReceipt
 		require.NoError(t, c.SendPrompt(ctx, resource.SessionRef{SessionID: "native"},
-			runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}}, &receipt))
+			(runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}}).WithID(), &receipt))
 		require.Equal(t, "accepted", receipt.Submission)
 		require.Eventually(t, func() bool { return len(recordedPrompts()) == count }, time.Second, time.Millisecond)
 		return recordedPrompts()[count-1]

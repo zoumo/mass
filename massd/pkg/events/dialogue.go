@@ -25,7 +25,9 @@ type InputJournal struct {
 
 func (e SessionEvent) Private() bool { return e.Type() == inputJournalType }
 
-func PublicType(kind string) bool { return kind != inputJournalType && ValidType(kind) }
+func PublicType(kind string) bool {
+	return kind != inputJournalType && kind != string(agent.EventUserMessage) && ValidType(kind)
+}
 
 func (e SessionEvent) NativeUser() *agent.Event { return e.user }
 

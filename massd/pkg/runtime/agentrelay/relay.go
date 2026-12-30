@@ -10,7 +10,10 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -346,6 +349,7 @@ func mapEvent(address runtime.Address, source events.Source, event agent.Event, 
 	}
 	if event.Type() == agent.EventUserMessage {
 		base.Native = nil
+		base.Meta = userSourceMetadata(event.Meta)
 		return events.NewUserObservation(base, source, event), nil
 	}
 	if native := event.Replay; native != nil {
@@ -369,6 +373,29 @@ func mapEvent(address runtime.Address, source events.Source, event agent.Event, 
 		return events.SessionEvent{}, runtime.InvalidArgument(err.Error())
 	}
 	return mapped, nil
+}
+
+func userSourceMetadata(meta map[string]any) map[string]any {
+	var result map[string]any
+	for provider, keys := range map[string][]string{
+		"codex":  {"sourceThreadId", "parentThreadId"},
+		"claude": {"agentId", "parentToolUseId"},
+	} {
+		source, _ := meta[provider].(map[string]any)
+		filtered := make(map[string]any)
+		for _, key := range keys {
+			if value, ok := source[key].(string); ok && value != "" && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl) {
+				filtered[key] = value
+			}
+		}
+		if len(filtered) != 0 {
+			if result == nil {
+				result = make(map[string]any)
+			}
+			result[provider] = filtered
+		}
+	}
+	return result
 }
 
 // normalizeJSON converts the SDK metadata to the MASS dynamic JSON value set.

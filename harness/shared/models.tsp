@@ -9,12 +9,41 @@ namespace MASS.Design;
 @minLength(1)
 scalar HistoryCursor extends string;
 
+@pattern("^[A-Za-z0-9_-]{1,128}$")
+scalar InputId extends string;
+
 model SessionInput {
   content: ContentBlock[];
+
+  /** prompt 省略时分配新 ID；要安全查询或重试，首次调用就须提供固定 ID。 */
+  inputId?: InputId;
+
+  purpose?: AgentSDK.UserInputPurpose = "user";
 }
 
 alias InputResult = AgentSDK.InputResult;
-alias InputReceipt = AgentSDK.InputReceipt;
+/** SDK 的回执字段加 MASS 输入 ID；空 submission/result 表示该字段尚未确认。 */
+model InputReceipt extends OmitProperties<
+  AgentSDK.FailedInputReceipt,
+  "submission" | "result"
+> {
+  inputId?: InputId;
+  submission: string;
+  result: InputResult | "";
+}
+
+/** 只读的持久请求证据，不是消息归属、执行完成或原生历史覆盖的证明。 */
+model InputEvidence {
+  receipt: InputReceipt;
+  purpose: AgentSDK.UserInputPurpose;
+  nativeId: AgentSDK.NonEmptyString;
+  generation: uint64;
+
+  /** 仅对已证明派发并应用的 internal 请求为 true。 */
+  applied: boolean;
+
+  inputHash?: string;
+}
 
 /** Context acceptance only; no submission/work identity, consumption timing or persistence guarantee. */
 model InjectReceipt {
@@ -28,8 +57,6 @@ model InteractionReceipt {
 
 model CancelReceipt {
   acceptance: AcceptanceEvidence;
-
-
   result: "controlAcknowledged" | "noActiveWork";
 }
 

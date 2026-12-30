@@ -224,7 +224,7 @@ func TestClientSessionAnnotations(t *testing.T) {
 	request.Metadata.Name = "two"
 	var withInput resource.SessionCreated
 	require.NoError(t, wsClient.CreateSessionWithInput(ctx, resource.SessionCreateInput{
-		Metadata: request.Metadata, Spec: request.Spec, InitialInput: &initial,
+		Metadata: request.Metadata, Spec: request.Spec, InitialInput: new(initial.WithID()),
 	}, &withInput))
 	require.Equal(t, request.Metadata.Annotations, withInput.Metadata.Annotations)
 	require.Equal(t, request.Metadata.Labels, withInput.Metadata.Labels)
@@ -281,7 +281,7 @@ func TestClientResumeOutcomeEvidence(t *testing.T) {
 			var result resource.SessionResumed
 			if tc.input {
 				input := runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
-				err = ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: &input}, &result)
+				err = ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: new(input.WithID())}, &result)
 			} else {
 				err = ws.ResumeSession(t.Context(), ref, &result.Session)
 			}
@@ -304,7 +304,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.NoError(t, wsClient.CreateSessionWithInput(t.Context(), resource.SessionCreateInput{
 		Metadata:     resource.Metadata{Namespace: "demo", Name: "one"},
 		Spec:         resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-		InitialInput: &initial,
+		InitialInput: new(initial.WithID()),
 	}, &created))
 	require.NotNil(t, created.InitialInputReceipt)
 	require.Equal(t, "typed-resume", created.InitialInputReceipt.Submission)
@@ -376,9 +376,32 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	))
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 
+	originalInput := initial
+	originalInput.InputID = created.InitialInputReceipt.InputID
+	for _, different := range []bool{false, true} {
+		input := originalInput
+		if different {
+			input.Content = []events.ContentBlock{events.Text("different")}
+		}
+		var checked resource.SessionResumed
+		require.NoError(t, wsClient.ResumeSessionWithOptions(t.Context(), idRef, resource.SessionResume{InitialInput: &input}, &checked))
+		require.Equal(t, closed, checked.Session)
+		if different {
+			require.NotNil(t, checked.InitialInputError)
+			require.Equal(t, "input_identity_conflict", checked.InitialInputError.Reason)
+		} else {
+			require.Nil(t, checked.InitialInputError)
+			require.Equal(t, created.InitialInputReceipt, checked.InitialInputReceipt)
+		}
+	}
+	driver.mu.Lock()
+	require.Zero(t, driver.plainResumes)
+	require.Len(t, driver.resumeInputs, 1)
+	driver.mu.Unlock()
+
 	resumeInput := runtime.Input{Content: []events.ContentBlock{events.Text("resume input")}}
 	var resumed resource.SessionResumed
-	require.NoError(t, wsClient.ResumeSessionWithOptions(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, resource.SessionResume{InitialInput: &resumeInput}, &resumed))
+	require.NoError(t, wsClient.ResumeSessionWithOptions(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, resource.SessionResume{InitialInput: new(resumeInput.WithID())}, &resumed))
 	require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
 	require.NotNil(t, resumed.InitialInputReceipt)
 	require.Equal(t, "typed-resume", resumed.InitialInputReceipt.Submission)
@@ -556,7 +579,7 @@ func TestClientResumeInputResults(t *testing.T) {
 	require.Error(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: mixed.InitialInput}, nil))
 	for _, tc := range []struct{ text, reason string }{{"rejected", "refused"}, {"success", ""}, {"missing", "resume_input_unverified"}, {"timeout", "timeout"}} {
 		input := runtime.Input{Content: []events.ContentBlock{events.Text(tc.text)}}
-		require.NoError(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: &input}, &result))
+		require.NoError(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: new(input.WithID())}, &result))
 		require.Equal(t, ref.SessionID, result.Status.SessionID)
 		if tc.reason == "" {
 			require.Nil(t, result.InitialInputError)

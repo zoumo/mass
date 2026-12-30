@@ -181,8 +181,9 @@ type Session struct {
 }
 
 type SessionRecovery struct {
-	RuntimeUID string                       `json:"runtimeUid"`
-	Anchor     *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
+	RuntimeUID       string                       `json:"runtimeUid"`
+	Anchor           *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
+	InputJournalHead string                       `json:"inputJournalHead,omitempty"`
 }
 
 // SessionCreateInput is transient operation data, not a persistent Session.

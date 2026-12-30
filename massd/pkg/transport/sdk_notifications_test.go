@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -183,13 +184,34 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	raw, err := os.ReadFile("../../tests/testdata/session-events.json")
 	require.NoError(t, err)
 	var examples struct {
-		Events []map[string]json.RawMessage `json:"events"`
+		Events             []map[string]json.RawMessage `json:"events"`
+		SDKUserObservation map[string]json.RawMessage   `json:"sdkUserObservation"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &examples))
 	runtimeRecord, err := svc.GetRuntime("agent")
 	require.NoError(t, err)
 	persistent := []events.SessionEvent{}
+	var originalUser agent.Event
+	userPosition := -1
 	for _, example := range examples.Events {
+		switch string(example["type"]) {
+		case `"session.history_coverage"`:
+			continue
+		case `"dialogue.user"`:
+			example = examples.SDKUserObservation
+			example["_meta"] = json.RawMessage(`{"codex":{"sourceThreadId":"` + created.Status.NativeID + `","parentThreadId":42,"clientId":"not-trusted"},"extra":"not-public"}`)
+		default:
+			if sample := example["itemId"]; sample != nil {
+				var id string
+				require.NoError(t, json.Unmarshal(sample, &id))
+				_, encoded, ok := strings.Cut(id, ".")
+				require.True(t, ok)
+				nativeID, err := base64.RawURLEncoding.DecodeString(encoded)
+				require.NoError(t, err)
+				example["itemId"], err = json.Marshal(string(nativeID))
+				require.NoError(t, err)
+			}
+		}
 		delete(example, "namespace")
 		delete(example, "sessionName")
 		delete(example, "replay") // This peer emits the underlying live SDK event.
@@ -219,6 +241,8 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 			require.Equal(t, string(native.Type()), got.Type())
 		} else {
 			require.Equal(t, events.DialogueUserType, got.Type())
+			require.Equal(t, map[string]any{"codex": map[string]any{"sourceThreadId": created.Status.NativeID}}, got.Meta)
+			originalUser, userPosition = native, len(persistent)
 		}
 		require.Equal(t, "one", got.Namespace)
 		require.Equal(t, "notifications", got.SessionName)
@@ -275,6 +299,42 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 		return rpcClient.History(ctx, ref, store.HistoryQuery{}, page)
 	})
 	require.Equal(t, persistent, history.Events)
+
+	require.GreaterOrEqual(t, userPosition, 0)
+	require.Less(t, userPosition+1, len(persistent))
+	oldPageQuery := store.HistoryQuery{Order: store.HistoryOrderAsc, Limit: userPosition + 1}
+	var oldPage store.HistoryPage
+	require.NoError(t, rpcClient.History(ctx, ref, oldPageQuery, &oldPage))
+	require.Equal(t, persistent[:userPosition+1], oldPage.Events)
+	require.NotEmpty(t, oldPage.Next)
+
+	revision := originalUser
+	revision.EventID = uuid.NewString()
+	revision.Time = time.Now().UTC()
+	user := originalUser.Payload.(agent.UserMessage)
+	user.Content = []agent.ContentBlock{events.Text("revised native occurrence")}
+	revision.Payload = user
+	driver.send(revision)
+	revised, err := observer.Next(ctx)
+	require.NoError(t, err)
+	require.Equal(t, revision.EventID, revised.EventID)
+	require.Equal(t, oldPage.Events[userPosition].ItemID, revised.ItemID)
+	require.Equal(t, oldPage.Events[userPosition].Meta, revised.Meta)
+	row := revised.Payload().(agent.DialogueUser)
+	require.True(t, row.Revision)
+	require.Empty(t, row.AliasOf, "no new source or local attempt identity is inferred")
+	require.Equal(t, user.Content, row.Content)
+	persistent[userPosition] = revised
+	freshHistory := fixture.AwaitHistory(t, revision.EventID, func(page *store.HistoryPage) error {
+		return rpcClient.History(ctx, ref, store.HistoryQuery{}, page)
+	})
+	require.Equal(t, persistent, freshHistory.Events)
+	var revisedPage, afterPage store.HistoryPage
+	require.NoError(t, rpcClient.History(ctx, ref, oldPageQuery, &revisedPage))
+	require.Equal(t, persistent[:userPosition+1], revisedPage.Events)
+	oldPageQuery.After = oldPage.Next
+	require.NoError(t, rpcClient.History(ctx, ref, oldPageQuery, &afterPage))
+	require.Equal(t, persistent[userPosition+1].EventID, afterPage.Events[0].EventID)
 	driver.disconnect()
 	require.Eventually(t, func() bool {
 		var current resource.Session

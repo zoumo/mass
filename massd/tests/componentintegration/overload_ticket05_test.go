@@ -123,7 +123,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			require.NoError(t, err)
 			defer watch.Close()
 			input := runtime.Input{Content: []events.ContentBlock{events.Text("synthetic")}}
-			require.NoError(t, c.SendPrompt(observation, refs["damaged"], input, nil))
+			require.NoError(t, c.SendPrompt(observation, refs["damaged"], input.WithID(), nil))
 			require.Eventually(t, func() bool {
 				var r resource.Session
 				return c.GetSession(observation, refs["damaged"], &r) == nil && r.Status.State == "closing"
@@ -131,8 +131,8 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			if os.Getenv("MASS_REVIEW_OVERLOAD_FAIL") == kind {
 				t.Fatal("injected failure after saturation before gate release")
 			}
-			requireOverloadOrResumeRequired(t, c.SendPrompt(observation, refs["damaged"], input, nil))
-			require.NoError(t, c.SendPrompt(observation, refs["healthy"], input, nil))
+			requireOverloadOrResumeRequired(t, c.SendPrompt(observation, refs["damaged"], input.WithID(), nil))
+			require.NoError(t, c.SendPrompt(observation, refs["healthy"], input.WithID(), nil))
 			var healthyID string
 			for {
 				e, eErr := watch.Next(fixture.Context(t))

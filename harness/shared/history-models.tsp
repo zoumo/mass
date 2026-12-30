@@ -3,7 +3,7 @@ import "../modules/runtime/session-events.tsp";
 namespace MASS.Design;
 
 model HistorySyncProgress {
-  /** 已同步 WAL 前缀末尾的 eventId，尚无事件时为 null。
+  /** 已同步 WAL 前缀的最后一个公开 eventId，尚无公开事件时为 null。
    * ID 不表示大小或顺序，也不代表已追平上游。 */
   syncedEventId: string | null;
 }
@@ -42,6 +42,6 @@ model HistoryPage {
    * 空历史定位到第一条之前。省略 order 时不返回。 */
   resumeAfter?: HistoryCursor;
 
-  /** 本次读取视图中最后同步的 eventId，不受类型过滤影响。 */
+  /** 本次读取视图中最后同步的公开 eventId，不受类型过滤影响。 */
   syncedEventId: string | null;
 }

@@ -106,12 +106,12 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		return fixture.ReadNativeCalls(t, pidPath+".calls")
 	}
 	waitIdle(selected)
-	require.NoError(t, rpc.SendPrompt(ctx, selected, input("before exit"), nil))
+	require.NoError(t, rpc.SendPrompt(ctx, selected, input("before exit").WithID(), nil))
 	waitIdle(selected)
 	subscription, err := rpc.Subscribe(ctx, selected)
 	require.NoError(t, err)
 	var interrupted runtime.InputReceipt
-	require.NoError(t, rpc.SendPrompt(ctx, selected, input("hold after tool"), &interrupted))
+	require.NoError(t, rpc.SendPrompt(ctx, selected, input("hold after tool").WithID(), &interrupted))
 	require.Equal(t, runtime.Bool(true), interrupted.Acceptance.Sent)
 	approvalCtx, cancelApproval := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelApproval()
@@ -169,7 +169,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		require.Equal(t, resource.SessionReasonOwnerReleased, state.Reason)
 	}
 	var public *runtime.OperationError
-	require.ErrorAs(t, rpc.SendPrompt(ctx, selected, input("must not send"), nil), &public)
+	require.ErrorAs(t, rpc.SendPrompt(ctx, selected, input("must not send").WithID(), nil), &public)
 	require.Equal(t, "session_resume_required", public.Reason)
 	require.Equal(t, calls, audit(), "neither settlement nor rejected prompt starts or sends anything")
 	require.Equal(t, before, chatHistory().Events)

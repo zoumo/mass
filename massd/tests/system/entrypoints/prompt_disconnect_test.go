@@ -34,7 +34,7 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 
 		// The peer has the whole input frame and withholds the native reply.
 		// A second caller cannot enter while the first dispatch still owns it.
-		err := c.SendPrompt(fixture.Context(t), ref, input, nil)
+		err := c.SendPrompt(fixture.Context(t), ref, input.WithID(), nil)
 		var problem *runtime.OperationError
 		require.ErrorAs(t, err, &problem)
 		require.Equal(t, "conflict", problem.Code)
@@ -95,7 +95,7 @@ func sendDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef, i
 	done := make(chan daemonPromptResult, 1)
 	go func() {
 		var receipt runtime.InputReceipt
-		err := c.SendPrompt(request, ref, input, &receipt)
+		err := c.SendPrompt(request, ref, input.WithID(), &receipt)
 		done <- daemonPromptResult{receipt: receipt, err: err}
 	}()
 	return done
@@ -151,7 +151,7 @@ func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.Sessi
 		var instance resource.Runtime
 		return c.GetRuntime(request, "agent", &instance) == nil && instance.Status.State == runtimeState
 	}, 3*time.Second, 10*time.Millisecond)
-	err := c.SendPrompt(request, ref, input, nil)
+	err := c.SendPrompt(request, ref, input.WithID(), nil)
 	var problem *runtime.OperationError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, "conflict", problem.Code)
@@ -188,7 +188,7 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 	require.NoError(t, err)
 	defer func() { require.NoError(t, watch.Close()) }()
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(request, ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, &receipt))
+	require.NoError(t, c.SendPrompt(request, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), &receipt))
 	require.Equal(t, agent.InputApplied, receipt.Result)
 	require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
 	var answer events.SessionEvent

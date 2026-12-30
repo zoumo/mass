@@ -129,7 +129,7 @@ func observeNativePrompt(t *testing.T, ctx context.Context, c *client.Client, re
 	second, err := c.Subscribe(ctx, ref)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, second.Close()) }()
-	require.NoError(t, c.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, nil))
+	require.NoError(t, c.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
 	ids := readNativePrompt(t, ctx, first, ref, disabled)
 	require.Equal(t, ids, readNativePrompt(t, ctx, second, ref, disabled))
 	return ids

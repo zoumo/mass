@@ -81,6 +81,9 @@ func (s *Service) findInput(session resource.Session, id string) (events.InputJo
 }
 
 func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, error) {
+	if err := s.validateInputJournalHead(session); err != nil {
+		return nil, err
+	}
 	history := &dialogueHistory{inputs: make(map[string]events.InputJournal), rows: make(map[string]agent.DialogueUser)}
 	id := session.Status.SessionID
 	_, end, err := s.history.CommittedBounds(id, "")
@@ -123,13 +126,31 @@ func dialogueBase(session resource.Session, eventID, itemID string) events.Event
 	}
 }
 
-func (s *Service) writeInputJournal(session resource.Session, entry events.InputJournal) error {
+func (s *Service) writeInputJournal(session resource.Session, entry events.InputJournal) (string, error) {
 	base := dialogueBase(session, uuid.NewString(), entry.Request.InputID)
 	event, err := events.NewEvent(base, entry, events.Source{})
 	if err != nil {
-		return err
+		return "", err
 	}
-	return s.commitHistory(event)
+	return event.EventID, s.commitHistory(event)
+}
+
+func (s *Service) validateInputJournalHead(session resource.Session) error {
+	if session.Recovery.InputJournalHead == "" {
+		return nil
+	}
+	id := session.Status.SessionID
+	position, err := s.history.CommittedPosition(id, session.Recovery.InputJournalHead)
+	if err == nil {
+		var event events.SessionEvent
+		event, err = s.history.ReadCommitted(id, position)
+		if entry, ok := event.Payload().(events.InputJournal); err == nil && ok &&
+			entry.Result == nil && entry.NativeID == session.Status.NativeID && event.SessionID == id &&
+			event.Namespace == session.Metadata.Namespace && event.SessionName == session.Metadata.Name {
+			return nil
+		}
+	}
+	return errors.Join(runtime.FailedPrecondition("durable input intent missing or invalid"), err)
 }
 
 func sameContent(left, right []agent.ContentBlock) bool {
@@ -158,6 +179,10 @@ func inputResult(entry events.InputJournal, session resource.Session, input runt
 func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
 	unsent := runtime.InputReceipt{InputID: input.InputID, Acceptance: runtime.Acceptance{Sent: new(false)}}
 	lane.dialogueMu.Lock()
+	if err := s.validateInputJournalHead(session); err != nil {
+		lane.dialogueMu.Unlock()
+		return unsent, err
+	}
 	history, err := s.laneDialogue(lane)
 	if err != nil {
 		lane.dialogueMu.Unlock()
@@ -171,11 +196,18 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		Request:  agent.UserSubmitRequest{InputID: input.InputID, AttemptID: uuid.NewString(), Purpose: input.Purpose, Original: input.Content},
 		NativeID: session.Status.NativeID, Generation: session.Metadata.Generation,
 	}
-	if err := s.writeInputJournal(session, entry); err != nil {
+	head, err := s.writeInputJournal(session, entry)
+	if err != nil {
 		lane.dialogueMu.Unlock()
 		return unsent, err
 	}
 	history.inputs[input.InputID] = entry
+	if _, err := s.sessionStatus(resource.SessionRef{SessionID: session.Status.SessionID}, func(current *resource.Session) {
+		current.Recovery.InputJournalHead = head
+	}); err != nil {
+		lane.dialogueMu.Unlock()
+		return unsent, err
+	}
 	lane.dialogueMu.Unlock()
 
 	var result agent.UserSubmitResult
@@ -204,7 +236,7 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 	}
 	lane.dialogueMu.Lock()
 	defer lane.dialogueMu.Unlock()
-	if err := s.writeInputJournal(session, entry); err != nil {
+	if _, err := s.writeInputJournal(session, entry); err != nil {
 		s.fail(lane, err)
 		return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_result_not_committed", "Input result was not durably committed; do not resend")
 	}
@@ -224,14 +256,15 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 	return receipt, dispatchErr
 }
 
-func (s *Service) deliverSubmitted(lane *lane, entry events.InputJournal) (*events.SessionEvent, error) {
+func (s *Service) prepareSubmitted(lane *lane, entry events.InputJournal) (*events.SessionEvent, *dialogueHistory, error) {
 	lane.dialogueMu.Lock()
 	defer lane.dialogueMu.Unlock()
 	history, err := s.laneDialogue(lane)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return s.projectSubmitted(lane.session, history, entry)
+	event, err := s.projectSubmitted(lane.session, history, entry)
+	return event, history, err
 }
 
 func (s *Service) projectSubmitted(session resource.Session, history *dialogueHistory, entry events.InputJournal) (*events.SessionEvent, error) {
@@ -249,10 +282,10 @@ func (s *Service) projectSubmitted(session resource.Session, history *dialogueHi
 	if err != nil {
 		return nil, err
 	}
-	return s.commitDialogue(session, history, dialogueBase(session, fact.EventID, ""), events.Source{}, *row)
+	return s.projectDialogue(session, history, dialogueBase(session, fact.EventID, ""), events.Source{}, *row)
 }
 
-func (s *Service) commitDialogue(session resource.Session, history *dialogueHistory, base events.EventBase, source events.Source, row agent.DialogueUser) (*events.SessionEvent, error) {
+func (s *Service) projectDialogue(session resource.Session, history *dialogueHistory, base events.EventBase, source events.Source, row agent.DialogueUser) (*events.SessionEvent, error) {
 	if row.Root != session.Status.NativeID {
 		return nil, errors.New("SDK user observation root does not match the active native session")
 	}
@@ -273,33 +306,30 @@ func (s *Service) commitDialogue(session resource.Session, history *dialogueHist
 	if err != nil {
 		return nil, err
 	}
-	if err := s.commitHistory(event); err != nil {
-		return nil, err
-	}
-	history.rows[row.Key] = row
 	return &event, nil
 }
 
-func (s *Service) observeUser(lane *lane, event events.SessionEvent) (*events.SessionEvent, error) {
+func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent) (*events.SessionEvent, *dialogueHistory, error) {
 	lane.dialogueMu.Lock()
 	defer lane.dialogueMu.Unlock()
 	history, err := s.laneDialogue(lane)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	native := event.NativeUser()
 	if native == nil {
 		payload, ok := event.Payload().(events.UserMessage)
 		if !ok {
-			return nil, errors.New("invalid runtime user observation")
+			return nil, nil, errors.New("invalid runtime user observation")
 		}
 		native = &agent.Event{SessionID: lane.session.Status.NativeID, Payload: payload, Meta: event.Meta}
 	}
 	row, err := agent.ProjectUser(agent.UserObservation{Event: native, NativeDomain: lane.session.Recovery.RuntimeUID}, nil)
 	if err != nil || row == nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return s.commitDialogue(lane.session, history, event.EventBase, event.Source(), *row)
+	projected, err := s.projectDialogue(lane.session, history, event.EventBase, event.Source(), *row)
+	return projected, history, err
 }
 
 func (s *Service) recoverDialogue(session resource.Session) error {
@@ -309,8 +339,16 @@ func (s *Service) recoverDialogue(session resource.Session) error {
 	}
 	for _, id := range history.results {
 		entry := history.inputs[id]
-		if _, err := s.projectSubmitted(session, history, entry); err != nil {
+		event, err := s.projectSubmitted(session, history, entry)
+		if err != nil {
 			return err
+		}
+		if event != nil {
+			if err := s.commitHistory(*event); err != nil {
+				return err
+			}
+			row := event.Payload().(agent.DialogueUser)
+			history.rows[row.Key] = row
 		}
 	}
 	return nil

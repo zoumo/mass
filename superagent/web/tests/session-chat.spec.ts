@@ -1388,6 +1388,33 @@ for (const provider of ['codex', 'claude']) {
   })
 }
 
+test('Canonical prompts keep interleaved root, child and unattributed replies in their own turns', async ({ page }) => {
+  const id = 'dialogue-sources'
+  const root = { codex: { sourceThreadId: 'root' } }
+  const child = { codex: { sourceThreadId: 'child', parentThreadId: 'root' } }
+  const prompt = (number: number, _meta?: typeof root) => {
+    const event = message(id, number)
+    return { ...event, type: 'dialogue.user', _meta, payload: {
+      key: event.itemId, root: 'native', kind: 'unverified', source: 'external', content: event.payload.content,
+    } }
+  }
+  const reply = (number: number, _meta?: typeof root) => ({ ...message(id, number), type: 'agent.message', _meta })
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, [
+    prompt(1, root), reply(2, root), prompt(3, root), prompt(4), prompt(5, child),
+    reply(6, root), reply(7), reply(8, child),
+  ])
+  await mockSessionStream(page)
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  const turns = page.locator('.sc-turn')
+  await expect(turns).toHaveCount(4)
+  for (const [index, [question, answer]] of [[1, 2], [3, 6], [4, 7], [5, 8]].entries()) {
+    await expect(turns.nth(index).locator('.sc-prompt')).toContainText(`message ${question}`)
+    await expect(turns.nth(index).locator('.sc-response')).toHaveText([new RegExp(`message ${answer}`)])
+  }
+  await expect(turns.nth(3).locator('.sc-thread')).toHaveText('子线程 root → child')
+})
+
 test('Repeated native IDs preserve each turn, child reply and tool result', async ({ page }) => {
   const id = 'repeated-ids'
   const reply = (number: number) => ({

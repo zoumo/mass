@@ -60,7 +60,6 @@ export function transcript(events: SessionEvent[], targets?: WeakMap<SessionEven
       }
     }
     if (isUserEvent(first)) {
-      if (source) current.delete(JSON.stringify([first.sessionId, null]))
       addTurn(first, key, threadPath(group))
       continue
     }

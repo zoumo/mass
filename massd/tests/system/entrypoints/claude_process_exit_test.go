@@ -101,13 +101,13 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 				}
 			}
 			waitSession(failedRef, events.Idle)
-			require.NoError(t, client.SendPrompt(ctx, failedRef, input("before exit"), nil))
+			require.NoError(t, client.SendPrompt(ctx, failedRef, input("before exit").WithID(), nil))
 			readHistory(failedRef, 1)
 			waitSession(failedRef, events.Idle)
 			var oldInteraction string
 			if interrupted.state == events.RequiresAction {
 				_, scan := daemon.observer(failedRef)
-				require.NoError(t, client.SendPrompt(ctx, failedRef, input(interrupted.prompt), nil))
+				require.NoError(t, client.SendPrompt(ctx, failedRef, input(interrupted.prompt).WithID(), nil))
 				for oldInteraction == "" && scan.Scan() {
 					var event events.SessionEvent
 					require.NoError(t, json.Unmarshal(scan.Bytes(), &event))
@@ -117,7 +117,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 				}
 				require.NotEmpty(t, oldInteraction)
 			} else {
-				require.NoError(t, client.SendPrompt(ctx, failedRef, input(interrupted.prompt), nil))
+				require.NoError(t, client.SendPrompt(ctx, failedRef, input(interrupted.prompt).WithID(), nil))
 			}
 			waitSession(failedRef, interrupted.state)
 			before := readHistory(failedRef, interrupted.facts)
@@ -129,7 +129,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.Positive(t, records[0].PID)
 			require.NoError(t, syscall.Kill(records[0].PID, syscall.SIGKILL))
 
-			require.NoError(t, client.SendPrompt(ctx, healthyRef, input("healthy during exit"), nil))
+			require.NoError(t, client.SendPrompt(ctx, healthyRef, input("healthy during exit").WithID(), nil))
 			healthyHistory := readHistory(healthyRef, 1)
 			require.Equal(t, events.Text("healthy during exit"), healthyHistory.Events[0].Payload().(events.AgentMessage).Content[0])
 			offline := waitSession(failedRef, "offline")
@@ -142,7 +142,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.NoError(t, client.GetRuntime(ctx, runtimeName, &running))
 			require.Equal(t, "running", running.Status.State)
 			var public *runtime.OperationError
-			require.ErrorAs(t, client.SendPrompt(ctx, failedRef, input("must not send"), nil), &public)
+			require.ErrorAs(t, client.SendPrompt(ctx, failedRef, input("must not send").WithID(), nil), &public)
 			require.Equal(t, "session_resume_required", public.Reason)
 			require.Len(t, peerRecords(), 5, "no peer started and no old input was sent again")
 
@@ -150,7 +150,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.Equal(t, "running", running.Status.State)
 			require.Equal(t, offline, waitSession(failedRef, "offline"))
 			require.Len(t, peerRecords(), 5, "runtime start does not reattach an offline Claude Session")
-			require.ErrorAs(t, client.ResumeSessionWithOptions(ctx, failedRef, resource.SessionResume{InitialInput: new(input("missing material must not send"))}, &resource.SessionResumed{}), &public)
+			require.ErrorAs(t, client.ResumeSessionWithOptions(ctx, failedRef, resource.SessionResume{InitialInput: new(input("missing material must not send").WithID())}, &resource.SessionResumed{}), &public)
 			require.Equal(t, "conflict", public.Code)
 			require.Equal(t, resource.SessionReasonRecoveryMissing, public.Reason)
 			missing := waitSession(failedRef, "offline")
@@ -166,9 +166,9 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 				require.NoError(t, client.ResumeSession(ctx, failedRef, &resumed.Session))
 				require.Equal(t, before, readHistory(failedRef, interrupted.facts))
 				require.Len(t, peerRecords(), 6, "resume without input must not send old work")
-				require.NoError(t, client.SendPrompt(ctx, failedRef, input("fresh input"), nil))
+				require.NoError(t, client.SendPrompt(ctx, failedRef, input("fresh input").WithID(), nil))
 			} else {
-				require.NoError(t, client.ResumeSessionWithOptions(ctx, failedRef, resource.SessionResume{InitialInput: new(input("fresh input"))}, &resumed))
+				require.NoError(t, client.ResumeSessionWithOptions(ctx, failedRef, resource.SessionResume{InitialInput: new(input("fresh input").WithID())}, &resumed))
 				require.Nil(t, resumed.InitialInputError)
 			}
 			require.Equal(t, failedRef.SessionID, resumed.Status.SessionID)

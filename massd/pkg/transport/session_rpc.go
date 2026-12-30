@@ -768,7 +768,7 @@ func decodeSessionHistory(raw *json.RawMessage) (resource.SessionRef, store.Hist
 	query := store.HistoryQuery{After: after, Order: order}
 	if types != nil {
 		for _, kind := range *types {
-			if !events.ValidType(kind) {
+			if !events.PublicType(kind) {
 				return resource.SessionRef{}, store.HistoryQuery{}, errInvalidRPCParams
 			}
 		}

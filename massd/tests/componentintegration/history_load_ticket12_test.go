@@ -62,7 +62,7 @@ func ticket12ColdLoadHTTP(t *testing.T, mode string) {
 	require.Equal(t, events.Text("saved last"), last.Events[0].Payload().(events.AgentMessage).Content[0])
 	require.Equal(t, "turn/+:next", last.Events[0].Meta["pagination"].(map[string]any)["turnCursor"])
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue cold thread")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue cold thread")}}).WithID(), &receipt))
 	require.Equal(t, "continued", receipt.Submission)
 	var live store.HistoryPage
 	require.Eventually(t, func() bool {

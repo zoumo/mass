@@ -102,7 +102,7 @@ func (c *Client) CreateSession(ctx context.Context, v resource.Session, out any)
 	return c.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: v.Metadata, Spec: v.Spec}, out)
 }
 
-// CreateSessionWithInput sends create-only input and preserves its receipt.
+// CreateSessionWithInput sends a prepared input and preserves its receipt.
 func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionCreateInput, out any) error {
 	if v.Spec.Archived {
 		return invalid()
@@ -122,7 +122,9 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 		if err != nil {
 			return err
 		}
-		copied = copied.WithID()
+		if copied.InputID == "" {
+			return invalid()
+		}
 		initial = &copied
 	}
 	return c.callWork(ctx, "session/create", sessionCreateParams{Input: sessionCreateInput{
@@ -213,7 +215,9 @@ func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.Sess
 		if err != nil {
 			return err
 		}
-		input = input.WithID()
+		if input.InputID == "" {
+			return invalid()
+		}
 		options.InitialInput = &input
 	}
 	params := sessionResumeParams{Session: ref}
@@ -253,17 +257,16 @@ func (c *Client) CloseSessionWithPrecondition(ctx context.Context, ref resource.
 	}, out)
 }
 
-// SendPrompt submits one runtime Input and returns only observed acceptance evidence.
+// SendPrompt submits a prepared input. Call runtime.Input.WithID and retain its
+// result before sending, so a lost response cannot cause a new submission.
 func (c *Client) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input, out any) error {
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	for _, block := range input.Content {
-		if err := block.Validate(); err != nil {
-			return invalid()
-		}
+	if !runtime.ValidInputID(input.InputID) || runtime.ValidateInput(input) != nil {
+		return invalid()
 	}
-	return c.callWork(ctx, "session/prompt", sessionPromptParams{Session: ref, Input: input.WithID()}, out)
+	return c.callWork(ctx, "session/prompt", sessionPromptParams{Session: ref, Input: input}, out)
 }
 
 func (c *Client) InputEvidence(ctx context.Context, ref resource.SessionRef, id string, out *runtime.InputEvidence) error {

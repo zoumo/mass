@@ -55,7 +55,7 @@ func TestTicket06CLILoadRPCHistoryAndFutureEvents(t *testing.T) {
 	require.NoError(t, err)
 	defer observer.Close()
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), &receipt))
 	require.Equal(t, "continued", receipt.Submission)
 	for {
 		e, nextErr := observer.Next(fixture.Context(t))

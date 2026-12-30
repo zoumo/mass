@@ -3,12 +3,18 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
-      "itemId": "user_1",
-      "type": "user.message",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "itemId": "czE.ZXhhbXBsZS1uYXRpdmUtdXNlci1rZXk",
+      "type": "dialogue.user",
       "time": "2026-10-16T10:00:01Z",
       "payload": {
-        "messageId": "user_1",
+        "key": "example-native-user-key",
+        "source": "native",
+        "root": "s1",
+        "kind": "unverified",
+        "author": "unknown",
+        "origin": "live",
+        "nativeItemId": "user_1",
         "content": [
           {
             "type": "text",
@@ -16,24 +22,7 @@
           }
         ]
       },
-      "eventId": "c89c43a2-5f95-48da-b992-40515585c101",
-      "native": {
-        "agentType": "codex",
-        "raw": {
-          "method": "item/completed",
-          "params": {
-            "additionalValue": 9007199254740991
-          }
-        }
-      },
-      "_meta": {
-        "labels": [
-          "example"
-        ],
-        "attempt": 1,
-        "preview": true,
-        "extra": null
-      }
+      "eventId": "c89c43a2-5f95-48da-b992-40515585c101"
     },
     {
       "namespace": "default",
@@ -42,8 +31,8 @@
         "loadId": "load-1",
         "nativeRecordId": "msg_1"
       },
-      "sessionId": "s1",
-      "itemId": "msg_1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "itemId": "czE.bXNnXzE",
       "type": "agent.message",
       "time": "2026-10-16T10:00:10Z",
       "payload": {
@@ -60,8 +49,8 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
-      "itemId": "thought_1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "itemId": "czE.dGhvdWdodF8x",
       "type": "agent.thinking",
       "time": "2026-10-16T10:00:04Z",
       "payload": {
@@ -78,8 +67,8 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
-      "itemId": "item_1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "itemId": "czE.aXRlbV8x",
       "type": "agent.tool_call",
       "time": "2026-10-16T10:00:05Z",
       "payload": {
@@ -98,8 +87,8 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
-      "itemId": "item_1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "itemId": "czE.aXRlbV8x",
       "type": "agent.tool_result",
       "time": "2026-10-16T10:00:07Z",
       "payload": {
@@ -128,8 +117,8 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
-      "itemId": "chunk_msg_1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "itemId": "czE.Y2h1bmtfbXNnXzE",
       "type": "agent.message_chunk",
       "time": "2026-10-16T10:00:09Z",
       "payload": {
@@ -146,8 +135,8 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
-      "itemId": "chunk_thought_1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "itemId": "czE.Y2h1bmtfdGhvdWdodF8x",
       "type": "agent.thinking_chunk",
       "time": "2026-10-16T10:00:03Z",
       "payload": {
@@ -164,8 +153,8 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
-      "itemId": "chunk_tool_1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "itemId": "czE.Y2h1bmtfdG9vbF8x",
       "type": "agent.tool_call_chunk",
       "time": "2026-10-16T10:00:06Z",
       "payload": {
@@ -182,7 +171,7 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "type": "session.state_update",
       "time": "2026-10-16T10:00:11Z",
       "payload": {
@@ -196,7 +185,7 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "type": "session.error",
       "time": "2026-10-16T10:00:12Z",
       "payload": {
@@ -207,7 +196,7 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "type": "session.native_event",
       "time": "2026-10-16T10:00:00Z",
       "payload": {
@@ -227,7 +216,7 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "type": "session.info_update",
       "time": "2026-10-16T10:00:00Z",
       "payload": {
@@ -239,7 +228,7 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "type": "session.config_option_update",
       "time": "2026-10-16T10:00:00Z",
       "payload": {
@@ -292,7 +281,7 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "type": "session.available_commands_update",
       "time": "2026-10-16T10:00:00Z",
       "payload": {
@@ -308,7 +297,7 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "type": "session.usage_update",
       "time": "2026-10-16T10:00:00Z",
       "payload": {
@@ -343,7 +332,7 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c110",
       "time": "2026-10-16T10:00:05Z",
       "type": "session.interaction_requested",
@@ -374,13 +363,26 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "sessionId": "s1",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c111",
       "time": "2026-10-16T10:00:06Z",
       "type": "session.interaction_closed",
       "payload": {
         "interaction": "permission_1",
         "outcome": "answered"
+      }
+    },
+    {
+      "namespace": "default",
+      "sessionName": "demo",
+      "sessionId": "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24",
+      "time": "2026-10-16T10:10:00Z",
+      "eventId": "9f4d48e0-8c33-4f2c-bfac-343b6d2a2cd3",
+      "itemId": "czE.aGlzdG9yeS1jb3ZlcmFnZQ",
+      "type": "session.history_coverage",
+      "payload": {
+        "status": "gap",
+        "reason": "delivery_boundary_unverified"
       }
     }
   ],
@@ -460,5 +462,38 @@
         }
       ]
     }
-  ]
+  ],
+  "sdkUserObservation": {
+    "sessionId": "s1",
+    "itemId": "user_1",
+    "type": "user.message",
+    "time": "2026-10-16T10:00:01Z",
+    "payload": {
+      "messageId": "user_1",
+      "content": [
+        {
+          "type": "text",
+          "text": "请检查 README。"
+        }
+      ]
+    },
+    "eventId": "c89c43a2-5f95-48da-b992-40515585c101",
+    "native": {
+      "agentType": "codex",
+      "raw": {
+        "method": "item/completed",
+        "params": {
+          "additionalValue": 9007199254740991
+        }
+      }
+    },
+    "_meta": {
+      "labels": [
+        "example"
+      ],
+      "attempt": 1,
+      "preview": true,
+      "extra": null
+    }
+  }
 }

@@ -2,7 +2,9 @@ package service
 
 import (
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -13,7 +15,74 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
+
+func TestUnexpectedEOFCommitsGapAfterFullLane(t *testing.T) {
+	driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}}
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	var blockFirst sync.Once
+	svc, ctx := newProcessService(t, driver, func(history EventStore) EventStore {
+		return retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
+			blockFirst.Do(func() {
+				close(entered)
+				<-release
+			})
+			return history.Append(id, batch)
+		}}
+	})
+	t.Cleanup(unblock)
+	session, err := svc.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "full"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+	})
+	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	svc.mu.Lock()
+	active := svc.runs["agent"].lanes[ref.SessionID]
+	svc.mu.Unlock()
+	var expected []string
+	for index := range queueCapacity + 1 {
+		event := acceptedExitFact(t, ref.SessionID, session.Metadata.Name, active.source)
+		expected = append(expected, event.EventID)
+		svc.mu.Lock()
+		accepted := active.offer(delivery{item: events.StreamItem{Event: event}, business: true})
+		svc.mu.Unlock()
+		require.True(t, accepted)
+		if index == 0 {
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("first append did not block")
+			}
+		}
+	}
+	queued, _ := active.queue.depth()
+	require.Equal(t, queueCapacity, queued)
+	driver.pipe.End(nil)
+	select {
+	case <-active.binding.readerDone:
+	case <-ctx.Done():
+		t.Fatal("the stream reader did not retain the EOF gap ahead of closure")
+	}
+	unblock()
+	var page store.HistoryPage
+	require.Eventually(t, func() bool {
+		page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: queueCapacity + 2})
+		return err == nil && len(page.Events) == queueCapacity+2
+	}, 3*time.Second, 10*time.Millisecond)
+	for index, id := range expected {
+		require.Equal(t, id, page.Events[index].EventID)
+	}
+	gap := page.Events[len(expected)]
+	require.Equal(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "observation_interrupted"}, gap.Payload())
+	position, err := svc.history.CommittedPosition(ref.SessionID, gap.EventID)
+	require.NoError(t, err)
+	require.EqualValues(t, queueCapacity+2, position)
+}
 
 func TestHistoryCoverageGapPublishesOnlyAfterCommit(t *testing.T) {
 	for _, backendName := range []string{"file", "sqlite"} {
@@ -58,7 +127,9 @@ func TestHistoryCoverageGapPublishesOnlyAfterCommit(t *testing.T) {
 			defer watch.Close()
 
 			const reason = "delivery_boundary_unverified"
-			require.ErrorIs(t, svc.publishCoverageGap(active, reason), flushErr)
+			gap, err := coverageGap(active, reason)
+			require.NoError(t, err)
+			require.ErrorIs(t, svc.commitHistory(gap), flushErr)
 			require.NotEmpty(t, attempted.EventID)
 			require.Empty(t, watch.Events())
 			_, tail, err := history.CommittedBounds(ref.SessionID, "")
@@ -72,7 +143,8 @@ func TestHistoryCoverageGapPublishesOnlyAfterCommit(t *testing.T) {
 			require.Nil(t, current.Recovery.Anchor)
 
 			reject = false
-			require.NoError(t, svc.publishCoverageGap(active, reason))
+			require.NoError(t, svc.commitHistory(gap))
+			require.NoError(t, svc.publish(session, gap))
 			select {
 			case event := <-watch.Events():
 				require.Equal(t, attempted.EventID, event.EventID)

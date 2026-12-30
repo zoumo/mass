@@ -192,7 +192,7 @@ func TestMassdOpenTelemetry(t *testing.T) {
 			s := &entrypointSuite{coldRuntime: true}
 			s.SetT(t)
 			s.SetupTest()
-			s.basic(tc.provider, fixture.CodexFullCatchUp)
+			s.basic(tc.provider, fixture.CodexFullCatchUp, nil)
 		})
 	}
 }

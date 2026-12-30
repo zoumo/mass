@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -49,14 +50,15 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	spec := resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtimeSpec}
 	var created resource.SessionCreated
 	require.NoError(t, c.CreateSessionWithInput(ctx, resource.SessionCreateInput{
-		Metadata: resource.Metadata{Namespace: "default", Name: "prompt"}, Spec: spec, InitialInput: &input,
+		Metadata: resource.Metadata{Namespace: "default", Name: "prompt"}, Spec: spec, InitialInput: new(input.WithID()),
 	}, &created))
 	ref := resource.SessionRef{SessionID: created.Status.SessionID}
-	fixture.PrepareClaudeSavedSession(t, config, work, ref.SessionID)
+	fixture.PrepareClaudeSavedSession(t, config, work, created.Status.NativeID)
 
-	checkReply := func(wantCount int, prompt string) {
+	checkReply := func(wantCount, wantRecovered int, prompt string) {
 		t.Helper()
 		var messages []string
+		var recovered int
 		require.Eventually(t, func() bool {
 			var session resource.Session
 			require.NoError(t, c.GetSession(ctx, ref, &session))
@@ -64,27 +66,34 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 			var history store.HistoryPage
 			require.NoError(t, c.History(ctx, ref, store.HistoryQuery{}, &history))
 			messages = messages[:0]
+			recovered = 0
 			for _, e := range history.Events {
 				if message, ok := e.Payload().(events.AgentMessage); ok {
-					messages = append(messages, message.Content[0].Text.Text)
+					text := message.Content[0].Text.Text
+					if text == "last retained" {
+						recovered++
+					} else {
+						messages = append(messages, text)
+					}
 				}
 			}
-			return session.Status.State == events.Idle && len(messages) >= wantCount
+			return session.Status.State == events.Idle && len(messages) >= wantCount && recovered >= wantRecovered
 		}, 5*time.Second, 10*time.Millisecond)
 		require.Len(t, messages, wantCount)
+		require.Equal(t, wantRecovered, recovered)
 		require.Equal(t, "configured prompt: "+prompt, messages[wantCount-1])
 		require.NoError(t, c.CloseSession(ctx, ref, nil))
 	}
 	require.NotNil(t, created.InitialInputReceipt)
 	submissions := []string{created.InitialInputReceipt.Submission}
-	checkReply(1, saved)
+	checkReply(1, 0, saved)
 	for i, step := range []struct {
 		prompt  *string
 		initial *runtime.Input
 		want    string
 	}{
-		{prompt: new(override), initial: &input, want: override},
-		{initial: &input, want: saved},
+		{prompt: new(override), initial: new(input.WithID()), want: override},
+		{initial: new(input.WithID()), want: saved},
 		{prompt: new("")},
 	} {
 		var resumed resource.SessionResumed
@@ -93,17 +102,30 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 		}, &resumed))
 		require.Equal(t, ref.SessionID, resumed.Status.SessionID)
 		require.Equal(t, spec, resumed.Spec)
+		if step.prompt != nil {
+			require.Eventually(t, func() bool {
+				var history store.HistoryPage
+				if c.History(ctx, ref, store.HistoryQuery{Types: []string{events.HistoryCoverageType}}, &history) != nil || len(history.Events) != 1 {
+					return false
+				}
+				return history.Events[0].Payload() == (events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "delivery_boundary_unverified"})
+			}, 5*time.Second, 10*time.Millisecond)
+		}
 		if step.initial == nil {
 			require.Nil(t, resumed.InitialInputReceipt)
 			var receipt runtime.InputReceipt
-			require.NoError(t, c.SendPrompt(ctx, ref, input, &receipt))
+			require.NoError(t, c.SendPrompt(ctx, ref, input.WithID(), &receipt))
 			submissions = append(submissions, receipt.Submission)
 		} else {
 			require.NotNil(t, resumed.InitialInputReceipt)
 			require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)
 			submissions = append(submissions, resumed.InitialInputReceipt.Submission)
 		}
-		checkReply(i+2, step.want)
+		wantRecovered := 0
+		if i > 0 {
+			wantRecovered = 1
+		}
+		checkReply(i+2, wantRecovered, step.want)
 	}
 
 	data, err := os.ReadFile(trace)
@@ -124,7 +146,7 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 			UUID      string `json:"uuid"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(lines[i]), &frame))
-		require.Equal(t, ref.SessionID, frame.SessionID)
+		require.Equal(t, created.Status.NativeID, frame.SessionID)
 		require.Equal(t, want.prompt, frame.Prompt)
 		require.Equal(t, want.snapshot, frame.Snapshot)
 		require.Equal(t, want.arg, frame.Arg)

@@ -144,13 +144,15 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 		lane.err = errors.Join(lane.err, cause)
 		s.invalidateIdleLocked(lane)
 		flushUsage := s.detachUsageLocked(lane)
+		var gap events.SessionEvent
 		if s.runs[run.runtimeName] == run && !run.drained && (lane.load == nil || lane.load.complete.Load()) {
-			if event, err := coverageGap(lane, "observation_interrupted"); err == nil {
-				lane.offer(delivery{item: events.StreamItem{Event: event}})
-			}
+			gap, _ = coverageGap(lane, "observation_interrupted")
 		}
 		native := runtime.SessionInfo{SessionID: lane.session.Status.SessionID, Source: lane.source}
 		s.mu.Unlock()
+		if gap.EventID != "" {
+			lane.queue.push(delivery{item: events.StreamItem{Event: gap}})
+		}
 		flushUsage()
 		s.failLoad(ctx, run, lane, "failed", cause)
 		go s.observationLost(run, lane, native)

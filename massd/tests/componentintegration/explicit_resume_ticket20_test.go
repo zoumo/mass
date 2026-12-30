@@ -193,7 +193,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			}
 			close(resume)
 			var got resource.SessionResumed
-			require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}}, &got))
+			require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}).WithID())}, &got))
 			require.Equal(t, ref.SessionID, got.Status.SessionID)
 			require.NotNil(t, got.InitialInputReceipt)
 			require.NotEmpty(t, got.InitialInputReceipt.Submission)
@@ -490,7 +490,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			// The generated client carries explicit input by ID as well as CLI's name route.
 			c := fixture.NewRPCClient(t, server2.URL, "")
 			var result resource.SessionResumed
-			err = c.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}}, &result)
+			err = c.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}).WithID())}, &result)
 			require.NoError(t, err)
 			require.NotNil(t, result.InitialInputReceipt)
 			ticket20Wait(t, f, 4)

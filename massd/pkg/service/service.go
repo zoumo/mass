@@ -761,6 +761,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		created := resource.SessionCreated{Session: value}
 		if err == nil && initial != nil {
 			input := s.submitResumeInput(owner, resource.SessionResumed{Session: value}, lane, *initial)
+			created.Session = input.Session
 			created.InitialInputReceipt, created.InitialInputError = input.InitialInputReceipt, input.InitialInputError
 		}
 		finishOperation(span, err, "")
@@ -1156,8 +1157,9 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			continue
 		}
 		e := entry.item.Event
+		var projection *dialogueHistory
 		if entry.submitted != nil {
-			projected, err := s.deliverSubmitted(l, *entry.submitted)
+			projected, history, err := s.prepareSubmitted(l, *entry.submitted)
 			if err != nil {
 				s.fail(l, err)
 				continue
@@ -1166,8 +1168,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				continue
 			}
 			e = *projected
-			committed = true
-			publishFacts = map[string]struct{}{e.EventID: {}}
+			entry.item.Event, projection = e, history
 		}
 		if err := e.Validate(); err != nil {
 			s.fail(l, err)
@@ -1179,7 +1180,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			continue
 		}
 		if e.Type() == string(agent.EventUserMessage) {
-			projected, err := s.observeUser(l, e)
+			projected, history, err := s.prepareUserObservation(l, e)
 			if err != nil {
 				s.fail(l, err)
 				s.failLoad(ctx, run, l, "failed", err)
@@ -1189,8 +1190,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				continue
 			}
 			e = *projected
-			committed = true
-			publishFacts = map[string]struct{}{e.EventID: {}}
+			entry.item.Event, projection = e, history
 		}
 		if e.Persistent() && !committed {
 			var batch []events.SessionEvent
@@ -1203,7 +1203,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			appendBatch := func() error {
 				// History load progress uses a durable ID for every replay
 				// event. Ordinary runtime output can publish on write.
-				if live != nil && e.Replay == nil && e.Type() != events.HistoryCoverageType {
+				if live != nil && e.Replay == nil && e.Type() != events.HistoryCoverageType && projection == nil {
 					var err error
 					publishFacts, err = live.AppendLive(e.SessionID, batch)
 					return err
@@ -1264,6 +1264,12 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 					response <- err
 				}
 			}
+		}
+		if projection != nil {
+			l.dialogueMu.Lock()
+			row := e.Payload().(agent.DialogueUser)
+			projection.rows[row.Key] = row
+			l.dialogueMu.Unlock()
 		}
 		duplicate := false
 		if e.Persistent() {

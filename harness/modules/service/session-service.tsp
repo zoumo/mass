@@ -25,7 +25,7 @@ interface SessionService {
 
   /** 新空目标异步恢复同一原生会话并回放；可选 tools/mcpServers 是本次显式覆盖，
    * 与当前 Runtime Session 默认值合并后交给 RuntimeSession。先建接收绑定，完成本地提交/分发后可直接输入。
-   * 接受不等于存在或完成，结果查询 Session.status.historyLoad；普通 resume 不回放。 */
+   * 接受不等于完成，结果查询 Session.status.historyLoad；普通 resume 的补读不属于显式回放。 */
   @parameterVisibility(Lifecycle.Create)
   loadSession(input: SessionLoad): SessionLoadAccepted | OperationError;
 
@@ -38,7 +38,7 @@ interface SessionService {
    * input.spec 中的 tools/mcpServers 是 Session 显式值，与当前 Runtime 默认值合并后交给 RuntimeSession。
    * 省略非空 config.permissionPreset 时，应用当前 Runtime 的非空预设并持久化到 Session spec。
    * 校验后按需启动所属 Runtime，启动失败不打开会话。
-   * 返回的 sessionId 在全部 Runtime 中唯一；持久身份保存成功后才公开成功；仅显式 initialInput 在同一创建所有者内发送一次。
+   * 先空开并提交 S 和原生身份，再通过同一附着派发显式 initialInput。
    * 持久化 metadata.annotations 后，尝试用原附着设置 session.title。标题写入失败不改变创建结果。 */
   @parameterVisibility(Lifecycle.Create)
   createSession(input: SessionCreate): SessionCreated | OperationError;
@@ -53,7 +53,9 @@ interface SessionService {
   listSessions(query?: SessionQuery): Page<Session> | OperationError;
 
   /** 先关闭再归档。默认拒绝活跃工作，force 时尝试中断并继续关闭。 */
-  archiveSession(session: SessionRef, force?: boolean): Session | OperationError;
+  archiveSession(session: SessionRef, force?: boolean):
+    | Session
+    | OperationError;
 
   /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
   unarchiveSession(session: SessionRef): Session | OperationError;
@@ -97,9 +99,15 @@ interface SessionService {
    * 不隐式 resume 或启动 Runtime，其他状态在产生副作用前失败并要求先 resume。
    * 与 inject 共享输入准入。派发返回后可提交独立输入，即使本次结果未知。
    * 返回实际接受证据；接受不等于执行完成，结果未知时不自动重发。
+   * 同一 S 上同 ID 同请求仅回读结果；同 ID 不同请求冲突。
    */
   sendPrompt(session: SessionRef, input: SessionInput):
     | InputReceipt
+    | OperationError;
+
+  /** 按 S 和输入 ID 读取持久请求证据，不派发输入或改变工作状态。 */
+  inputEvidence(session: SessionRef, inputId: InputId):
+    | InputEvidence
     | OperationError;
 
   /** 仅对当前已有有效运行的 Session 直接派发，不隐式恢复；无有效运行时在

@@ -12,13 +12,15 @@ Set `client.Options.SocketPath` to dial an explicitly configured [local Unix soc
 
 An explicit clean `subscription/closed` notification yields `io.EOF`. An unexpected disconnect or queue overflow yields an error. Reconnect explicitly and query history if you need events from the gap. A connection failure or expired request context ends your wait. Reconcile an unknown side effect before repeating the call. The [WebSocket contract](../../../harness/bindings/websocket.md#连接与订阅隔离) defines isolation and closure behavior.
 
+Before sending input, keep the value returned by `Input.WithID()` or set a stable `InputID` yourself. `SendPrompt`, `CreateSessionWithInput`, and `ResumeSessionWithOptions` reject an input without an ID. If the response is lost, use `InputEvidence` on the same Session or retry with the exact prepared input; do not generate a new ID for the same request. Creating the Session itself is not idempotent by input ID.
+
 ## Archive and resume a Session
 
 Use `ArchiveSession(ctx, ref, &session)` to close an inactive Session and hide it from the default list. To interrupt active work before closing, use `ArchiveSessionWithForce(ctx, ref, true, &session)`. Inspect `session.Spec.Archived` and read committed events with `History`. Use `UnarchiveSession` to restore visibility or `ResumeSession` to reconnect and restore visibility in one call. A successful MASS archive can outlive a failed native update. Repeat the explicit archive or unarchive to retry the Codex operation.
 
 ## Resume a Session
 
-Use `ResumeSession` with a `*resource.Session` to reuse the current attachment or reopen the saved Session without sending input. To submit a new input after restoration, call `ResumeSessionWithOptions` with a `*resource.SessionResumed`. A nil Go error confirms restoration. Check `InitialInputError` and `InitialInputReceipt` separately before treating the input as delivered. If the response was lost, resume without input and reconcile the original request before repeating it. See the [resume contract](../../../harness/modules/service/session.md#恢复后的显式输入).
+Use `ResumeSession` with a `*resource.Session` to reuse the current attachment or reopen the saved Session without sending input. To submit a new input after restoration, call `ResumeSessionWithOptions` with a `*resource.SessionResumed`. Check the returned Session state and inspect `InitialInputError` and `InitialInputReceipt` separately. A retry with a known input ID can return the original result without reopening the Session. See the [resume contract](../../../harness/modules/service/session.md#恢复后的显式输入).
 
 ## Load retained history
 

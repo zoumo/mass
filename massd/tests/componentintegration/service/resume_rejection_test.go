@@ -169,7 +169,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.NoError(t, client.CreateSessionWithInput(ctx, resource.SessionCreateInput{
 				Metadata:     resource.Metadata{Namespace: "one", Name: "original"},
 				Spec:         resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}},
-				InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("original durable fact")}},
+				InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("original durable fact")}}).WithID()),
 			}, &created))
 			ref := resource.SessionRef{SessionID: created.Session.Status.SessionID}
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {

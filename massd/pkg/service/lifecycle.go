@@ -708,6 +708,9 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	if !sameSessionIdentity(identity, r) || r.Spec.RuntimeRef != runtimeName || r.Status.SessionID != ref.SessionID {
 		return reject("session_identity_changed")
 	}
+	if result, known, err := s.resumeKnownInput(r, options.InitialInput); known || err != nil {
+		return result, err
+	}
 	s.mu.Lock()
 	attempt.lane = s.reusableLaneLocked(r, nil)
 	stopping := s.closing || s.runs[runtimeName] != nil && s.runs[runtimeName].stopping
@@ -896,7 +899,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		ResumeID:       r.Status.NativeID,
 		Spec:           resolvedSpec,
 		OverridePrompt: options.SystemPrompt != nil,
-		RecoverHistory: options.SystemPrompt == nil,
+		RecoverHistory: true,
 		HistoryAnchor:  r.Recovery.Anchor,
 	})
 	if err != nil {
@@ -1017,16 +1020,19 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	l.err = op.err
 	run.lanes[r.Status.SessionID] = l
 	s.bindContextLocked(run, l)
-	s.mu.Unlock()
 	if report := native.HistoryCoverage; report != nil {
 		reason := report.GapReason
 		if reason == "" {
 			reason = "delivery_boundary_unverified"
 		}
-		if err := s.publishCoverageGap(l, reason); err != nil {
-			s.fail(l, err)
+		event, gapErr := coverageGap(l, reason)
+		if gapErr != nil {
+			l.err = errors.Join(l.err, gapErr)
+		} else {
+			l.queue.push(delivery{item: events.StreamItem{Event: event}})
 		}
 	}
+	s.mu.Unlock()
 	go s.process(context.WithoutCancel(ctx), run, l)
 	s.watchSession(context.WithoutCancel(ctx), run, l, r.Status.SessionID, native.Source)
 	if err := s.flushOpening(ctx, l, op); err != nil {
@@ -1307,6 +1313,9 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	}
 	id := r.Status.SessionID
 	if options.InitialInput != nil {
+		if result, known, err := s.resumeKnownInput(r, options.InitialInput); known || err != nil {
+			return result, err
+		}
 		rt, err := s.GetRuntime(r.Spec.RuntimeRef)
 		if err != nil {
 			return resource.SessionResumed{}, err
@@ -1332,7 +1341,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 		if attempt.rotating || options.CredentialRotation != nil {
 			return resource.SessionResumed{Session: r}, resumeOwnerConflict()
 		}
-		result, err = s.waitForResume(ctx, r, attempt, options.InitialInput != nil)
+		result, err = s.waitForResume(ctx, r, attempt, options.InitialInput)
 	} else {
 		select {
 		case s.resumeSlots <- struct{}{}:
@@ -1352,16 +1361,33 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 		if failure, ok := errors.AsType[*runtime.OperationError](err); ok && failure.Reason == "lifecycle_wait_abandoned" && options.InitialInput != nil {
 			go func() {
 				<-attempt.done
-				if attempt.err == nil {
+				if attempt.err == nil && attempt.lane != nil {
 					s.submitResumeInput(context.WithoutCancel(ctx), resource.SessionResumed{Session: r}, attempt.lane, *options.InitialInput)
 				}
 			}()
 		}
 	}
-	if err != nil || options.InitialInput == nil {
+	if err != nil || options.InitialInput == nil || result.InitialInputReceipt != nil || result.InitialInputError != nil {
 		return result, err
 	}
 	return s.submitResumeInput(ctx, result, attempt.lane, *options.InitialInput), nil
+}
+
+func (s *Service) resumeKnownInput(session resource.Session, initial *runtime.Input) (resource.SessionResumed, bool, error) {
+	result := resource.SessionResumed{Session: session}
+	if initial == nil || initial.InputID == "" {
+		return result, false, nil
+	}
+	entry, found, err := s.findInput(session, initial.InputID)
+	if err != nil || !found {
+		return result, false, err
+	}
+	input := *initial
+	if input.Purpose == "" {
+		input.Purpose = agent.UserInputPurposeUser
+	}
+	receipt, resultErr := inputResult(entry, session, input)
+	return resumeInputResult(result, receipt, resultErr), true, nil
 }
 
 // Only the binding is shared. A delayed caller must never target a successor.
@@ -1371,7 +1397,14 @@ func (s *Service) submitResumeInput(ctx context.Context, result resource.Session
 	if err = lockOperation(ctx, &l.resumeInput); err == nil {
 		defer l.resumeInput.Unlock()
 		receipt, err = s.sendPrompt(ctx, result.Status.SessionID, input, l)
+		if current, readErr := s.readSession(resource.SessionRef{SessionID: result.Status.SessionID}); readErr == nil {
+			result.Session = current
+		}
 	}
+	return resumeInputResult(result, receipt, err)
+}
+
+func resumeInputResult(result resource.SessionResumed, receipt runtime.InputReceipt, err error) resource.SessionResumed {
 	if receipt != (runtime.InputReceipt{}) {
 		result.InitialInputReceipt = &receipt
 	}
@@ -1387,7 +1420,7 @@ func (s *Service) submitResumeInput(ctx context.Context, result resource.Session
 	return result
 }
 
-func (s *Service) waitForResume(ctx context.Context, r resource.Session, current *resumeAttempt, explicit bool) (resource.SessionResumed, error) {
+func (s *Service) waitForResume(ctx context.Context, r resource.Session, current *resumeAttempt, initial *runtime.Input) (resource.SessionResumed, error) {
 	id := r.Status.SessionID
 	select {
 	case <-ctx.Done():
@@ -1401,17 +1434,20 @@ func (s *Service) waitForResume(ctx context.Context, r resource.Session, current
 	if !sameSessionIdentity(r.Metadata, latest) || latest.Status.SessionID != id || latest.Spec.RuntimeRef != r.Spec.RuntimeRef {
 		return resource.SessionResumed{}, resumeOwnerConflict()
 	}
+	if result, known, err := s.resumeKnownInput(latest, initial); known || err != nil {
+		return result, err
+	}
 	if current.err != nil {
 		return resource.SessionResumed{Session: latest}, current.err
 	}
 	s.mu.Lock()
 	var confirmed *lane
-	if explicit {
+	if initial != nil {
 		confirmed = current.lane
 	}
 	valid := current.lane != nil && s.reusableLaneLocked(latest, confirmed) == current.lane
 	s.mu.Unlock()
-	if valid && !explicit {
+	if valid && initial == nil {
 		latest.Status.State, latest.Status.LastWorkState, valid = s.currentSessionState(latest, current.lane)
 	}
 	if !valid {

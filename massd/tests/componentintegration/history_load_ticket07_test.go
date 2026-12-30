@@ -136,7 +136,7 @@ func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
 	var submissions []string
 	for _, text := range []string{"one", "two"} {
 		var receipt runtime.InputReceipt
-		require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text(text)}}, &receipt))
+		require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text(text)}}).WithID(), &receipt))
 		require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
 		require.Nil(t, receipt.Acceptance.NativeAccepted)
 		submissions = append(submissions, receipt.Submission)
@@ -491,7 +491,7 @@ func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
 	ticket07Status(t, url, ref, "completed")
 	var receipt runtime.InputReceipt
 	for _, want := range []string{"live-1:0", "live-2:0"} {
-		require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("ordinary unlinked response")}}, &receipt))
+		require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("ordinary unlinked response")}}).WithID(), &receipt))
 		sawMessage := false
 		for {
 			e, err := observer.Next(fixture.Context(t))
@@ -579,7 +579,7 @@ func TestTicket07ClaudeInvalidSourcesAndPartialUnsupportedHistory(t *testing.T) 
 				require.Empty(t, page.Next)
 			}
 			var input runtime.InputReceipt
-			require.Error(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("fenced")}}, &input))
+			require.Error(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("fenced")}}).WithID(), &input))
 			var a resource.SessionLoadAccepted
 			require.Error(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "replacement"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &a))
 		})
@@ -807,7 +807,7 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 				require.NoError(t, c.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "healthy"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}}, &healthy))
 				href := resource.SessionRef{SessionID: healthy.Status.SessionID}
 				var receipt runtime.InputReceipt
-				require.NoError(t, c.SendPrompt(fixture.Context(t), href, runtime.Input{Content: []events.ContentBlock{events.Text("healthy sibling")}}, &receipt))
+				require.NoError(t, c.SendPrompt(fixture.Context(t), href, (runtime.Input{Content: []events.ContentBlock{events.Text("healthy sibling")}}).WithID(), &receipt))
 				require.Eventually(t, func() bool {
 					var page store.HistoryPage
 					return c.History(fixture.Context(t), href, store.HistoryQuery{}, &page) == nil && len(page.Events) > 0
@@ -846,7 +846,7 @@ func TestTicket07ClaudeNativeCompletedBeforeLocalDrainRemainsCancelable(t *testi
 	}, 5*time.Second, time.Millisecond)
 	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 	var receipt runtime.InputReceipt
-	require.Error(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("not yet locally settled")}}, &receipt))
+	require.Error(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("not yet locally settled")}}).WithID(), &receipt))
 	var status resource.HistoryLoadStatus
 	require.NoError(t, c.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID, &status))
 	release()
@@ -902,7 +902,7 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 			require.False(t, r.Status.HistoryLoad.NativeVerified)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			var receipt runtime.InputReceipt
-			require.Error(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("not verified")}}, &receipt))
+			require.Error(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("not verified")}}).WithID(), &receipt))
 		})
 	}
 }
@@ -942,7 +942,7 @@ func TestTicket07ClaudeOverload205CancellationSettlesAndPeerSurvives(t *testing.
 	require.NoError(t, c.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "healthy"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}}, &healthy))
 	var receipt runtime.InputReceipt
 	href := resource.SessionRef{SessionID: healthy.Status.SessionID}
-	require.NoError(t, c.SendPrompt(fixture.Context(t), href, runtime.Input{Content: []events.ContentBlock{events.Text("healthy after overloaded replay")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), href, (runtime.Input{Content: []events.ContentBlock{events.Text("healthy after overloaded replay")}}).WithID(), &receipt))
 	require.Eventually(t, func() bool {
 		var p store.HistoryPage
 		return c.History(fixture.Context(t), href, store.HistoryQuery{}, &p) == nil && len(p.Events) > 0

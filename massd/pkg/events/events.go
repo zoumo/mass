@@ -278,7 +278,7 @@ func (e SessionEvent) Clone() (SessionEvent, error) {
 	return out, err
 }
 
-// ValidType recognizes the public Session event union.
+// ValidType recognizes public and internal Session event types.
 func ValidType(kind string) bool {
 	if kind == DialogueUserType || kind == HistoryCoverageType || kind == inputJournalType {
 		return true

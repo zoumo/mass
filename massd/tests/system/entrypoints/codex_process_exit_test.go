@@ -49,14 +49,14 @@ func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
 			var original resource.Session
 			switch test.operation {
 			case "open", "open-input":
-				err := client.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: session.Metadata, Spec: session.Spec, InitialInput: &input}, nil)
+				err := client.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: session.Metadata, Spec: session.Spec, InitialInput: new(input.WithID())}, nil)
 				require.Error(t, err)
 			case "resume", "resume-input":
 				require.NoError(t, client.CreateSession(ctx, session, &original))
 				ref := resource.SessionRef{SessionID: original.Status.SessionID}
 				require.NoError(t, client.CloseSession(ctx, ref, nil))
 				var resumed resource.SessionResumed
-				err := client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input}, &resumed)
+				err := client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: new(input.WithID())}, &resumed)
 				if test.operation == "resume-input" {
 					require.NoError(t, err)
 					require.Equal(t, ref.SessionID, resumed.Status.SessionID)

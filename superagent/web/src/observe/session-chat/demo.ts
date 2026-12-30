@@ -2,8 +2,8 @@ import examples from '../../../../../massd/tests/testdata/session-events.json'
 import type { Binding, SessionEvent } from './protocol'
 
 export const demoBindings: Binding[] = [
-  { id: 'demo-issue', role: 'issue', ownerId: 'issue-demo', sessionId: 'issue-demo', sessionUid: 'demo-issue', namespace: 'demo', name: 'release-review', state: 'ready' },
-  { id: 'demo-worker', role: 'ticket', ownerId: 'ticket-demo', sessionId: 'worker-demo', sessionUid: 'demo-worker', namespace: 'demo', name: 'check-readme', state: 'ready' },
+  { id: 'demo-issue', role: 'issue', ownerId: 'issue-demo', sessionId: '521f878b-43ca-4c72-ac37-a7069f58220b', sessionUid: '521f878b-43ca-4c72-ac37-a7069f58220b', namespace: 'demo', name: 'release-review', state: 'ready' },
+  { id: 'demo-worker', role: 'ticket', ownerId: 'ticket-demo', sessionId: 'f517d306-2d4c-4fad-baa1-9abd6f0e95d6', sessionUid: 'f517d306-2d4c-4fad-baa1-9abd6f0e95d6', namespace: 'demo', name: 'check-readme', state: 'ready' },
 ]
 
 export function demoSession(binding: Binding, emit: (event: SessionEvent) => void, end: (reason: string) => void) {
@@ -18,10 +18,13 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   })
   const content = (text: string) => [{ type: 'text', text }]
   const issue = binding.role === 'issue'
+  const root = issue ? 'native-issue-demo' : 'native-ticket-demo'
+  const user = (key: string, value: string) =>
+    event('dialogue.user', { key, root, source: 'local', kind: 'human', content: content(value) }, key)
   const tool = { toolCallId: 'demo-read', kind: 'read', provider: 'agent', toolName: 'read', title: '读取 README.md' }
   const history = [
-    event('user.message', { messageId: 'demo-prompt', content: content(issue
-      ? '帮我看下这次发布还有什么需要确认。' : '检查一下 README，新同事能照着跑起来吗？') }, 'demo-prompt'),
+    user('demo-prompt', issue
+      ? '帮我看下这次发布还有什么需要确认。' : '检查一下 README，新同事能照着跑起来吗？'),
     event('agent.thinking', { messageId: 'demo-thinking', content: content(issue
       ? '先核对 README 的启动步骤，再整理发布前需要确认的事项。' : '按新同事第一次启动的路径检查依赖、命令和预期输出。') }, 'demo-thinking'),
     event('agent.tool_call', { ...tool, rawInput: { path: 'README.md' }, status: 'in_progress' }, 'read-item'),
@@ -51,14 +54,14 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
     const run = crypto.randomUUID().slice(0, 8)
     for (const sample of examples.events) {
       const payload: SessionEvent['payload'] = { ...sample.payload }
-      for (const key of ['toolCallId', 'messageId', 'interaction']) {
+      for (const key of ['toolCallId', 'messageId', 'interaction', 'key']) {
         if (typeof payload[key] === 'string') payload[key] = `${run}-${payload[key]}`
       }
-      const request = sample.payload.request
+      const request = 'request' in sample.payload ? sample.payload.request : undefined
       if (request?.toolCallId) payload.request = { ...request, toolCallId: `${run}-${request.toolCallId}` }
       const itemId = sample.type.endsWith('_chunk') ? crypto.randomUUID() : sample.itemId && `${run}-${sample.itemId}`
       const row = event(sample.type, payload, itemId)
-      if (sample.replay) {
+      if ('replay' in sample && sample.replay) {
         row.replay = { ...sample.replay, loadId: `${run}-${sample.replay.loadId}` }
       }
       if ('native' in sample && sample.native) row.native = sample.native
@@ -68,15 +71,14 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   return {
     async connect() { return 'idle' },
     async history() { return { events: history, next: undefined, resumeAfter: undefined } },
-    async prompt(value: string, _inputId?: string) {
+    async prompt(value: string, inputId?: string) {
       if (active) return { result: 'not_applied', acceptance: {} }
       active = true
       item = crypto.randomUUID()
-      const messageId = crypto.randomUUID()
-      emit(event('user.message', { messageId, content: [{ type: 'text', text: value }] }, messageId))
+      emit(user(inputId || crypto.randomUUID(), value))
       emit(event('session.state_update', { previousState: 'idle', state: 'running' }))
       timer = setTimeout(reply, 280)
-      return { submission: item, result: 'applied', acceptance: { sent: true, nativeAccepted: true } }
+      return { inputId, submission: item, result: 'applied', acceptance: { sent: true, nativeAccepted: true } }
     },
     async cancel() {
       if (!active) return { result: 'noActiveWork' }

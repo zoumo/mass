@@ -56,7 +56,7 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 	observer, err := c.Subscribe(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)
 	defer observer.Close()
-	s.Require().NoError(c.SendPrompt(fixture.Context(s.T()), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, nil))
+	s.Require().NoError(c.SendPrompt(fixture.Context(s.T()), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
 	var diagnostics []events.SessionEvent
 	var answerID, partialID string
 	for {

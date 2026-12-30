@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -310,7 +311,7 @@ func previewIdentity(e events.SessionEvent) sessionPreviewEvent {
 	for provider, keys := range map[string][]string{"codex": {"sourceThreadId", "parentThreadId"}, "claude": {"agentId", "parentToolUseId"}} {
 		meta, _ := e.Meta[provider].(map[string]any)
 		for _, key := range keys {
-			if value, ok := meta[key].(string); ok && value != "" {
+			if value, ok := meta[key].(string); ok && value != "" && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl) {
 				if record.Meta == nil {
 					record.Meta = make(map[string]map[string]string)
 				}

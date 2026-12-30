@@ -4,8 +4,8 @@ title: MetaStore 模块设计
 description: 独立管理 Runtime 与 Session 资源，配置选择唯一权威后端，默认 SQLite。
 status: stable
 generated:
-  by: "codex"
-  at: "2026-12-17T19:20:23+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-30T19:21:30+08:00"
 sources:
   - id: split-direction
     resource: 项目负责人在 2026-10-20 确认拆分 MetaStore 与 EventStore，并配置选择元数据权威后端
@@ -32,7 +32,7 @@ MetaStore 是独立模块，由 Service 注入和调用，保存 Runtime、Sessi
 MetaStore 提供 create、get、list、update 和 delete。update 接收完整资源。操作签名见 [MetaStore TypeSpec](meta-store.tsp)。业务准入和 Runtime 配置校验属于 Service，MetaStore 维护持久化和资源一致性。
 
 - 保存 Runtime、Session 完整资源及 Runtime 名称归属；支持按名称和 sessionId 定位同一 Session。
-- 原子保证 Runtime 名称、Session namespace/name 与全局 sessionId 唯一，不能覆盖其他操作的记录。
+- 原子保证 Runtime 名称、Session namespace/name、全局 S 及同一 Runtime UID 下的原生 ID 不重复，不能覆盖其他操作的记录。
 - Runtime 列表按 type 和 state 筛选，按名称升序返回全部匹配项。Session 列表按 namespace、runtimeRef、state、sessionId 和归档范围筛选，再按 namespace 和 name 分页。分页游标遵循 [Service 查询合同](../service/design.md#查询与订阅)。
 - MetaStore 省略归档范围时查询全部 Session。Service 为公共列表应用未归档默认值，为启动校正和 Runtime 引用检查选择全部记录。
 - create 初始化 generation 为 1；update 比较 spec 时排除 Session 的 `archived`。其余 spec 字段变化时递增。
@@ -63,7 +63,7 @@ get/list 与写入结果返回资源快照。修改返回对象不会直接改�
 
 Service 校验业务请求后调用 MetaStore；MetaStore 在所选权威后端完成持久提交后返回资源快照，查询读取同一后端。SQLite 权威时流程是条件校验、SQL 事务提交、返回；文件权威时由文件协议完成提交，不再要求等待 EventStore SQL。
 
-SQLite 在打开时校验全部资源，常规查询只读取匹配的行。精确查询按唯一键读单行；列表在 SQL 中筛选、排序，并对 Session 列表应用游标和页大小。创建直接插入一行，由唯一约束检查名称和 Session 原生 ID。更新和删除在事务中读取并校验目标行，再按唯一键和预期版本写入；版本、查询列与 payload 不一致时拒绝写入。常规写入只校验触及的行。文件后端遵循相同的公共查询和并发语义。格式、索引与离线升级见[存储合同](../../bindings/storage.md#元数据提交与读取)。
+SQLite 在打开时校验全部资源，常规查询只读取匹配的行。精确查询按唯一键读单行；列表在 SQL 中筛选、排序，并应用游标和页大小。创建用事务内检查约束同一 Runtime UID 下的原生 ID，S 和名称沿用唯一约束。更新与删除在事务内检查预期版本，不能修改已保存的 S 和原生 ID。文件后端采用相同的业务约束。格式与私有恢复字段见[存储合同](../../bindings/storage.md#元数据提交与读取)。
 
 提交结果未知时不能假定未写入，也不能从另一个后端猜测成功。SQLite 提交结果未知后，当前 Store 拒绝后续读写，调用方须关闭并重新打开。EventStore 副本缺失或重建不会改变元数据权威。
 

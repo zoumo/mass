@@ -52,7 +52,7 @@ func TestTicket14ExplicitClaudeCreateHTTP(t *testing.T) {
 	require.NoError(t, c.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{
 		Metadata:     resource.Metadata{Namespace: "default", Name: "first"},
 		Spec:         resource.SessionSpec{RuntimeRef: "explicit", SessionSpec: runtime.SessionSpec{Cwd: work}},
-		InitialInput: &input,
+		InitialInput: new(input.WithID()),
 	}, &got), "explicit input must release the native init wait")
 	_, err = uuid.Parse(got.Status.SessionID)
 	require.NoError(t, err)
@@ -310,7 +310,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	require.NoError(t, err)
 	defer observer.Close()
 	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("second")}}, &receipt))
+	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("second")}}).WithID(), &receipt))
 	require.NotEqual(t, got.InitialInputReceipt.Submission, receipt.Submission)
 	var streamed events.SessionEvent
 	for {
@@ -345,7 +345,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, ref.SessionID+".jsonl"), append(row, '\n'), 0o600))
 	var resumed resource.SessionResumed
-	require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}}, &resumed))
+	require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}).WithID())}, &resumed))
 	require.Nil(t, resumed.InputError())
 	require.NotNil(t, resumed.InitialInputReceipt)
 	require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)

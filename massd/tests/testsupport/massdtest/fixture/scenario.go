@@ -84,7 +84,7 @@ const (
 	CodexMissingPage
 )
 
-func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp) string {
+func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp, systemPrompt *string) string {
 	t.Helper()
 	body, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -107,8 +107,12 @@ func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp) st
 		case "turn/start", "turn/steer":
 			wire["params"].(map[string]any)["clientUserMessageId"] = replay.GeneratedUserAttempt
 		case "thread/resume":
+			params := wire["params"].(map[string]any)
 			if catchUp != CodexNoCatchUp {
-				wire["params"].(map[string]any)["initialTurnsPage"] = map[string]any{"itemsView": "full", "sortDirection": "desc"}
+				params["initialTurnsPage"] = map[string]any{"itemsView": "full", "sortDirection": "desc"}
+			}
+			if systemPrompt != nil {
+				params["developerInstructions"] = *systemPrompt
 			}
 		}
 		if catchUp == CodexNoCatchUp || wire["result"] == nil {
@@ -143,6 +147,15 @@ func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp) st
 					olderPage)
 				if catchUp == CodexFullCatchUp {
 					appendExchange(992, "thread/read", read, reply)
+				}
+				if systemPrompt != nil && *systemPrompt != "" {
+					appendExchange(993, "thread/inject_items", map[string]any{
+						"threadId": id, "items": []any{map[string]any{
+							"type": "message", "role": "developer", "content": []any{map[string]any{
+								"type": "input_text", "text": *systemPrompt,
+							}},
+						}},
+					}, map[string]any{})
 				}
 			}
 		}

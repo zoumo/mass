@@ -126,6 +126,9 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 			args = append(args, "--force")
 		}
 	case "session.resume":
+		if p.SystemPrompt != nil {
+			args = append(args, "--system-prompt", *p.SystemPrompt)
+		}
 		if len(p.Input.Content) > 0 {
 			b, e := json.Marshal(p.Input.Content[0])
 			s.Require().NoError(e)
@@ -184,7 +187,7 @@ func (s *entrypointSuite) open(kind, mode string) (resource.SessionRef, resource
 func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.SessionRef, resource.Session, string) {
 	path, work := fixture.NativeScenario(s.T(), kind, mode)
 	if kind == "codex" && mode == "basic" {
-		path = fixture.ExpectCodexUserAttempts(s.T(), path, fixture.CodexNoCatchUp)
+		path = fixture.ExpectCodexUserAttempts(s.T(), path, fixture.CodexNoCatchUp, nil)
 	}
 	if kind == "claude" && filepath.Base(bin) == "claude-linked-replay" {
 		path = fixture.ReplaceClaudeScenarioSessionID(s.T(), path, "55555555-5555-4555-8555-555555555555")
@@ -335,16 +338,19 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 				}
 				s.Positive(chunks)
 				s.Require().NotEmpty(persistent)
-				page := s.historyAt(ref, persistent[len(persistent)-1].EventID)
 				var observed []events.SessionEvent
-				for _, stored := range page.Events {
-					for _, live := range persistent {
-						if stored.EventID == live.EventID {
-							observed = append(observed, stored)
-							break
+				s.Require().Eventually(func() bool {
+					observed = observed[:0]
+					for _, stored := range s.history(ref).Events {
+						for _, live := range persistent {
+							if stored.EventID == live.EventID {
+								observed = append(observed, stored)
+								break
+							}
 						}
 					}
-				}
+					return len(observed) == len(persistent)
+				}, 5*time.Second, 10*time.Millisecond, "all facts already received live must reach history, even if its tail has advanced")
 				s.Equal(persistent, observed, "projected facts must match published content and order")
 				return seen
 			}
@@ -355,7 +361,7 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 	return nil
 }
 
-func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp) {
+func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp, systemPrompt *string) {
 	bin := mock
 	if kind == "claude" {
 		// Preserve executable identity across recovery; this synthetic peer
@@ -400,7 +406,7 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp) {
 	if kind == "claude" {
 		resumePath = fixture.ReplaceClaudeScenarioSessionID(s.T(), resumePath, original.Status.NativeID)
 	} else {
-		resumePath = fixture.ExpectCodexUserAttempts(s.T(), resumePath, catchUp)
+		resumePath = fixture.ExpectCodexUserAttempts(s.T(), resumePath, catchUp, systemPrompt)
 	}
 	if s.coldRuntime {
 		resumePath = withPromptTraceScenario(s.T(), resumePath, kind)
@@ -430,7 +436,7 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp) {
 	if len(resumeInput.Content) > 0 || kind == "codex" {
 		_, scan = s.observer(ref)
 	}
-	s.call("session.resume", workflowParams{Session: ref, Input: resumeInput}, &resumed)
+	s.call("session.resume", workflowParams{Session: ref, Input: resumeInput, SystemPrompt: systemPrompt}, &resumed)
 	s.Equal(original.Metadata.UID, resumed.Metadata.UID)
 	s.Equal(original.Status.SessionID, resumed.Status.SessionID)
 	s.Equal(original.Status.NativeID, resumed.Status.NativeID)
@@ -491,6 +497,12 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp) {
 	}
 	s.call("session.close", workflowParams{Session: ref}, nil)
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
+	persistedStore, e := file.Open(s.data, true)
+	s.Require().NoError(e)
+	persisted, e := persistedStore.ListHistory(ref.SessionID, store.HistoryQuery{})
+	s.Require().NoError(e)
+	s.Equal(after, persisted, "received facts and the explicit gap survive native close and a fresh history reader")
+	s.Require().NoError(persistedStore.Close())
 	var byName resource.Session
 	s.call("session.get", workflowParams{Session: resource.SessionRef{Namespace: "demo", Name: "session"}}, &byName)
 	s.Equal(ref.SessionID, byName.Status.SessionID)
@@ -500,11 +512,17 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp) {
 	s.T().Log("PASS synthetic no-input identity, independent input, live chunks, persisted complete facts, filtering/pagination, unsubscribe isolation, close/stop/same-ID resume and fresh input via product CLI/JSON-RPC subscriptions")
 }
 
-func (s *entrypointSuite) TestCodexBasicRecovery() { s.basic("codex", fixture.CodexFullCatchUp) }
+func (s *entrypointSuite) TestCodexBasicRecovery() { s.basic("codex", fixture.CodexFullCatchUp, nil) }
 
-func (s *entrypointSuite) TestCodexMissingHistoryPage() { s.basic("codex", fixture.CodexMissingPage) }
+func (s *entrypointSuite) TestCodexMissingHistoryPage() {
+	s.basic("codex", fixture.CodexMissingPage, nil)
+}
 
-func (s *entrypointSuite) TestClaudeBasicRecovery() { s.basic("claude", fixture.CodexNoCatchUp) }
+func (s *entrypointSuite) TestCodexRecoveryWithSystemPrompt() {
+	s.basic("codex", fixture.CodexFullCatchUp, new("This attachment only"))
+}
+
+func (s *entrypointSuite) TestClaudeBasicRecovery() { s.basic("claude", fixture.CodexNoCatchUp, nil) }
 
 func (s *entrypointSuite) question(kind string) {
 	ref, _, _ := s.open(kind, "question")
@@ -673,7 +691,7 @@ func (s *entrypointSuite) unsupportedMedia(kind string) {
 	var input runtime.Input
 	err := json.Unmarshal([]byte(`{"content":[{"type":"resource_link","uri":"https://example.test/archive.zip","name":"archive.zip","mimeType":"application/zip"}]}`), &input)
 	s.Require().NoError(err)
-	err = fixture.NewRPCClient(s.T(), s.url, "").SendPrompt(fixture.Context(s.T()), ref, input, nil)
+	err = fixture.NewRPCClient(s.T(), s.url, "").SendPrompt(fixture.Context(s.T()), ref, input.WithID(), nil)
 	var public *transport.Error
 	s.Require().ErrorAs(err, &public)
 	s.Equal("unsupported", public.Code)

@@ -195,6 +195,10 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 	if recovered, ok := native.(agent.RecoverableSession); ok {
 		report := recovered.Coverage()
 		info.HistoryCoverage = &report
+	} else if request.ResumeID != "" && request.RecoverHistory && request.LoadID == "" {
+		info.HistoryCoverage = &agent.HistoryCoverageReport{
+			Status: agent.HistoryCoverageUnknown, GapReason: "delivery_boundary_unverified",
+		}
 	}
 	var replay *ReplayConfig
 	if request.LoadID != "" {

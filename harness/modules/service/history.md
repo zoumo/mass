@@ -4,8 +4,8 @@ title: 会话历史
 description: 管理事实提交、历史读取、实时观察与恢复校验。
 status: stable
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-30T19:21:30+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -18,11 +18,11 @@ sources:
 
 调用者通过 Service 的 Session 管理接口查询历史与订阅事件。本文维护业务协作；实时 Handler 分发由独立 [Events](../events/design.md) 模块承担。[^direction]
 
-Runtime adapter 提供公共事实。Service 校验公共事实的身份和来源，直接协调 [EventStore](../eventstore/design.md) 和 Session 的 Broadcast。
+Runtime adapter 提供原生观察。Service 校验其来源与绑定，将公开寻址映射为同一 S，并协调 [EventStore](../eventstore/design.md) 和 Session 的 Broadcast。
 
 ## 完整事实与预览
 
-完整条目来自真实 Agent 观察。预览用于显示生成中的内容，不因空闲、取消、失败、断线、close 或停止而自动补成完整历史。用户输入副本不能替代真实完整用户条目。
+完整条目来自真实 Agent 观察，或由已持久保存的 SDK 输入事实投影。原话、输入意图及先后顺序自身不能证明已提交。外部项可展示，不授予本机写权，也不以同文认领。预览不因空闲、取消、失败、断线、close 或停止而自动补成完整历史。
 
 条目完成与前台工作结束分别表达。工具调用、执行结果和控制批准也分别表达；调用参数完整不证明已经执行。输出缺失、显式空值和已知截断保持区别。
 
@@ -35,8 +35,8 @@ MASS 不在内存跨事件保存或拼接 delta，只有 chunk 的 adapter 不�
 Service 按 Session 消费各自独立的 RuntimeSession.events() 流，并在该会话序列内串行协调：
 
 1. 完成 Session 及上游事件路由校验，保持 Runtime adapter 提供的统一 SessionEvent、原 eventId 与 time。
-2. 持久事件通过 [EventStore 的实时追加入口](../eventstore/design.md#追加查询与同步进度)按序写入 WAL，临时通知不进入历史。
-3. 整批写入成功后，只对回执中新写入的事实及其有序后继调用该 Session 的 Broadcast.publish(event)。此时后台刷盘和 SQLite 投影都可以尚未完成。Broadcast 负责实时分发。
+2. 持久事件按序写入 WAL，临时通知不进入历史。规范用户消息、覆盖缺口和显式回放须通过持久屏障后才可发布；其余普通实时事实可以在 WAL 写入后、刷盘前发布。
+3. 只对本次新增事实及其有序后继调用该 Session 的 Broadcast.publish(event)。SQLite 投影可以滞后，Broadcast 不证明消费者已经读完。
 
 同一工具调用与结果可以共享 itemId，类型不同，各自保留。Broadcast 按序发布每次新交付，包括同一条目的后续版本。历史与发布不构成跨模块事务，历史可已提交但由于关闭或故障而未发布，发布也不能证明外部已经读取。
 
@@ -77,7 +77,9 @@ Agent 的 session.state_update 可以由普通状态 Handler 异步投影到 Met
 
 ## 校验与恢复协作
 
-通用校验检查元信息、公共记录、会话归属、eventId 唯一性和持久读取顺序。原生会话的恢复由 SDK 负责。
+通用校验检查元信息、WAL、会话归属、eventId 唯一性和持久读取顺序。原生会话的恢复由 SDK 负责。补读按等值的原生条目身份折叠重叠页，真实修订替换原位，不用正文、时间或裸关联 token 合并。SDK 无法证明旧新 ID 是同一条目时保留独立观察。
+
+未证明连续交付时发布并保存 `session.history_coverage` 缺口。分页穷尽、收到部分事实、重启读回、第一条实时事件及时间间隔都不能证明 MASS 已持久接收整个边界。没有可验证的交付终点不推进连续覆盖锚点。覆盖系统提示词的冷恢复同样适用；不支持同时补读时保留实际设置并报告缺口。意外结束的流在已接纳前缀之后处理缺口，队列满也不静默丢弃。显式 load 的回放完成证据仅覆盖该次可核实范围。
 
 全部已提交公共事件通过验证后，才允许修复未提交尾部。已提交记录损坏不能当成尾部修复，也不能先改写数据再报告错误。只读查询不修复文件。
 
