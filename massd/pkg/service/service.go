@@ -842,6 +842,14 @@ func (s *Service) currentSessionState(session resource.Session, l *lane) (events
 }
 
 func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error) {
+	r, err := s.lookupSession(ref)
+	if err == nil {
+		r = s.contextUsageForRead(r)
+	}
+	return r, err
+}
+
+func (s *Service) lookupSession(ref resource.SessionRef) (resource.Session, error) {
 	if ref.SessionID != "" {
 		if ref.Name != "" || ref.Namespace != "" {
 			return resource.Session{}, runtime.InvalidArgument("session reference forms are mutually exclusive")
@@ -855,9 +863,6 @@ func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error)
 	r, err := s.meta.GetSession(ref)
 	if err == nil {
 		err = resource.ValidateSessionID(r.Status.SessionID)
-	}
-	if err == nil {
-		r = s.contextUsageForRead(r)
 	}
 	return r, err
 }
@@ -954,12 +959,12 @@ func (s *Service) SubscribeEvents(ref resource.SessionRef) (*Subscription, error
 }
 
 func (s *Service) subscribeEvents(ref resource.SessionRef, chat bool) (resource.Session, *Subscription, error) {
-	r, err := s.readSession(ref)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.lookupSession(ref)
 	if err != nil {
 		return r, nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closing {
 		return r, nil, runtime.Unavailable("service_closing")
 	}
@@ -967,6 +972,7 @@ func (s *Service) subscribeEvents(ref resource.SessionRef, chat bool) (resource.
 	if err != nil {
 		return r, nil, err
 	}
+	owned.runtimeName = r.Spec.RuntimeRef
 	if chat {
 		sub, err := owned.broadcast.SubscribeWithSource()
 		return r, sub, err

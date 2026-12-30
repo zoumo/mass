@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,134 @@ import (
 func TestSessionHandoffContinuesTaskOnNativePeer(t *testing.T) {
 	t.Run("source-stops", func(t *testing.T) { testSessionHandoffContinuation(t, true) })
 	t.Run("source-does-not-answer-interrupt", func(t *testing.T) { testSessionHandoffContinuation(t, false) })
+}
+
+func TestSessionHandoffKeepsChatSubscriptionApprovalsOnCurrentRuntime(t *testing.T) {
+	peerBinary := fixtureBinary(t, "live-config-peer")
+	source := fixture.NewConfigNativePeer(t, peerBinary, "codex")
+	source.HoldInterrupt.Store(true)
+	target := fixture.NewConfigNativePeerWithID(t, peerBinary, "codex", source.CWD, "chat-target")
+	daemon := ticket08Daemon(t)
+	rpc := fixture.NewRPCClient(t, daemon.url, "", 128)
+	ref := openConfigDaemonSession(t, rpc, source)
+	registerHandoffPeer(t, rpc, "next", target)
+	ctx := fixture.Context(t)
+	chat, err := rpc.SubscribeChat(ctx, ref)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, chat.Close()) })
+
+	start := func(peer *fixture.ConfigNativePeer, turnID string) fixture.ConfigNativeCall {
+		t.Helper()
+		sent := make(chan error, 1)
+		go func() {
+			sent <- rpc.SendPrompt(ctx, ref, runtime.Input{InputID: turnID, Content: []events.ContentBlock{events.Text(turnID)}}, nil)
+		}()
+		call := peer.Next(t)
+		require.Equal(t, "turn/start", call.Method)
+		require.Equal(t, peer.ID, call.Params["threadId"])
+		turn := map[string]any{"id": turnID, "status": "inProgress", "items": []any{}}
+		call.Respond(map[string]any{"turn": turn})
+		require.NoError(t, <-sent)
+		call.Notify("turn/started", map[string]any{"threadId": peer.ID, "turn": turn})
+		call.Notify("thread/status/changed", map[string]any{"threadId": peer.ID, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
+		return call
+	}
+	request := func(call fixture.ConfigNativeCall, peer *fixture.ConfigNativePeer, turnID, requestID string) {
+		call.Emit(map[string]any{
+			"id": requestID, "method": "item/commandExecution/requestApproval",
+			"params": map[string]any{"threadId": peer.ID, "turnId": turnID, "itemId": requestID, "startedAtMs": 3, "availableDecisions": []string{"accept", "decline"}},
+		})
+	}
+	message := func(call fixture.ConfigNativeCall, peer *fixture.ConfigNativePeer, turnID, text string) {
+		call.Notify("item/completed", map[string]any{
+			"threadId": peer.ID, "turnId": turnID, "completedAtMs": 1,
+			"item": map[string]any{"id": text, "type": "agentMessage", "text": text},
+		})
+	}
+	readThrough := func(message string) (requests []events.InteractionRequested) {
+		t.Helper()
+		for {
+			event, err := chat.Next(ctx)
+			require.NoError(t, err, "receiving message %q", message)
+			require.Equal(t, ref.SessionID, event.SessionID)
+			switch payload := event.Payload().(type) {
+			case events.InteractionRequested:
+				requests = append(requests, payload)
+			case events.AgentMessage:
+				if len(payload.Content) == 1 && payload.Content[0].Text != nil && payload.Content[0].Text.Text == message {
+					return requests
+				}
+			}
+		}
+	}
+	complete := func(call fixture.ConfigNativeCall, peer *fixture.ConfigNativePeer, turnID, status string) {
+		t.Helper()
+		call.Notify("turn/completed", map[string]any{"threadId": peer.ID, "turn": map[string]any{"id": turnID, "status": status, "items": []any{}}})
+		call.Notify("thread/status/changed", map[string]any{"threadId": peer.ID, "status": map[string]any{"type": "idle"}})
+	}
+	checkApproval := func(peer *fixture.ConfigNativePeer, call fixture.ConfigNativeCall, turnID string) {
+		t.Helper()
+		requestID := turnID + "-approval"
+		request(call, peer, turnID, requestID)
+		message(call, peer, turnID, turnID)
+		requests := readThrough(turnID)
+		require.Len(t, requests, 1, "only the current Runtime's approval should arrive before its message")
+		require.Equal(t, requestID, requests[0].Request.ToolCallID)
+		var receipt runtime.InteractionReceipt
+		require.NoError(t, rpc.Answer(ctx, ref, string(requests[0].Interaction), map[string]any{"outcome": "selected", "optionId": "allow-once"}, &receipt))
+		require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
+		require.Eventually(t, func() bool {
+			return slices.ContainsFunc(peer.Trace(), func(line string) bool {
+				var response struct {
+					ID     string
+					Result struct{ Decision string }
+				}
+				return json.Unmarshal([]byte(line), &response) == nil && response.ID == requestID && response.Result.Decision == "accept"
+			})
+		}, time.Second, 10*time.Millisecond, "only the selected native peer receives the acceptance")
+		call.Notify("serverRequest/resolved", map[string]any{"threadId": peer.ID, "requestId": requestID})
+	}
+
+	sourceCall := start(source, "source-turn")
+	message(sourceCall, source, "source-turn", "before switching")
+	require.Empty(t, readThrough("before switching"))
+	finish := startHandoffInputCLI(t, daemon.url, "", ref.SessionID, "--to", "next", "--without-history")
+	interrupt := source.Next(t)
+	require.Equal(t, "turn/interrupt", interrupt.Method)
+	var current resource.Session
+	require.NoError(t, rpc.GetSession(ctx, ref, &current))
+	require.Equal(t, "next", current.Spec.RuntimeRef)
+	request(sourceCall, source, "source-turn", "late-source-approval")
+	message(sourceCall, source, "source-turn", "late source output")
+	require.Empty(t, readThrough("late source output"))
+	interrupt.Respond(map[string]any{})
+	complete(sourceCall, source, "source-turn", "interrupted")
+	switched, diagnostic, err := finish()
+	require.NoError(t, err, "%s", diagnostic)
+	require.Equal(t, ref.SessionID, switched.Status.SessionID)
+
+	targetCall := start(target, "target-turn")
+	checkApproval(target, targetCall, "target-turn")
+	complete(targetCall, target, "target-turn", "completed")
+	require.Eventually(t, func() bool {
+		return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+	}, 2*time.Second, 10*time.Millisecond)
+	returned := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "agent", "--without-history")
+	require.Equal(t, source.ID, returned.Status.NativeID)
+	require.Equal(t, ref.SessionID, returned.Status.SessionID)
+	returnCall := start(source, "return-turn")
+	checkApproval(source, returnCall, "return-turn")
+	complete(returnCall, source, "return-turn", "completed")
+	require.NoError(t, chat.Unsubscribe(ctx))
+	for {
+		_, err := chat.Next(ctx)
+		if err != nil {
+			require.ErrorIs(t, err, io.EOF)
+			break
+		}
+	}
+	require.NoError(t, rpc.GetSession(ctx, ref, &current))
+	require.Equal(t, "agent", current.Spec.RuntimeRef)
 }
 
 func TestSessionHandoffCLIDiagnosticAfterSecondSwitch(t *testing.T) {

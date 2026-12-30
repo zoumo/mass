@@ -197,13 +197,18 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 		}
 		method, _ := v["method"].(string)
 		params, _ := v["params"].(map[string]any)
-		if responseID, ok := v["id"].(string); p.Kind == "codex" && method == "" && ok && strings.HasPrefix(responseID, configWriteBarrierPrefix) {
-			select {
-			case barrierReplies <- v:
-			case <-p.done:
-				return
+		if responseID, ok := v["id"].(string); p.Kind == "codex" && method == "" && ok {
+			if strings.HasPrefix(responseID, configWriteBarrierPrefix) {
+				select {
+				case barrierReplies <- v:
+				case <-p.done:
+					return
+				}
+				continue
 			}
-			continue
+			if _, result := v["result"]; result || v["error"] != nil {
+				continue
+			}
 		}
 		disconnect := func() { _ = conn.Close() }
 		respond := func(result any) { send(map[string]any{"id": v["id"], "result": result}) }
