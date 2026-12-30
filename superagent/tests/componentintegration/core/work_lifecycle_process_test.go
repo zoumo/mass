@@ -47,6 +47,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
+	peer.mass = massd
 	f, _ := corefixture.EventFixture(t, endpoint)
 	p := f.Start()
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -77,7 +78,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	require.NoError(t, massd.CloseSession(t.Context(), ref, &closed))
 	require.Equal(t, resource.SessionReasonOwnerReleased, closed.Status.Reason)
 	gate := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
-	peer.resumeGates.Store(old.SessionID, gate)
+	peer.resumeGates.Store(peer.nativeID(t, old.SessionID), gate)
 	continued := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "resume-ticket", TicketID: ticket.ID, ExpectedRevision: ticket.Revision,
 		Content: corefixture.WorkContent("Resume the same Ticket Session using the saved workspace."),
@@ -92,7 +93,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	require.Equal(t, "opening", string(opening.Status.State))
 	unrelated := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("unrelated-during-resume"))
 	routerInput := peer.next(t, "turn/start")
-	require.Equal(t, routerBinding.SessionID, routerInput.session)
+	require.Equal(t, peer.nativeID(t, routerBinding.SessionID), routerInput.session)
 	decodeInternalBatch(t, routerInput, unrelated.EventID)
 	routerInput.accept()
 	corefixture.WaitRouteStatus(t, p, unrelated.EventID, "sent")
@@ -103,7 +104,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	require.Len(t, ticketBindings(t, p), 1)
 	close(gate.release)
 	update := peer.next(t, "turn/start")
-	require.Equal(t, original.Status.SessionID, update.session)
+	require.Equal(t, original.Status.NativeID, update.session)
 	decodeInternalBatch(t, update, continued.NotificationEventID)
 	update.answer <- nativeSubmitAnswer{workID: "continued"}
 
@@ -121,7 +122,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 	update.end("continued")
 	require.NoError(t, massd.CloseSession(t.Context(), ref, &closed))
-	factory.missing.Store(&old)
+	factory.markMissing(t, massd, old)
 	request := corefixture.StartRequest("lost", continued.Ticket)
 	request.Refs = corefixture.MessageRefs(source.MessageID)
 	request.Refs[0].Inline = true
@@ -143,6 +144,7 @@ func TestTicketRecoveryRestartRejectsUnisolatedReplacement(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
+	peer.mass = massd
 	f, _ := corefixture.EventFixture(t, endpoint)
 	p := f.Start()
 	issue, owner := startReminderIssue(t, f, p, peer)
@@ -154,7 +156,7 @@ func TestTicketRecoveryRestartRejectsUnisolatedReplacement(t *testing.T) {
 	first.end("finished")
 	var closed resource.Session
 	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: old.SessionID}, &closed))
-	factory.missing.Store(&old)
+	factory.markMissing(t, massd, old)
 	update := updateReminderWork(t, issue, work)
 	require.Eventually(t, func() bool {
 		var state resource.Session
@@ -178,6 +180,7 @@ func TestTicketRecoveryBlocksCodexHandoffAfterReply(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	endpoint, massd, _ := startRecoveryMASS(t, t.TempDir(), "", &spec)
+	peer.mass = massd
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
 		return "conflict", runtime.ResumeReasonCapacity, method == "session/resume"
 	}, nil)
@@ -218,6 +221,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
 			spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 			endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
+			peer.mass = massd
 			var calls atomic.Int32
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
 				if method != "session/resume" {
@@ -246,7 +250,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 			if scenario != "writer_unconfirmed" {
 				first.end("original")
 			} else {
-				factory.missing.Store(&old)
+				factory.markMissing(t, massd, old)
 			}
 			if scenario == "chat_after_end" {
 				submitted := make(chan nativeSubmitCall, 1)
@@ -264,7 +268,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 				select {
 				case chat := <-submitted:
 					require.Equal(t, "turn/start", chat.method)
-					require.Equal(t, old.SessionID, chat.session)
+					require.Equal(t, peer.nativeID(t, old.SessionID), chat.session)
 					require.Equal(t, "Continue editing", chat.text)
 				default:
 					t.Fatal("chat returned before the native submission")
@@ -293,7 +297,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 			}
 			call := peer.next(t, "turn/start")
 			decodeInternalBatch(t, call, update.NotificationEventID)
-			require.Equal(t, old.SessionID, call.session)
+			require.Equal(t, peer.nativeID(t, old.SessionID), call.session)
 			require.Len(t, ticketBindings(t, p), 1)
 			call.accept()
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
@@ -340,7 +344,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 		default:
 		}
 	}()
-	require.Equal(t, ticketBinding.SessionID, inFlight.session)
+	require.Equal(t, peer.nativeID(t, ticketBinding.SessionID), inFlight.session)
 	decodeInternalBatch(t, inFlight, x.StartEventID)
 	cancel := corefixture.TicketLifecycle("cancel-in-flight", work.Ticket)
 	canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", cancel)
@@ -431,7 +435,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	require.Equal(t, x.Generation+1, next.SessionBinding.Generation)
 	require.NotEqual(t, ticketBinding.SessionID, nextBinding.SessionID)
 	nextInput := peer.next(t, "turn/start")
-	require.Equal(t, nextBinding.SessionID, nextInput.session)
+	require.Equal(t, peer.nativeID(t, nextBinding.SessionID), nextInput.session)
 	require.Equal(t, "ticket_session_started", decodeInternalBatch(t, nextInput, next.SessionBinding.StartEventID)[0].Kind)
 	current := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, corefixture.RoleToken(t, f, nextBinding), "get_ticket", struct{}{})
 	require.Equal(t, next.SessionBinding.ID, current.Ticket.CurrentSessionBindingID)
@@ -509,7 +513,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	var foundFollowup, foundRecovery, foundScheduled bool
 	for range 4 {
 		call := peer.next(t, "")
-		require.Equal(t, newIssue.SessionID, call.session)
+		require.Equal(t, peer.nativeID(t, newIssue.SessionID), call.session)
 		for _, internalEvent := range decodeInternalBatch(t, call) {
 			if internalEvent.ID == scheduled.EventID {
 				require.Equal(t, "routed_message", internalEvent.Kind)
@@ -553,7 +557,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	thirdBinding := corefixture.WaitBinding(t, p, "ticket", third.SessionBinding.ID, "ready")
 	thirdInput := peer.next(t, "turn/start")
 	thirdInput.accept()
-	require.Equal(t, thirdBinding.SessionID, thirdInput.session)
+	require.Equal(t, peer.nativeID(t, thirdBinding.SessionID), thirdInput.session)
 	decodeInternalBatch(t, thirdInput, third.SessionBinding.StartEventID)
 	corefixture.WaitWorkEvent(t, p, third.SessionBinding.StartEventID, "sent")
 	for _, path := range []string{"/apis/core/v1/issues/" + oldIssue.ID, "/apis/core/v1/session-bindings/" + newIssue.ID} {
@@ -618,7 +622,7 @@ func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 	require.NotEmpty(t, decision.ID)
 	handledRecord := corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+handled.MessageID)
 	require.Equal(t, "ignored", handledRecord["routing"].(map[string]any)["state"])
-	originalTranscript := filepath.Join(project, original.SessionID+".jsonl")
+	originalTranscript := filepath.Join(project, massNativeID(t, c, original.SessionID)+".jsonl")
 	require.Eventually(t, func() bool {
 		_, err := os.Stat(originalTranscript)
 		return err == nil
@@ -666,8 +670,8 @@ func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 	require.Equal(t, waitingRecord, corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+message.MessageID))
 	require.Equal(t, sent, corefixture.WaitRouteStatus(t, p, handled.EventID, "sent"))
 	require.Equal(t, continued, corefixture.WaitRouteStatus(t, p, message.EventID, "sent"))
-	require.Equal(t, []string{original.SessionID}, routerEventSessions(t, native, handled.EventID))
-	require.Equal(t, []string{replacement.SessionID}, routerEventSessions(t, native, message.EventID))
+	require.Equal(t, []string{massNativeID(t, c, original.SessionID)}, routerEventSessions(t, native, handled.EventID))
+	require.Equal(t, []string{massNativeID(t, c, replacement.SessionID)}, routerEventSessions(t, native, message.EventID))
 }
 
 func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
@@ -719,7 +723,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 		t.Fatalf("missing Claude input for event %s", eventID)
 		return 0, ""
 	}
-	nativePID, firstSubmission := nativeInput(old.SessionID, old.StartEventID)
+	nativePID, firstSubmission := nativeInput(massNativeID(t, c, old.SessionID), old.StartEventID)
 	require.Contains(t, string(reminder.Content.Data), "reply_issue")
 	require.NoError(t, syscall.Kill(nativePID, 0))
 	for _, want := range []struct{ id, tool string }{
@@ -781,7 +785,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.NoError(t, c.GetSession(t.Context(), resource.SessionRef{SessionID: old.SessionID}, &released))
 	require.Equal(t, "offline", string(released.Status.State))
 	reopened := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", reopenRequest("claude-reopen", canceled.Ticket))
-	gate := filepath.Join(native, "hold-result-"+old.SessionID)
+	gate := filepath.Join(native, "hold-result-"+massNativeID(t, c, old.SessionID))
 	require.NoError(t, os.WriteFile(gate, nil, 0o600))
 	releaseResult := func() { require.NoError(t, os.WriteFile(gate+".released", nil, 0o600)) }
 	defer releaseResult()
@@ -799,8 +803,8 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.Equal(t, old.SessionUID, fresh.SessionUID)
 	require.False(t, fresh.HandoffPending)
 	require.Equal(t, old.Generation, fresh.Generation)
-	require.Contains(t, readTrace(), `"method":"full_access","params":{"resumed":false,"sessionId":"`+old.SessionID+`"}`)
-	require.Contains(t, readTrace(), `"method":"full_access","params":{"resumed":true,"sessionId":"`+old.SessionID+`"}`)
+	require.Contains(t, readTrace(), `"method":"full_access","params":{"resumed":false,"sessionId":"`+massNativeID(t, c, old.SessionID)+`"}`)
+	require.Contains(t, readTrace(), `"method":"full_access","params":{"resumed":true,"sessionId":"`+massNativeID(t, c, old.SessionID)+`"}`)
 	require.Equal(t, oldCredential, corefixture.RoleToken(t, f, fresh))
 	require.Eventually(t, func() bool {
 		var original string
@@ -841,7 +845,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 	require.Equal(t, old.ID, fresh.ID)
 	require.NotEqual(t, old.StartEventID, fresh.StartEventID)
-	_, resumedSubmission := nativeInput(fresh.SessionID, fresh.StartEventID)
+	_, resumedSubmission := nativeInput(massNativeID(t, c, fresh.SessionID), fresh.StartEventID)
 	require.NotEqual(t, firstSubmission, resumedSubmission)
 	mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-resumed", next.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", next.SessionBinding.ID)
@@ -878,13 +882,13 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	reattached := corefixture.WaitBinding(t, p, "ticket", review.SessionBinding.ID, "ready")
 	require.Equal(t, reviewBinding.SessionID, reattached.SessionID)
 	require.Equal(t, reviewBinding.SessionUID, reattached.SessionUID)
-	require.Contains(t, readTrace(), `"method":"full_access","params":{"resumed":true,"sessionId":"`+reattached.SessionID+`"}`)
+	require.Contains(t, readTrace(), `"method":"full_access","params":{"resumed":true,"sessionId":"`+massNativeID(t, c, reattached.SessionID)+`"}`)
 	require.Equal(t, reviewStart, corefixture.WaitWorkEvent(t, p, review.SessionBinding.StartEventID, "sent"))
 
 	require.NoError(t, c.CloseSession(t.Context(), reviewRef, &released))
 	require.NoError(t, c.ArchiveSession(t.Context(), reviewRef, &released))
 	require.True(t, released.Spec.Archived)
-	require.NoError(t, os.Remove(filepath.Join(project, reviewBinding.SessionID+".jsonl")))
+	require.NoError(t, os.Remove(filepath.Join(project, massNativeID(t, c, reviewBinding.SessionID)+".jsonl")))
 	// MASS keeps the archived bit when it confirms missing recovery material.
 	require.Error(t, c.ResumeSession(t.Context(), reviewRef, nil))
 	require.NoError(t, c.GetSession(t.Context(), reviewRef, &released))

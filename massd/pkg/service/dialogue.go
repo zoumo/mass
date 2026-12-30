@@ -213,15 +213,7 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 			lane.dialogueMu.Unlock()
 			return unsent, runtime.Exhausted("session_delivery_backpressure")
 		}
-		defer func() {
-			s.mu.Lock()
-			if submitted != nil {
-				lane.queue.adjustBusiness(1)
-				lane.queue.push(delivery{submitted: submitted, business: true})
-			}
-			lane.submissionReserved = false
-			s.mu.Unlock()
-		}()
+		defer func() { s.finishDialogueReservation(ctx, lane, submitted) }()
 	}
 	entry := events.InputJournal{
 		Request:  agent.UserSubmitRequest{InputID: input.InputID, AttemptID: uuid.NewString(), Purpose: input.Purpose, Original: input.Content},
@@ -278,6 +270,33 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 	receipt := agentrelay.MapInputReceipt(result.Receipt)
 	receipt.InputID = input.InputID
 	return receipt, dispatchErr
+}
+
+func (s *Service) finishDialogueReservation(ctx context.Context, lane *lane, submitted *events.InputJournal) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if submitted != nil {
+		entry := delivery{submitted: submitted, business: true}
+		lane.queue.adjustBusiness(1)
+		select {
+		case lane.queue.items <- entry:
+			lane.queue.wake()
+		default:
+			s.mu.Unlock()
+			lane.queue.push(entry)
+			s.mu.Lock()
+		}
+	}
+	lane.submissionReserved = false
+	retained := lane.binding.blocked
+	run := s.runs[lane.session.Spec.RuntimeRef]
+	if run == nil || retained == nil || !retained.ownedBy(run, lane) {
+		return
+	}
+	if submitted != nil && retained.diagnostic == nil {
+		_, retained.diagnostic = s.checkDeliveryBudgetLocked(context.WithoutCancel(ctx), run, lane, retained.entry)
+	}
+	retained.tryHandoffLocked(lane)
 }
 
 func (s *Service) prepareSubmitted(lane *lane, entry events.InputJournal) (*events.SessionEvent, *dialogueHistory, error) {

@@ -41,6 +41,7 @@ type nativeSubmitAnswer struct {
 }
 
 type nativeSubmitPeer struct {
+	mass           *client.Client
 	listener       net.Listener
 	calls          chan nativeSubmitCall
 	trace          chan string
@@ -486,7 +487,25 @@ func startEventTestMassd(t *testing.T, peer *nativeSubmitPeer) (string, *client.
 func startEventTestMassdWithData(t *testing.T, peer *nativeSubmitPeer) (string, *client.Client, string) {
 	t.Helper()
 	massd, relay := corefixture.BuildMASSD(t), corefixture.BuildCodexRelay(t)
-	return corefixture.StartNativeMASSD(t, massd, nativeSubmitRuntimeSpec(relay, peer.listener.Addr().String()))
+	endpoint, rpc, data := corefixture.StartNativeMASSD(t, massd, nativeSubmitRuntimeSpec(relay, peer.listener.Addr().String()))
+	peer.mass = rpc
+	return endpoint, rpc, data
+}
+
+func (p *nativeSubmitPeer) nativeID(t *testing.T, sessionID string) string {
+	t.Helper()
+	return massNativeID(t, p.mass, sessionID)
+}
+
+func massNativeID(t *testing.T, mass *client.Client, sessionID string) string {
+	t.Helper()
+	require.NotNil(t, mass)
+	var session resource.Session
+	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: sessionID}, &session))
+	require.Equal(t, sessionID, session.Status.SessionID)
+	require.NotEmpty(t, session.Status.NativeID)
+	require.NotEqual(t, sessionID, session.Status.NativeID)
+	return session.Status.NativeID
 }
 
 func nativeSubmitRuntimeSpec(relay, addr string) resource.RuntimeSpec {

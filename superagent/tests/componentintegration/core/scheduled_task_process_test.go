@@ -143,7 +143,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	require.Empty(t, message.ReplyTarget)
 
 	advance := peer.next(t, "turn/start")
-	require.Equal(t, binding.SessionID, advance.session)
+	require.Equal(t, peer.nativeID(t, binding.SessionID), advance.session)
 	event := decodeInternalBatch(t, advance, message.EventID)[0]
 	require.Equal(t, "routed_message", event.Kind)
 	require.JSONEq(t, `{"kind":"trigger_message","id":"`+message.ID+`"}`, string(event.Refs[0]))
@@ -164,7 +164,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	largeTask := mcpWork[scheduledtask.ScheduledTask](t, issue, "create_scheduled_task", large)
 	largeMessage := waitScheduledTaskHistory(t, p, operatorFile, largeTask.ID, 1)[0]
 	byReference := peer.next(t, "turn/start")
-	require.Equal(t, binding.SessionID, byReference.session)
+	require.Equal(t, peer.nativeID(t, binding.SessionID), byReference.session)
 	event = decodeInternalBatch(t, byReference, largeMessage.EventID)[0]
 	require.Empty(t, event.MessageContent)
 	require.NotContains(t, byReference.text, `"inline"`)
@@ -610,6 +610,6 @@ func TestCanceledIssueResumesForNewScheduledInput(t *testing.T) {
 	require.Equal(t, canceled, corefixture.RoleWork[issuepkg.Issue](t, p, token, "get_issue", struct{}{}))
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
-	require.Len(t, boundary.Driver.Inputs[b.SessionID], 2)
-	require.Contains(t, boundary.Driver.Inputs[b.SessionID][1].Content[0].Text.Text, message.EventID)
+	require.Len(t, boundary.Driver.Inputs[boundary.NativeID(t, b.SessionID)], 2)
+	require.Contains(t, boundary.Driver.Inputs[boundary.NativeID(t, b.SessionID)][1].Content[0].Text.Text, message.EventID)
 }

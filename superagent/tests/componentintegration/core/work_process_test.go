@@ -78,7 +78,7 @@ func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proces
 	require.Equal(t, route.Targets[0].Create.Title, summary.Title)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	first := peer.next(t, "turn/start")
-	require.Equal(t, issue.SessionID, first.session)
+	require.Equal(t, peer.nativeID(t, issue.SessionID), first.session)
 	first.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", issue.OwnerID)
 	return issue, source

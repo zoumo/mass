@@ -173,7 +173,7 @@ func TestTicketCreateRejectionRecovery(t *testing.T) {
 				boundary.Driver.Mu.Lock()
 				defer boundary.Driver.Mu.Unlock()
 				require.Equal(t, 1, boundary.Driver.Opens)
-				inputs := boundary.Driver.Inputs[ready.SessionID]
+				inputs := boundary.Driver.Inputs[boundary.NativeID(t, ready.SessionID)]
 				require.Len(t, inputs, 1)
 				require.Contains(t, inputs[0].Content[0].Text.Text, dispatch.NotificationEventID)
 				if scenario == "cancel-reopen" {

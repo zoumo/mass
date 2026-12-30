@@ -304,7 +304,7 @@ func TestIssueArchiveScheduledInputWinsInFlight(t *testing.T) {
 	require.Equal(t, done, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+b.OwnerID))
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
-	require.Len(t, boundary.Driver.Inputs[b.SessionID], 2)
+	require.Len(t, boundary.Driver.Inputs[boundary.NativeID(t, b.SessionID)], 2)
 }
 
 func TestIssueArchiveRestartBeforeAndAfterApply(t *testing.T) {

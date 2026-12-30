@@ -65,7 +65,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	receive := func(session string, ids ...string) string {
 		t.Helper()
 		call := peer.next(t, "turn/start")
-		require.Equal(t, session, call.session)
+		require.Equal(t, peer.nativeID(t, session), call.session)
 		decodeInternalBatch(t, call, ids...)
 		require.NotContains(t, call.text, "internal_info")
 		require.NotContains(t, call.text, "sessionBindingId")
@@ -86,7 +86,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	read(implementer)
 	extraInput := mcpWork[ticketpkg.WorkReceipt](t, issue, "supplement_ticket", corefixture.TicketLifecycle("background", impl.Ticket))
 	contextCall := peer.next(t, "thread/inject_items")
-	require.Equal(t, worker.SessionID, contextCall.session)
+	require.Equal(t, peer.nativeID(t, worker.SessionID), contextCall.session)
 	decodeInternalBatch(t, contextCall, extraInput.NotificationEventID)
 	contextCall.accept()
 	corefixture.WaitWorkEvent(t, p, extraInput.NotificationEventID, "sent")

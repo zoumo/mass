@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
@@ -274,6 +275,141 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 type resumeWithPeerDriver struct {
 	*resumeOpeningBurstDriver
 	peer runtime.SessionInfo
+}
+
+func TestResumeInterruptedStreamFollowsVerifiedPrefix(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		before    bool
+		after     bool
+		empty     bool
+		wrongTail bool
+	}{
+		{name: "before-installation", before: true},
+		{name: "before-installation-empty", before: true, empty: true},
+		{name: "after-handoff", after: true},
+		{name: "active-close"},
+		{name: "wrong-source-active-close", wrongTail: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const nativeID = "thread-original"
+			driver := &resumeOpeningBurstDriver{
+				sharedProcessDriver: &sharedProcessDriver{
+					pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+					exit:               make(chan struct{}), release: make(chan struct{}),
+				},
+				native: runtime.SessionInfo{SessionID: nativeID, Source: events.NewSource()},
+				sent:   make(chan struct{}), returnNative: make(chan struct{}),
+			}
+			close(driver.release)
+			var prefix []events.SessionEvent
+			if !test.empty {
+				for range 2 {
+					prefix = append(prefix, acceptedExitFact(t, nativeID, "original", driver.native.Source))
+				}
+			}
+			driver.initial = append(driver.initial, prefix...)
+			if test.wrongTail {
+				driver.initial = append(driver.initial, acceptedExitFact(t, nativeID, "original", events.NewSource()))
+			}
+			dir := t.TempDir()
+			svc, ctx := newProcessServiceIn(t, dir, driver, nil, nil)
+			allowNative := sync.OnceFunc(func() { close(driver.returnNative) })
+			t.Cleanup(allowNative)
+			original, err := svc.meta.CreateSession(failedResumeSession(t, svc, nativeID))
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: original.Status.SessionID}
+			sub, err := svc.SubscribeEvents(ref)
+			require.NoError(t, err)
+			defer sub.Close()
+			resumed := make(chan error, 1)
+			go func() {
+				_, err := svc.ResumeSession(ctx, ref)
+				resumed <- err
+			}()
+			select {
+			case <-driver.sent:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			require.NoError(t, driver.pipe.Flush(ctx))
+			svc.mu.Lock()
+			run := svc.runs["agent"]
+			op := run.pending[addressKey(runtime.Address{Namespace: "one", SessionName: "original"})]
+			count := len(op.events)
+			readerDone := op.binding.readerDone
+			svc.mu.Unlock()
+			require.Equal(t, len(driver.initial), count)
+			end := func() {
+				driver.pipe.End(nil)
+				select {
+				case <-readerDone:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+			if test.before {
+				end()
+			}
+			allowNative()
+			select {
+			case err = <-resumed:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			switch {
+			case test.before:
+				require.ErrorContains(t, err, "session_stream_unexpected_eof")
+			case test.wrongTail:
+				require.ErrorContains(t, err, "opening event source mismatch")
+			default:
+				require.NoError(t, err)
+			}
+			if test.after {
+				end()
+			}
+			closed, err := svc.CloseSession(ctx, ref)
+			require.NoError(t, err)
+			require.Equal(t, original.Metadata.UID, closed.Metadata.UID)
+			require.Equal(t, events.SessionState("offline"), closed.Status.State)
+			require.EqualValues(t, 1, driver.closes.Load())
+			expectedCount := len(prefix)
+			if test.before || test.after {
+				expectedCount++
+			}
+			_, endPosition, err := svc.history.CommittedBounds(ref.SessionID, "")
+			require.NoError(t, err)
+			require.EqualValues(t, expectedCount, endPosition)
+			wal := make([]events.SessionEvent, 0, expectedCount)
+			for position := uint64(1); position <= endPosition; position++ {
+				event, err := svc.history.ReadCommitted(ref.SessionID, position)
+				require.NoError(t, err)
+				require.Equal(t, ref.SessionID, event.SessionID)
+				if int(position) <= len(prefix) {
+					require.Equal(t, prefix[position-1].EventID, event.EventID)
+				} else {
+					require.Equal(t, events.HistoryCoverage{Status: "gap", Reason: "observation_interrupted"}, event.Payload())
+				}
+				select {
+				case observed := <-sub.Events():
+					require.Equal(t, event.EventID, observed.EventID)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				wal = append(wal, event)
+			}
+			require.NoError(t, sub.Close())
+			for extra := range sub.Events() {
+				t.Errorf("unexpected extra event: %s", extra.EventID)
+			}
+			require.NoError(t, sub.Err())
+			awaitServiceHistory(t, svc, ref, wal...)
+			reopened, err := massdtest.OpenFileStores(dir, true)
+			require.NoError(t, err)
+			defer reopened.Close()
+			awaitServiceHistory(t, NewWithOptions(reopened.Meta, reopened.Events, nil, Options{}), ref, wal...)
+		})
+	}
 }
 
 func (d *resumeWithPeerDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {

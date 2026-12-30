@@ -125,7 +125,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		return resource.Session{}, errors.New("original lane replaced")
 	}
 	s.mu.Unlock()
-	if err := s.flushOpening(ctx, l, op); err != nil {
+	if err := s.flushOpening(ctx, run, l, op); err != nil {
 		return resource.Session{}, err
 	}
 	s.mu.Lock()
@@ -248,6 +248,11 @@ func (o *opening) hasFailedResumeBinding() bool {
 		resource.ValidateSessionID(native.SessionID) == nil && native.Source.SameRun(native.Source)
 }
 
+func (o *opening) hasInterruptedRestore() bool {
+	return o.streamInterrupted && o.native.SessionID != "" && o.native.SessionID == o.requested.Status.NativeID &&
+		o.native.Source.SameRun(o.native.Source)
+}
+
 func (o *opening) closingFacts(r resource.Session, retained *retainedDelivery) ([]events.StreamItem, error) {
 	count := len(o.events)
 	if retained != nil {
@@ -282,20 +287,34 @@ func sessionRouteMatches(route events.StreamRoute, r resource.Session) bool {
 // A restoring Session keeps all arriving sources in its original bounded buffer
 // until the buffered prefix has entered the one delivery queue. Never wait for
 // queue capacity while holding the Service mutex: its consumer also needs it.
-func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error {
+func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op *opening) error {
 	for {
 		s.mu.Lock()
+		if l.commitErr != nil {
+			err := l.commitErr
+			s.mu.Unlock()
+			return err
+		}
 		retained := op.binding.blocked
 		if retained != nil && retained.opening != op {
 			retained = nil
 		}
 		if len(op.events) == 0 && retained == nil {
+			interrupted := op.hasInterruptedRestore()
+			if interrupted {
+				s.queueObservationGapLocked(run, l)
+				op.streamInterrupted = false
+				s.invalidateIdleLocked(l)
+			}
 			op.buffering = false
 			err := op.err
 			if err != nil {
 				l.err = errors.Join(l.err, err)
 			}
 			s.mu.Unlock()
+			if interrupted {
+				go s.observationLost(run, l, runtime.SessionInfo{SessionID: l.session.Status.SessionID, Source: l.source})
+			}
 			return err
 		}
 		batch := op.events
@@ -305,26 +324,30 @@ func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error 
 		if retained != nil {
 			batch = append(batch, retained.entry.item)
 		}
+		if l.deliveryFailed == nil {
+			l.deliveryFailed = make(chan struct{})
+		}
+		failed := l.deliveryFailed
 		s.mu.Unlock()
 		for i, e := range batch {
 			s.mu.Lock()
 			route := e.Route()
 			valid := sessionRouteMatches(route, l.session) && l.source.SameRun(route.Source)
-			var entry delivery
-			if valid {
-				entry = s.admitDeliveryLocked(l, e)
+			if !valid {
+				op.err = errors.Join(op.err, errors.New("opening event source mismatch"))
+				s.mu.Unlock()
+				continue
 			}
+			entry := s.admitDeliveryLocked(l, e)
 			s.mu.Unlock()
 			var err error
-			if !valid {
-				err = errors.New("opening event source mismatch")
-			} else {
-				select {
-				case l.queue.items <- entry:
-					l.queue.wake()
-				case <-ctx.Done():
-					err = ctx.Err()
-				}
+			select {
+			case l.queue.items <- entry:
+				l.queue.wake()
+			case <-failed:
+				err = runtime.FailedPrecondition("original history commit requires explicit reconciliation")
+			case <-ctx.Done():
+				err = ctx.Err()
 			}
 			if err != nil {
 				s.mu.Lock()
@@ -344,12 +367,8 @@ func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error 
 		}
 		if retained != nil {
 			s.mu.Lock()
-			op.buffering = false
 			retained.resumeLocked()
-			err := op.err
-			l.err = errors.Join(l.err, err)
 			s.mu.Unlock()
-			return err
 		}
 	}
 }

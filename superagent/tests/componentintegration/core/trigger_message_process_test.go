@@ -198,7 +198,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 		t.Helper()
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()
-		for _, input := range boundary.Driver.Inputs[session] {
+		for _, input := range boundary.Driver.Inputs[boundary.NativeID(t, session)] {
 			if strings.Contains(input.Content[0].Text.Text, `"event_id":"`+eventID+`"`) {
 				return input
 			}

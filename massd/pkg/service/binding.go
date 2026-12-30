@@ -135,6 +135,11 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 	for _, op := range run.pending {
 		if op.binding == binding {
 			op.err = errors.Join(op.err, cause)
+			if op.restoring && (op.buffering || run.lanes[binding.sessionID] == nil) {
+				op.streamInterrupted = true
+				s.mu.Unlock()
+				return
+			}
 		}
 	}
 	for _, lane := range run.lanes {
@@ -144,19 +149,7 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 		lane.err = errors.Join(lane.err, cause)
 		s.invalidateIdleLocked(lane)
 		flushUsage := s.detachUsageLocked(lane)
-		var gap events.SessionEvent
-		if s.runs[run.runtimeName] == run && !run.drained && (lane.load == nil || lane.load.complete.Load()) {
-			gap, _ = coverageGap(lane, "observation_interrupted")
-		}
-		var retained *retainedDelivery
-		if gap.EventID != "" {
-			entry := delivery{item: events.StreamItem{Event: gap}}
-			if !lane.offerClosing(entry) {
-				retained = binding.pauseLocked(entry, lane, nil)
-				retained.terminal = true
-				retained.backpressure = true
-			}
-		}
+		retained := s.queueObservationGapLocked(run, lane)
 		native := runtime.SessionInfo{SessionID: lane.session.Status.SessionID, Source: lane.source}
 		s.mu.Unlock()
 		if retained != nil {
@@ -168,6 +161,24 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 		return
 	}
 	s.mu.Unlock()
+}
+
+func (s *Service) queueObservationGapLocked(run *runBinding, l *lane) *retainedDelivery {
+	if s.runs[run.runtimeName] != run || run.drained || l.load != nil && !l.load.complete.Load() {
+		return nil
+	}
+	gap, err := coverageGap(l, "observation_interrupted")
+	if err != nil {
+		return nil
+	}
+	entry := delivery{item: events.StreamItem{Event: gap}}
+	if l.offerClosing(entry) {
+		return nil
+	}
+	retained := l.binding.pauseLocked(entry, l, nil)
+	retained.terminal = true
+	retained.backpressure = true
+	return retained
 }
 
 func (run *runBinding) retained() *retainedDelivery {

@@ -33,16 +33,17 @@ const (
 )
 
 type DispatchPressure struct {
-	T         *testing.T
-	client    *http.Client
-	fixture   *Fixture
-	Process   *Process
-	boundary  *RouteBoundary
-	router    sessionpkg.SessionBinding
-	issue     sessionpkg.SessionBinding
-	Pressured atomic.Bool
-	Rejected  atomic.Int64
-	Cleaned   bool
+	T              *testing.T
+	client         *http.Client
+	fixture        *Fixture
+	Process        *Process
+	boundary       *RouteBoundary
+	router         sessionpkg.SessionBinding
+	routerNativeID string
+	issue          sessionpkg.SessionBinding
+	Pressured      atomic.Bool
+	Rejected       atomic.Int64
+	Cleaned        bool
 }
 
 func NewDispatchPressure(t *testing.T, executable string) *DispatchPressure {
@@ -81,6 +82,7 @@ func NewDispatchPressure(t *testing.T, executable string) *DispatchPressure {
 	test.client = &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
 	t.Cleanup(test.client.CloseIdleConnections)
 	test.router = WaitBinding(t, test.Process, "router", "", "ready")
+	test.routerNativeID = test.boundary.NativeID(t, test.router.SessionID)
 	setup := test.Burst("setup-issue", probeThread, "set up the independent Issue", 1)[0]
 	WaitRouteStatus(t, test.Process, setup.receipt.EventID, "sent")
 	decision := Decide(t, test.Process, RoleToken(t, test.fixture, test.router),
@@ -92,7 +94,7 @@ func NewDispatchPressure(t *testing.T, executable string) *DispatchPressure {
 	driver := test.boundary.Driver
 	driver.Mu.Lock()
 	driver.rejectPrompt = func(session string) error {
-		if session == test.router.SessionID && test.Pressured.Load() {
+		if session == test.routerNativeID && test.Pressured.Load() {
 			test.Rejected.Add(1)
 			return runtime.Exhausted("session_delivery_overloaded")
 		}
@@ -240,7 +242,7 @@ func (test *DispatchPressure) VerifySettled(groups [][]PressureMessage) {
 
 	driver := test.boundary.Driver
 	driver.Mu.Lock()
-	inputs := append([]runtime.Input(nil), driver.Inputs[test.router.SessionID]...)
+	inputs := append([]runtime.Input(nil), driver.Inputs[test.routerNativeID]...)
 	driver.Mu.Unlock()
 	seen := make(map[string]int)
 	for _, input := range inputs {

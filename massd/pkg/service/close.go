@@ -298,7 +298,8 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		}
 		flushUsage = s.detachUsageLocked(l)
 		interruptPending := mode == archiveForce && !pending.released && pending.binding != nil && pending.native.SessionID == r.Status.NativeID
-		hasDeliveryOwner := (pending.binding != nil && pending.binding.blocked != nil) || len(pending.events) != 0 || pending.processExited || pending.hasFailedResumeBinding()
+		hasDeliveryOwner := (pending.binding != nil && pending.binding.blocked != nil) || len(pending.events) != 0 ||
+			pending.processExited || pending.hasFailedResumeBinding() || pending.hasInterruptedRestore()
 		s.mu.Unlock()
 		flushUsage()
 		if l != nil && r.Status.LastWorkState != capturedWorkState {
@@ -377,6 +378,18 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	if guard == nil || adoptedPending {
 		if err := s.retryLaneHistory(ctx, l); err != nil {
 			return r, failLaneClose(err)
+		}
+		s.mu.Lock()
+		buffering := pending != nil && pending.binding == l.binding && pending.buffering
+		s.mu.Unlock()
+		if buffering {
+			err := s.flushOpening(ctx, run, l, pending)
+			s.mu.Lock()
+			buffering = pending.buffering
+			s.mu.Unlock()
+			if buffering {
+				return r, failLaneClose(err)
+			}
 		}
 		s.mu.Lock()
 		retained := l.binding.blocked
@@ -518,7 +531,8 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		s.mu.Unlock()
 		return nil, runtime.FailedPrecondition("original session responsibility remains unsettled")
 	}
-	if pending.hasFailedResumeBinding() && (r.Metadata.UID != pending.requested.Metadata.UID || r.Spec.RuntimeRef != run.runtimeName) {
+	if (pending.hasFailedResumeBinding() || pending.hasInterruptedRestore()) &&
+		(r.Metadata.UID != pending.requested.Metadata.UID || r.Spec.RuntimeRef != run.runtimeName) {
 		s.mu.Unlock()
 		return nil, runtime.FailedPrecondition("original Session identity changed")
 	}
@@ -563,6 +577,10 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 			run.stop.settlingDelivery = true
 		}
 		retained.resumeLocked()
+	}
+	if pending.hasInterruptedRestore() {
+		s.queueObservationGapLocked(run, l)
+		pending.streamInterrupted = false
 	}
 	s.mu.Unlock()
 	go s.process(context.WithoutCancel(ctx), run, l)
@@ -615,7 +633,7 @@ func (s *Service) closeOffline(ctx context.Context, ref resource.SessionRef) (re
 // proved that the target was released. A nil error without a handle is also
 // settled for reservations that were removed after local-only acceptance.
 func openingSettled(op *opening) bool {
-	if len(op.events) != 0 {
+	if len(op.events) != 0 || op.hasInterruptedRestore() {
 		return false
 	}
 	if op.native.SessionID == "" {

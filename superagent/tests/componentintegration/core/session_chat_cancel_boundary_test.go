@@ -47,7 +47,7 @@ func startTicketWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Proc
 	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req)
 	b := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	call := peer.next(t, "turn/start")
-	require.Equal(t, b.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, b.SessionID), call.session)
 	decodeInternalBatch(t, call, work.SessionBinding.StartEventID)
 	call.answer <- nativeSubmitAnswer{workID: workID}
 	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
@@ -171,11 +171,11 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 			corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 			targets := drainInterrupts(peer.interrupts)
 			if mode == "onlyHTTP" {
-				require.Equal(t, []string{old.SessionID + "/old-turn"}, targets)
+				require.Equal(t, []string{peer.nativeID(t, old.SessionID) + "/old-turn"}, targets)
 				require.Zero(t, forwarded.Load())
 			}
 			for _, target := range targets {
-				require.Equal(t, old.SessionID+"/old-turn", target)
+				require.Equal(t, peer.nativeID(t, old.SessionID)+"/old-turn", target)
 			}
 
 			reopened := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("again", canceled.Ticket))
@@ -221,7 +221,7 @@ func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
 	}()
 	select {
 	case <-gate.entered:
-		require.Equal(t, old.SessionID+"/old-turn", gate.observed)
+		require.Equal(t, peer.nativeID(t, old.SessionID)+"/old-turn", gate.observed)
 	case status := <-done:
 		t.Fatalf("cancel finished with HTTP %d before reaching native peer", status)
 	case <-time.After(6 * time.Second):

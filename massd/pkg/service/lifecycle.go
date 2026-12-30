@@ -1035,7 +1035,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	s.mu.Unlock()
 	go s.process(context.WithoutCancel(ctx), run, l)
 	s.watchSession(context.WithoutCancel(ctx), run, l, r.Status.SessionID, native.Source)
-	if err := s.flushOpening(ctx, l, op); err != nil {
+	if err := s.flushOpening(ctx, run, l, op); err != nil {
 		recordSettlement("delivery_unsettled")
 		return resource.SessionResumed{Session: r}, unconfirmedResume(err)
 	}

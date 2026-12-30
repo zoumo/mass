@@ -131,22 +131,23 @@ func (run *runBinding) admissionError() error {
 }
 
 type opening struct {
-	binding       *sessionBinding
-	cancel        context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
-	cancelClose   context.CancelFunc
-	restoring     bool
-	buffering     bool
-	address       runtime.Address
-	events        []events.StreamItem
-	err           error
-	operationErr  error
-	done          chan struct{}
-	doneOnce      sync.Once
-	abandoned     bool
-	native        runtime.SessionInfo
-	requested     resource.Session
-	released      bool
-	processExited bool
+	binding           *sessionBinding
+	cancel            context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
+	cancelClose       context.CancelFunc
+	restoring         bool
+	buffering         bool
+	address           runtime.Address
+	events            []events.StreamItem
+	err               error
+	streamInterrupted bool
+	operationErr      error
+	done              chan struct{}
+	doneOnce          sync.Once
+	abandoned         bool
+	native            runtime.SessionInfo
+	requested         resource.Session
+	released          bool
+	processExited     bool
 }
 
 func (o *opening) finish() {
@@ -1018,26 +1019,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		// further 128 for the original closing source, never a forwarding queue.
 		// Standalone observations occupy the ordered queue without consuming
 		// its business overload budget. The incoming entry is already charged.
-		_, business := l.queue.depth()
-		businessOverload := entry.business && business > queueCapacity
-		var pendingDiagnostic *events.SessionEvent
-		if businessOverload && l.occupiedDelivery() >= queueCapacity && !l.overloaded && !l.closing {
-			l.captureWorkStateLocked(l.session)
-			l.overloaded = true
-			l.closing = true
-			diagnostic, diagnosticErr := events.NewEvent(events.EventBase{
-				EventID: uuid.NewString(), Namespace: route.Namespace, SessionName: route.SessionName,
-				SessionID: l.session.Status.SessionID, Time: time.Now(),
-			}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, route.Source)
-			if diagnosticErr == nil && !l.offer(delivery{item: events.StreamItem{Event: diagnostic}}) {
-				pendingDiagnostic = &diagnostic
-			}
-			if l.load != nil && !l.load.complete.Load() {
-				go s.failLoad(ctx, run, l, "failed", runtime.Exhausted(sessionDeliveryOverloaded))
-			} else {
-				go s.closeOverloaded(ctx, run, l.session.Status.SessionID, l.source)
-			}
-		}
+		businessOverload, pendingDiagnostic := s.checkDeliveryBudgetLocked(ctx, run, l, entry)
 		if pendingDiagnostic != nil || !l.offer(entry) {
 			retained := binding.pauseLocked(entry, l, nil)
 			retained.diagnostic = pendingDiagnostic
@@ -1072,6 +1054,30 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			h.mu.Unlock()
 		}
 	}
+}
+
+func (s *Service) checkDeliveryBudgetLocked(ctx context.Context, run *runBinding, l *lane, entry delivery) (bool, *events.SessionEvent) {
+	_, business := l.queue.depth()
+	overBudget := entry.business && business > queueCapacity
+	if !overBudget || l.occupiedDelivery() < queueCapacity || l.overloaded || l.closing {
+		return overBudget, nil
+	}
+	l.captureWorkStateLocked(l.session)
+	l.overloaded = true
+	l.closing = true
+	diagnostic, err := events.NewEvent(events.EventBase{
+		EventID: uuid.NewString(), Namespace: l.session.Metadata.Namespace, SessionName: l.session.Metadata.Name,
+		SessionID: l.session.Status.SessionID, Time: time.Now(),
+	}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, l.source)
+	if l.load != nil && !l.load.complete.Load() {
+		go s.failLoad(ctx, run, l, "failed", runtime.Exhausted(sessionDeliveryOverloaded))
+	} else {
+		go s.closeOverloaded(ctx, run, l.session.Status.SessionID, l.source)
+	}
+	if err == nil && !l.offer(delivery{item: events.StreamItem{Event: diagnostic}}) {
+		return overBudget, &diagnostic
+	}
+	return overBudget, nil
 }
 
 // One bounded cleanup attempt per overloaded owner, outside the Runtime reader.
@@ -1640,6 +1646,9 @@ func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane, entry delive
 }
 
 func (retained *retainedDelivery) tryHandoffLocked(l *lane) bool {
+	if l.submissionReserved {
+		return false
+	}
 	if retained.diagnostic != nil {
 		if !l.offer(delivery{item: events.StreamItem{Event: *retained.diagnostic}}) {
 			return false

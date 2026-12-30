@@ -434,7 +434,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	accept := func(session, eventID, turn string) {
 		t.Helper()
 		call := peer.next(t, "turn/start")
-		require.Equal(t, session, call.session)
+		require.Equal(t, peer.nativeID(t, session), call.session)
 		decodeInternalBatch(t, call, eventID)
 		call.answer <- nativeSubmitAnswer{workID: turn, complete: true}
 		corefixture.WaitWorkEvent(t, p, eventID, "sent")
@@ -456,7 +456,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	mcpWorkError(t, ticket, "get_trigger_message", "not_found", map[string]string{"messageId": first.ID})
 	mcpWorkError(t, ticket, "reply_issue", "not_found", ticketpkg.ReplyIssueRequest{Content: corefixture.MarkdownReply("unauthorized"), Refs: corefixture.MessageRefs(first.ID)})
 	firstWork := peer.next(t, "turn/start")
-	require.Equal(t, ticketBinding.SessionID, firstWork.session)
+	require.Equal(t, peer.nativeID(t, ticketBinding.SessionID), firstWork.session)
 	decodeInternalBatch(t, firstWork, x.StartEventID)
 	firstWork.answer <- nativeSubmitAnswer{workID: "cutover-start"}
 	corefixture.WaitWorkEvent(t, p, x.StartEventID, "sent")
@@ -526,7 +526,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 		Content: corefixture.WorkContent("Check east region"), Refs: corefixture.MessageRefs(answer.ID),
 	})
 	next := peer.next(t, "turn/start")
-	require.Equal(t, ticketBinding.SessionID, next.session)
+	require.Equal(t, peer.nativeID(t, ticketBinding.SessionID), next.session)
 	internalEvent := decodeInternalBatch(t, next, continued.NotificationEventID)[0]
 	require.Equal(t, "ticket_session_update", internalEvent.Kind)
 	require.Contains(t, next.text, answer.ID)
