@@ -99,6 +99,8 @@ interface SessionService {
    * 不隐式 resume 或启动 Runtime，其他状态在产生副作用前失败并要求先 resume。
    * 与 inject 共享输入准入。派发返回后可提交独立输入，即使本次结果未知。
    * 返回实际接受证据；接受不等于执行完成，结果未知时不自动重发。
+   * 无法为可能产生的 SDK 补录保留正常交付容量时，记录和派发新输入前返回
+   * resource_exhausted/session_delivery_backpressure。
    * 同一 S 上同 ID 同请求仅回读结果；同 ID 不同请求冲突。
    */
   sendPrompt(session: SessionRef, input: SessionInput):

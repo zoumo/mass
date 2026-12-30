@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2026-12-30T19:21:30+08:00"
+  at: "2026-12-30T20:56:51+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -80,6 +80,8 @@ SDK 空开且 S 提交后，原 create 所有者通过同一附着派发显式�
 调用者应在发送前确定并保留 `inputId`。每个真实输入使用不同 ID；同一 S 上已登记的 ID 先核对原生目标、配置代次、用途与原始有序内容。同参只读原结果（未决仍未知），异参报 `input_identity_conflict`，不会重新派发。resume 携带已有 ID 时在启动或附着前完成此检查，不借重试改变会话状态。
 
 每次派发前先刷盘私有意图，再在同一 Session 的元数据中固化本次意图的 WAL eventId。缺失或不匹配的私有尾锚阻止打开写入路径，不能把回退的 WAL 当作未发送。派发后先持久化实际回执与可能的 SDK 补录事实，再按原事件 ID 投影；未确认结果不能用原话伪造补录。只有 `session/inputEvidence` 提供按 ID 查询的请求证据；普通订阅与历史不公开私有记录。
+
+可能产生 SDK 补录的输入与原生事件共享同一 Session 的正常交付预算。无可保留的容量时，Service 在记录新意图和原生派发前返回 `resource_exhausted/session_delivery_backpressure`，输入明确未发送；已登记输入仍按原 ID 回读。已接纳输入使用保留容量交付补录，不占排空关闭的预留区。
 
 Core 严格按已绑定 S、原生目标、配置代次、内部尝试 ID 及实际接纳证据结算批次。摘要只验证原话一致性，外部同文、无主旧项、补录、注入或包装都不能确认该尝试或触发重发。
 

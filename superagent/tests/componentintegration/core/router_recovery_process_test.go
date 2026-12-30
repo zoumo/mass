@@ -21,6 +21,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
@@ -818,7 +819,14 @@ func testArchivedRouterLostResume(t *testing.T, scenario string) {
 	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
-	api := routerRetryBoundary{API: boundary.Svc, readEvidence: boundary.Svc.InputEvidence, observeIdle: func(session resource.Session) {
+	var evidenceID atomic.Pointer[string]
+	api := routerRetryBoundary{API: boundary.Svc, readEvidence: func(ref resource.SessionRef, id string) (runtime.InputEvidence, error) {
+		available := evidenceID.Load()
+		if available == nil || *available != id {
+			return runtime.InputEvidence{}, store.ErrNotFound
+		}
+		return boundary.Svc.InputEvidence(ref, id)
+	}, observeIdle: func(session resource.Session) {
 		observeFixtureIdle(t, boundary, sessionpkg.SessionBinding{
 			Namespace: session.Metadata.Namespace, Name: session.Metadata.Name, SessionID: session.Status.SessionID,
 		})
@@ -840,7 +848,7 @@ func testArchivedRouterLostResume(t *testing.T, scenario string) {
 	if scenario == "operator-retry-response-lost" {
 		proxy = corefixture.DropRPCResponse(t, proxy, func(method string) bool { return method == "session/prompt" }, func() {})
 	}
-	var historyUnavailable, evidenceAvailable atomic.Bool
+	var historyUnavailable atomic.Bool
 	proxy = corefixture.ControlRPC(t, proxy, func(method string) (string, string, bool) {
 		if method != "session/inputEvidence" {
 			return "", "", false
@@ -848,7 +856,7 @@ func testArchivedRouterLostResume(t *testing.T, scenario string) {
 		if historyUnavailable.Load() {
 			return "unavailable", "", true
 		}
-		return "not_found", "", !evidenceAvailable.Load()
+		return "", "", false
 	}, nil)
 	f, operatorFile := corefixture.EventFixture(t, proxy)
 	p := f.Start()
@@ -871,6 +879,7 @@ func testArchivedRouterLostResume(t *testing.T, scenario string) {
 	delivered := slices.Clone(boundary.Driver.Inputs[current.Status.NativeID])
 	boundary.Driver.Mu.Unlock()
 	require.Len(t, delivered, 1)
+	require.NotEmpty(t, delivered[0].InputID)
 	require.Contains(t, delivered[0].Content[0].Text.Text, input.EventID)
 	p = f.Start()
 	corefixture.WaitRouteStatus(t, p, input.EventID, "dispatching")
@@ -892,7 +901,7 @@ func testArchivedRouterLostResume(t *testing.T, scenario string) {
 		waitForDispatchError("dispatch_history_unavailable")
 	}
 	if scenario == "automatic-history" || scenario == "operator-history" {
-		evidenceAvailable.Store(true)
+		evidenceID.Store(&delivered[0].InputID)
 	}
 	expectedResumes, expectedInputs := int32(1), 1
 	if operatorRetry {
@@ -927,7 +936,12 @@ func testArchivedRouterLostResume(t *testing.T, scenario string) {
 		require.Eventually(t, func() bool { return deliveryCount() == 2 }, 8*time.Second, 25*time.Millisecond)
 		waitForDispatchError("dispatch_effect_unconfirmed")
 		require.Never(t, func() bool { return deliveryCount() != 2 }, 1300*time.Millisecond, 25*time.Millisecond)
-		evidenceAvailable.Store(true)
+		boundary.Driver.Mu.Lock()
+		retryID := boundary.Driver.Inputs[current.Status.NativeID][1].InputID
+		boundary.Driver.Mu.Unlock()
+		require.NotEmpty(t, retryID)
+		require.NotEqual(t, delivered[0].InputID, retryID)
+		evidenceID.Store(&retryID)
 	}
 	corefixture.WaitRouteStatus(t, p, input.EventID, "sent")
 	ready := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -936,16 +950,28 @@ func testArchivedRouterLostResume(t *testing.T, scenario string) {
 	require.Equal(t, expectedResumes, resumes.Load())
 	require.Equal(t, expectedInputs, deliveryCount())
 	db := issueRecoveryDB(t, f)
-	var attempts int
-	var approved bool
-	var confirmed bool
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
- coalesce(attempts->>'$[0].retryApproved',0),
- EXISTS (SELECT 1 FROM json_each(attempts) WHERE value->>'$.confirmedBy'='input_evidence')
- FROM internal_events WHERE event_id=?`, input.EventID).Scan(&attempts, &approved, &confirmed))
-	require.Equal(t, expectedInputs, attempts)
-	require.Equal(t, operatorRetry, approved)
-	require.Equal(t, scenario != "operator-empty-history", confirmed)
+	var raw string
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT attempts FROM internal_events WHERE event_id=?", input.EventID).Scan(&raw))
+	var attempts []struct {
+		ID            string `json:"id"`
+		RetryApproved bool   `json:"retryApproved"`
+		ConfirmedBy   string `json:"confirmedBy"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &attempts))
+	require.Len(t, attempts, expectedInputs)
+	require.Equal(t, operatorRetry, attempts[0].RetryApproved)
+	boundary.Driver.Mu.Lock()
+	allInputs := slices.Clone(boundary.Driver.Inputs[current.Status.NativeID])
+	boundary.Driver.Mu.Unlock()
+	require.Len(t, allInputs, expectedInputs)
+	for index, attempt := range attempts {
+		require.Equal(t, allInputs[index].InputID, attempt.ID)
+		want := ""
+		if allowed := evidenceID.Load(); allowed != nil && *allowed == attempt.ID {
+			want = "input_evidence"
+		}
+		require.Equal(t, want, attempt.ConfirmedBy)
+	}
 }
 
 func TestArchivedRouterRecoveryDeadlineStartsOnInput(t *testing.T) {

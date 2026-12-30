@@ -414,6 +414,11 @@ func newProcessServiceWithMeta(t *testing.T, driver runtimefixture.Scenario, wra
 
 func newProcessServiceIn(t *testing.T, dir string, driver runtimefixture.Scenario, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
 	t.Helper()
+	return newProcessServiceWithFactory(t, dir, processTestFactory{driver: driver}, wrapHistory, wrapMeta)
+}
+
+func newProcessServiceWithFactory(t *testing.T, dir string, factory runtime.CoreFactory, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
+	t.Helper()
 	stores, err := massdtest.OpenFileStores(dir, false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, stores.Close()) })
@@ -426,7 +431,7 @@ func newProcessServiceIn(t *testing.T, dir string, driver runtimefixture.Scenari
 		meta = wrapMeta(meta)
 	}
 	svc := NewWithOptions(meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
-		"test-provider": processTestFactory{driver: driver},
+		"test-provider": factory,
 	}), Options{})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)

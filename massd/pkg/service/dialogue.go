@@ -199,6 +199,30 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		lane.dialogueMu.Unlock()
 		return inputResult(entry, session, input)
 	}
+	sdk, projects := lane.binding.Session.(runtime.UserInputSession)
+	var submitted *events.InputJournal
+	if projects {
+		s.mu.Lock()
+		reserved := !lane.closing && !lane.submissionReserved && lane.binding.blocked == nil &&
+			lane.occupiedDelivery() < min(queueCapacity, cap(lane.queue.items))
+		if reserved {
+			lane.submissionReserved = true
+		}
+		s.mu.Unlock()
+		if !reserved {
+			lane.dialogueMu.Unlock()
+			return unsent, runtime.Exhausted("session_delivery_backpressure")
+		}
+		defer func() {
+			s.mu.Lock()
+			if submitted != nil {
+				lane.queue.adjustBusiness(1)
+				lane.queue.push(delivery{submitted: submitted, business: true})
+			}
+			lane.submissionReserved = false
+			s.mu.Unlock()
+		}()
+	}
 	entry := events.InputJournal{
 		Request:  agent.UserSubmitRequest{InputID: input.InputID, AttemptID: uuid.NewString(), Purpose: input.Purpose, Original: input.Content},
 		NativeID: session.Status.NativeID, Generation: session.Metadata.Generation,
@@ -219,7 +243,7 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 
 	var result agent.UserSubmitResult
 	var dispatchErr error
-	if sdk, ok := lane.binding.Session.(runtime.UserInputSession); ok {
+	if projects {
 		result, dispatchErr = sdk.SubmitUserInput(ctx, entry.Request)
 	} else {
 		receipt, err := lane.binding.SendPrompt(ctx, input)
@@ -249,16 +273,7 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 	}
 	history.inputs[input.InputID] = entry
 	if entry.Submitted != nil {
-		s.mu.Lock()
-		lane.queue.adjustBusiness(1)
-		select {
-		case lane.queue.items <- delivery{submitted: &entry, business: true}:
-			lane.queue.wake()
-		default:
-			lane.queue.adjustBusiness(-1)
-			lane.err = errors.New("persisted SDK submission awaits projection recovery")
-		}
-		s.mu.Unlock()
+		submitted = &entry
 	}
 	receipt := agentrelay.MapInputReceipt(result.Receipt)
 	receipt.InputID = input.InputID

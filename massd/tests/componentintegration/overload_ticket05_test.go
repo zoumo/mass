@@ -1,6 +1,7 @@
 package componentintegration_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http/httptest"
@@ -32,17 +33,30 @@ type nativeOverloadGate struct {
 	service.EventStore
 	id      string
 	release chan struct{}
+	entered chan struct{}
 	once    sync.Once
 }
 
 func (g *nativeOverloadGate) Append(id string, records []events.SessionEvent) (*string, error) {
 	if id == g.id && len(records) > 0 && records[0].Type() == "agent.message" {
-		g.once.Do(func() { <-g.release })
+		g.once.Do(func() {
+			close(g.entered)
+			<-g.release
+		})
 	}
 	return g.EventStore.Append(id, records)
 }
 
 func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
+	testTicket05NativeProviderIsolation(t, false)
+}
+
+func TestTicket05NativeProvidersIsolateDefaultMixedStream(t *testing.T) {
+	testTicket05NativeProviderIsolation(t, true)
+}
+
+func testTicket05NativeProviderIsolation(t *testing.T, mixed bool) {
+	t.Helper()
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind, func(t *testing.T) {
 			ownedRoot, rootErr := filepath.EvalSymlinks(t.TempDir())
@@ -60,7 +74,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			st, err := massdtest.OpenFileStores(filepath.Join(ownedRoot, "data"), false)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, st.Close()) })
-			gate := &nativeOverloadGate{EventStore: st.Events, release: make(chan struct{})}
+			gate := &nativeOverloadGate{EventStore: st.Events, release: make(chan struct{}), entered: make(chan struct{})}
 			var once sync.Once
 			release := func() { once.Do(func() { close(gate.release) }) }
 			defer release()
@@ -97,7 +111,13 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 					}
 				}
 			})
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": "overload"})}}}})
+			wantSlowFacts := 160
+			peerEnv := map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": "overload"}
+			if mixed {
+				peerEnv["PEER_OVERLOAD_MIXED"] = "1"
+				wantSlowFacts = 96
+			}
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(peerEnv)}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -105,7 +125,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			for _, name := range []string{"healthy", "damaged"} {
 				work := filepath.Join(ownedRoot, name)
 				require.NoError(t, os.Mkdir(work, 0o700))
-				r, e := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work, DisableNativeEvents: true}}})
+				r, e := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work, DisableNativeEvents: !mixed}}})
 				require.NoError(t, e)
 				refs[name] = resource.SessionRef{SessionID: r.Status.SessionID}
 			}
@@ -122,24 +142,55 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			watch, err := c.Subscribe(observation, refs["healthy"])
 			require.NoError(t, err)
 			defer watch.Close()
+			var slowWatch *service.Subscription
+			var slowStream chan []events.SessionEvent
+			if mixed {
+				slowWatch, err = svc.SubscribeEvents(refs["damaged"])
+				require.NoError(t, err)
+				defer slowWatch.Close()
+				slowStream = make(chan []events.SessionEvent, 1)
+				go func() {
+					var got []events.SessionEvent
+					for event := range slowWatch.Events() {
+						got = append(got, event)
+					}
+					slowStream <- got
+				}()
+			}
 			input := runtime.Input{Content: []events.ContentBlock{events.Text("synthetic")}}
 			require.NoError(t, c.SendPrompt(observation, refs["damaged"], input.WithID(), nil))
-			require.Eventually(t, func() bool {
-				var r resource.Session
-				return c.GetSession(observation, refs["damaged"], &r) == nil && r.Status.State == "closing"
-			}, 3*time.Second, 10*time.Millisecond)
-			if os.Getenv("MASS_REVIEW_OVERLOAD_FAIL") == kind {
-				t.Fatal("injected failure after saturation before gate release")
+			select {
+			case <-gate.entered:
+			case <-observation.Done():
+				t.Fatal("slow Session never reached the blocked append")
 			}
-			requireOverloadOrResumeRequired(t, c.SendPrompt(observation, refs["damaged"], input.WithID(), nil))
+			if !mixed {
+				require.Eventually(t, func() bool {
+					var r resource.Session
+					return c.GetSession(observation, refs["damaged"], &r) == nil && r.Status.State == "closing"
+				}, 3*time.Second, 10*time.Millisecond)
+				if os.Getenv("MASS_REVIEW_OVERLOAD_FAIL") == kind {
+					t.Fatal("injected failure after saturation before gate release")
+				}
+				requireOverloadOrResumeRequired(t, c.SendPrompt(observation, refs["damaged"], input.WithID(), nil))
+			}
 			require.NoError(t, c.SendPrompt(observation, refs["healthy"], input.WithID(), nil))
 			var healthyID string
+			nativeMarker := []byte("synthetic pressure")
+			if kind == "claude" {
+				nativeMarker = []byte("syntheticPressure")
+			}
+			isPressureObservation := func(event events.SessionEvent) bool {
+				return event.Type() == "session.native_event" && event.Native != nil && bytes.Contains(event.Native.Raw, nativeMarker)
+			}
+			var healthyNative bool
 			for {
 				e, eErr := watch.Next(fixture.Context(t))
 				require.NoError(t, eErr)
 				if e.Type() == "agent.message" {
 					healthyID = e.EventID
 				}
+				healthyNative = healthyNative || isPressureObservation(e)
 				if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && healthyID != "" {
 					break
 				}
@@ -153,13 +204,44 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			var slow store.HistoryPage
 			require.NoError(t, c.History(observation, refs["damaged"], store.HistoryQuery{Types: []string{"agent.message"}}, &slow))
 			require.Empty(t, slow.Events, "healthy native turn completed after saturation while slow storage remained gated")
+			if mixed {
+				require.True(t, healthyNative, "the healthy turn retained native events at the default setting")
+				var r resource.Session
+				require.NoError(t, c.GetSession(observation, refs["damaged"], &r))
+				require.NotEqual(t, events.SessionState("closing"), r.Status.State, "mixed transport pressure is not business overload")
+			}
 			release()
+			if mixed {
+				require.Eventually(t, func() bool {
+					return c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200, Types: []string{"agent.message"}}, &slow) == nil &&
+						len(slow.Events) == wantSlowFacts
+				}, 10*time.Second, 10*time.Millisecond, "mixed stream drains all native facts when storage resumes")
+			}
 			_, err = svc.CloseSession(observation, refs["damaged"])
 			require.NoError(t, err)
 			require.Eventually(t, func() bool {
-				return c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200, Types: []string{"agent.message"}}, &slow) == nil && len(slow.Events) == 160
+				return c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200, Types: []string{"agent.message"}}, &slow) == nil && len(slow.Events) == wantSlowFacts
 			}, 5*time.Second, 10*time.Millisecond)
-			require.Len(t, slow.Events, 160)
+			require.Len(t, slow.Events, wantSlowFacts)
+			if mixed {
+				require.NoError(t, slowWatch.Close())
+				var ids, committed []string
+				native := 0
+				for _, event := range <-slowStream {
+					if isPressureObservation(event) {
+						native++
+					}
+					if event.Type() == "agent.message" {
+						ids = append(ids, event.EventID)
+					}
+				}
+				for _, event := range slow.Events {
+					committed = append(committed, event.EventID)
+				}
+				require.NoError(t, slowWatch.Err())
+				require.Equal(t, wantSlowFacts, native)
+				require.Equal(t, committed, ids)
+			}
 			for i, e := range slow.Events {
 				message, ok := e.Payload().(events.AgentMessage)
 				require.True(t, ok)
@@ -169,7 +251,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 				requireCommittedFact(t, st.Events, e)
 			}
 			require.NoError(t, svc.Shutdown(observation))
-			t.Log("PASS synthetic native provider: healthy JSON-RPC/subscription/history completes after slow saturation before gate release; 160 ordered full facts retained; native processes reaped")
+			t.Logf("PASS synthetic native provider: healthy JSON-RPC/subscription/history completes before gate release; %d ordered full facts retained; native processes reaped", wantSlowFacts)
 		})
 	}
 }

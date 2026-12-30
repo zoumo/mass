@@ -228,6 +228,14 @@ func TestPendingNativeRestorePeer(t *testing.T) {
 				os.Exit(10)
 			}
 			mark("input", "one explicit resume input")
+			if _, err := os.Stat(filepath.Join(dir, "hold-resume-answer")); err == nil {
+				for {
+					if _, err := os.Stat(filepath.Join(dir, "release-resume-answer")); err == nil {
+						break
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
 			send(map[string]any{"type": "assistant", "session_id": sessionID, "user_message_uuid": v["uuid"], "message": map[string]any{"id": "resume-answer", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "resume answer", "apiBlockIndex": 0}}}})
 			send(map[string]any{"type": "result", "subtype": "success", "session_id": sessionID, "user_message_uuid": v["uuid"], "uuid": "resume-result"})
 			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
@@ -380,8 +388,21 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	require.Equal(t, events.SessionState("opening"), r.Status.State)
 	_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch during opening")}})
 	require.Error(t, err)
+	var committedInput events.SessionEvent
 	if mode == "caller-abandon-only" {
+		releaseAnswer := filepath.Join(dir, "release-resume-answer")
+		defer func() { assert.NoError(t, os.WriteFile(releaseAnswer, nil, 0o600)) }()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "hold-resume-answer"), nil, 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "release-init"), nil, 0o600))
+		require.Eventually(t, func() bool {
+			page, e := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+			if e != nil || len(page.Events) != len(before.Events)+2 {
+				return false
+			}
+			committedInput = page.Events[len(before.Events)+1]
+			return committedInput.Type() == events.DialogueUserType
+		}, 5*time.Second, 10*time.Millisecond, "keep the native answer behind the committed input")
+		require.NoError(t, os.WriteFile(releaseAnswer, nil, 0o600))
 		require.Eventually(t, func() bool {
 			current, e := svc.GetSession(ref)
 			if e != nil || current.Status.AppliedGeneration == 0 || current.Status.State != events.Idle {
@@ -419,6 +440,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 		require.Equal(t, before.Events, after.Events[:len(before.Events)], "history identity/order/content must survive canceled restore")
 		require.Equal(t, "corrupt", after.Events[len(before.Events)].Payload().(events.HistoryCoverage).Reason)
 		followup := after.Events[len(before.Events)+1:]
+		require.Equal(t, committedInput, followup[0])
 		for _, event := range followup {
 			switch payload := event.Payload().(type) {
 			case agent.DialogueUser:
@@ -429,7 +451,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 				t.Fatalf("unexpected resume event: %s", event.Type())
 			}
 		}
-		require.ElementsMatch(t, []string{events.DialogueUserType, "agent.message"}, []string{followup[0].Type(), followup[1].Type()})
+		require.Equal(t, []string{events.DialogueUserType, "agent.message"}, []string{followup[0].Type(), followup[1].Type()})
 	} else {
 		require.Equal(t, before, after, "history identity/order/content must survive canceled restore")
 	}

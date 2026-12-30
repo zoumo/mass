@@ -204,6 +204,8 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.ErrorAs(t, rejected, &public)
 			var afterRejection resource.Session
 			require.NoError(t, client.GetSession(ctx, ref, &afterRejection))
+			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
+			require.Equal(t, historyBefore, historyAfter, "a rejected resume must not mutate the original history")
 			var second resource.SessionResumed
 			if tc.admission == "" {
 				require.Equal(t, "native_rejected", public.Code)
@@ -233,8 +235,23 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 				require.ErrorAs(t, err, &public)
 				require.Equal(t, runtime.ResumeReasonOwnerConflict, public.Reason)
 			}
-			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
-			require.Equal(t, historyBefore, historyAfter)
+			if kind == "codex" && tc.admission == "" {
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					var recovered store.HistoryPage
+					if !assert.NoError(collect, client.History(ctx, ref, store.HistoryQuery{}, &recovered)) ||
+						!assert.Len(collect, recovered.Events, len(historyBefore.Events)+1) {
+						return
+					}
+					assert.Equal(collect, historyBefore.Events, recovered.Events[:len(historyBefore.Events)])
+					gap := recovered.Events[len(historyBefore.Events)]
+					assert.Equal(collect, events.HistoryCoverage{Status: "gap", Reason: "missing_initial_turns_page"}, gap.Payload())
+					assert.Equal(collect, &gap.EventID, recovered.SyncedEventID)
+				}, 5*time.Second, 10*time.Millisecond)
+			} else {
+				historyAfter = store.HistoryPage{}
+				require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
+				require.Equal(t, historyBefore, historyAfter)
+			}
 			require.NoError(t, client.GetRuntime(ctx, "agent", &runtimeAfter))
 			require.Equal(t, runtimeBefore, runtimeAfter)
 			require.Len(t, factory.created, 1, "the same massd runtime driver owns both attempts")

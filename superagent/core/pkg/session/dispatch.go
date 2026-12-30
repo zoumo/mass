@@ -44,6 +44,8 @@ func ClassifyAttempt(a Attempt, acceptance runtime.Acceptance, result string, is
 			a.Status, a.ObservationGap = "blocked_unknown", "native_input_outcome_unknown"
 		case op.Reason == "input_in_flight" || op.Reason == "session_resume_required" || op.Reason == "session_delivery_overloaded":
 			a.Status = "pending"
+		case op.Code == "resource_exhausted" && op.Reason == "session_delivery_backpressure":
+			a.Status = "pending"
 		case op.Code == "unavailable" || op.Code == "resource_exhausted" || op.Code == "deadline_exceeded":
 			if acceptance.NativeAccepted != nil && !*acceptance.NativeAccepted {
 				a.Status = "pending"

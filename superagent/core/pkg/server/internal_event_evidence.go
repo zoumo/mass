@@ -45,7 +45,8 @@ func (a eventAttempt) belongsTo(b sessionpkg.SessionBinding) bool {
 }
 
 func (a eventAttempt) approvedRetry(b sessionpkg.SessionBinding) bool {
-	return a.RetryApproved && a.DeferredBy == "" && a.belongsTo(b) && a.StartEventID == b.StartEventID
+	return a.RetryApproved && a.DeferredBy == "" && a.BindingGeneration > 0 &&
+		a.belongsTo(b) && a.StartEventID == b.StartEventID
 }
 
 func (a eventAttempt) approvedContextRetry(b sessionpkg.SessionBinding, item internalEvent) bool {

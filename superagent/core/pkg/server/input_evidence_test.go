@@ -3,13 +3,20 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	massstore "github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
@@ -87,6 +94,94 @@ func TestInternalEventInputEvidenceSettlesOnlyExactBatch(t *testing.T) {
 		require.Equal(t, "dispatching", status("same-text"))
 		require.Equal(t, "dispatching", status("injected"))
 		require.Equal(t, "dispatching", status("old-unowned"))
+	}
+}
+
+type retryApprovalAPI struct {
+	transport.API
+	session resource.Session
+	lookups atomic.Int32
+	sent    atomic.Int32
+}
+
+func (api *retryApprovalAPI) GetSession(resource.SessionRef) (resource.Session, error) {
+	return api.session, nil
+}
+
+func (api *retryApprovalAPI) InputEvidence(resource.SessionRef, string) (runtime.InputEvidence, error) {
+	api.lookups.Add(1)
+	return runtime.InputEvidence{}, massstore.ErrNotFound
+}
+
+func (api *retryApprovalAPI) SendPrompt(_ context.Context, _ resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
+	api.sent.Add(1)
+	return runtime.InputReceipt{InputID: input.InputID, Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: new(true)}}, nil
+}
+
+func TestRetryApprovalRequiresExplicitCurrentGenerationBeforeRPC(t *testing.T) {
+	config := testStoreConfig(t)
+	ctx := t.Context()
+	db, err := OpenStore(ctx, config, TelemetryOptions{})
+	require.NoError(t, err)
+	defer db.Close()
+	binding := sessionpkg.SessionBinding{
+		ID: "binding", Role: "router", State: "ready", RuntimeType: "codex", RuntimeRef: "runtime",
+		Namespace: "default", Name: "router", SessionID: "session", SessionUID: "session",
+		Generation: 3, StartEventID: "start",
+	}
+	session := resource.Session{
+		Metadata: resource.Metadata{Namespace: binding.Namespace, Name: binding.Name, UID: binding.SessionUID, Generation: 1},
+		Spec:     resource.SessionSpec{RuntimeRef: binding.RuntimeRef},
+		Status:   resource.SessionStatus{SessionID: binding.SessionID, NativeID: "native", State: events.Idle, AppliedGeneration: 1},
+	}
+	require.NoError(t, config.applySessionTools(binding, &session.Spec))
+	binding.IdentityDigest = sessionpkg.SpecDigest(session.Spec, true)
+	api := &retryApprovalAPI{session: session}
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "retry-approval"})
+	require.NoError(t, err)
+	endpoint := httptest.NewServer(rpc)
+	defer endpoint.Close()
+	defer rpc.Shutdown()
+	config.Massd = &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(endpoint.URL, "http") + "/jsonrpc"}
+	server := &Server{config: config, store: db}
+	content := []events.ContentBlock{events.Text("retry input")}
+	for _, test := range []struct {
+		name       string
+		generation string
+		want       int32
+		lookups    int32
+	}{
+		{name: "omitted", lookups: 1},
+		{name: "zero", generation: ",\"bindingGeneration\":0", lookups: 1},
+		{name: "stale", generation: ",\"bindingGeneration\":2"},
+		{name: "current", generation: ",\"bindingGeneration\":3", want: 1, lookups: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			api.sent.Store(0)
+			api.lookups.Store(0)
+			prior, err := json.Marshal(eventAttempt{
+				ID: "prior-attempt", BindingID: binding.ID, SessionID: binding.SessionID, SessionUID: binding.SessionUID,
+				StartEventID: binding.StartEventID, Method: "start_or_steer", InputHash: inputHash(content), RetryApproved: true,
+			})
+			require.NoError(t, err)
+			batch := internalEventBatch{
+				items:  []internalEvent{{Kind: "binding_recovered", deliveryStatus: "dispatching", attempts: "[" + strings.TrimSuffix(string(prior), "}") + test.generation + "}]"}},
+				method: "start_or_steer", input: runtime.Input{Content: content},
+			}
+			admitted := 0
+			attempt, _ := server.dispatchSessionInput(ctx, binding, sessionpkg.Attempt{ID: "new-attempt"}, batch, func() error {
+				admitted++
+				return nil
+			})
+			require.Equal(t, test.lookups, api.lookups.Load(), "%+v", attempt)
+			require.Equal(t, test.want, api.sent.Load(), "%+v", attempt)
+			require.EqualValues(t, test.want, admitted)
+			if test.want == 0 {
+				require.Equal(t, "dispatch_effect_unconfirmed", attempt.ErrorCode)
+			} else {
+				require.Equal(t, "delivered", attempt.Status)
+			}
+		})
 	}
 }
 

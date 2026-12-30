@@ -112,6 +112,7 @@ type runBinding struct {
 type retainedDelivery struct {
 	binding      *sessionBinding
 	entry        delivery
+	diagnostic   *events.SessionEvent
 	owner        *lane
 	opening      *opening
 	waiters      int
@@ -194,6 +195,7 @@ type lane struct {
 	session             resource.Session
 	source              events.Source
 	queue               *deliveryQueue
+	submissionReserved  bool
 	historyLookahead    int // dequeued lookahead still charged to the queue, under Service.mu
 	done                chan struct{}
 	err                 error
@@ -1015,9 +1017,10 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		// further 128 for the original closing source, never a forwarding queue.
 		// Standalone observations occupy the ordered queue without consuming
 		// its business overload budget. The incoming entry is already charged.
-		queued, business := l.queue.depth()
+		_, business := l.queue.depth()
 		businessOverload := entry.business && business > queueCapacity
-		if businessOverload && queued+l.historyLookahead >= queueCapacity && !l.overloaded && !l.closing {
+		var pendingDiagnostic *events.SessionEvent
+		if businessOverload && l.occupiedDelivery() >= queueCapacity && !l.overloaded && !l.closing {
 			l.captureWorkStateLocked(l.session)
 			l.overloaded = true
 			l.closing = true
@@ -1025,8 +1028,8 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 				EventID: uuid.NewString(), Namespace: route.Namespace, SessionName: route.SessionName,
 				SessionID: l.session.Status.SessionID, Time: time.Now(),
 			}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, route.Source)
-			if diagnosticErr == nil {
-				l.queue.push(delivery{item: events.StreamItem{Event: diagnostic}})
+			if diagnosticErr == nil && !l.offer(delivery{item: events.StreamItem{Event: diagnostic}}) {
+				pendingDiagnostic = &diagnostic
 			}
 			if l.load != nil && !l.load.complete.Load() {
 				go s.failLoad(ctx, run, l, "failed", runtime.Exhausted(sessionDeliveryOverloaded))
@@ -1034,8 +1037,9 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 				go s.closeOverloaded(ctx, run, l.session.Status.SessionID, l.source)
 			}
 		}
-		if !l.offer(entry) {
+		if pendingDiagnostic != nil || !l.offer(entry) {
 			retained := binding.pauseLocked(entry, l, nil)
+			retained.diagnostic = pendingDiagnostic
 			backpressure := !businessOverload && !l.overloaded
 			retained.backpressure = backpressure
 			settling := run.lanes[binding.sessionID] == l &&
@@ -1578,13 +1582,21 @@ func (retained *retainedDelivery) destination(run *runBinding) *lane {
 	return l
 }
 
-// queuedDelivery is called under Service.mu. The current event is not queued.
 func (l *lane) queuedDelivery() int {
 	return len(l.queue.items) + l.historyLookahead
 }
 
+// occupiedDelivery is called under Service.mu. The current event is not queued.
+func (l *lane) occupiedDelivery() int {
+	occupied := l.queuedDelivery()
+	if l.submissionReserved {
+		occupied++
+	}
+	return occupied
+}
+
 func (l *lane) offer(entry delivery) bool {
-	queued := l.queuedDelivery()
+	queued := l.occupiedDelivery()
 	if queued >= cap(l.queue.items) || !l.overloaded && queued >= queueCapacity {
 		return false
 	}
@@ -1621,6 +1633,12 @@ func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane, entry delive
 }
 
 func (retained *retainedDelivery) tryHandoffLocked(l *lane) bool {
+	if retained.diagnostic != nil {
+		if !l.offer(delivery{item: events.StreamItem{Event: *retained.diagnostic}}) {
+			return false
+		}
+		retained.diagnostic = nil
+	}
 	if !l.offer(retained.entry) {
 		return false
 	}

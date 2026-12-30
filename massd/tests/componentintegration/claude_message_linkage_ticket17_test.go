@@ -67,6 +67,21 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			opened, err := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "linked"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}})
 			require.NoError(t, err)
 			ref := resource.SessionRef{SessionID: opened.Status.SessionID}
+			committedTail := func() string {
+				t.Helper()
+				page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{Order: store.HistoryOrderDesc, Limit: 1})
+				require.NoError(t, err)
+				require.Len(t, page.Events, 1)
+				tail := page.Events[0].EventID
+				position, err := st.Events.CommittedPosition(ref.SessionID, tail)
+				require.NoError(t, err)
+				_, committed, err := st.Events.CommittedBounds(ref.SessionID, "")
+				require.NoError(t, err)
+				require.Positive(t, committed)
+				require.Equal(t, committed, position)
+				require.Equal(t, &tail, page.SyncedEventID)
+				return tail
+			}
 			fixture.PrepareClaudeSavedSession(t, config, cwd, opened.Status.NativeID)
 			// One subscription spans up to 16 inputs, not one ten-second call.
 			observationCtx, cancelObservation := context.WithTimeout(t.Context(), 17*10*time.Second)
@@ -179,6 +194,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				after, err := svc.ListHistoryEvents(ref, store.HistoryQuery{Types: types})
 				require.NoError(t, err)
 				require.Equal(t, before.Events, after.Events)
+				require.Equal(t, new(committedTail()), after.SyncedEventID)
 				data, err := os.ReadFile(evidence)
 				require.NoError(t, err)
 				for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
@@ -225,11 +241,12 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			lastID := live[len(live)-1].EventID
 			var history []events.SessionEvent
 			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
-			query := store.HistoryQuery{Types: types}
+			tail := committedTail()
+			query := store.HistoryQuery{Types: types, Limit: 7}
 			var page store.HistoryPage
 			require.NoError(t, c.History(fixture.Context(t), ref, query, &page))
 			for {
-				require.NotNil(t, page.SyncedEventID)
+				require.Equal(t, &tail, page.SyncedEventID)
 				history = append(history, page.Events...)
 				require.LessOrEqual(t, len(history), len(live))
 				if page.Next == "" {

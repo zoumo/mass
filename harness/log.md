@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- [Session 输入](modules/service/session.md#输入身份与证据)在原生派发前为潜在补录保留正常交付容量；[交付过载](modules/service/history.md#容量与停止)有序保留诊断与原事件。不改变 v5 信封、事件结构或持久格式。
+
 - [TypeSpec v0.3.51](typespec/README.md)：应用 JSON-RPC 精确使用版本 5。Session UID 贯通资源、事件和游标；原生 ID 独立保存；非空原生 ID 在同库跨 Runtime 全局排重，离线与归档仍占号。先提交 Session、再提交显式输入，按输入 ID 查询持久发言证据。公开用户事件采用 SDK 规范投影，补读未知范围保留缺口。file 格式 4、SQLite 权威格式 5，旧库不自动改写。
 
 ## 2026-12-29
