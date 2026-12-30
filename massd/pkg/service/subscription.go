@@ -105,6 +105,7 @@ func (sub *ChatSubscription) pending(expected events.Source) ([]events.SessionEv
 	service.mu.Lock()
 	current, identityErr := sub.activeLaneLocked()
 	sameRun := current == active && active.source.SameRun(source)
+	session := active.session
 	service.mu.Unlock()
 	if identityErr != nil {
 		return nil, false, supported, identityErr
@@ -112,14 +113,18 @@ func (sub *ChatSubscription) pending(expected events.Source) ([]events.SessionEv
 	if !sameRun || pendingInteractionRunGone(err) {
 		return nil, false, supported, nil
 	}
+	if err != nil {
+		return nil, false, supported, err
+	}
+	mapped := make([]events.SessionEvent, len(pending))
 	for index, event := range pending {
 		item := events.StreamItem{Event: event}
-		if !sessionRouteMatches(item.Route(), active.session) || !source.SameRun(event.Source()) {
+		if !sessionRouteMatches(item.Route(), session) || !source.SameRun(event.Source()) {
 			return nil, false, supported, nil
 		}
-		pending[index] = mapSessionIdentity(item, active.session.Status.SessionID).Event
+		mapped[index] = mapSessionIdentity(item, session.Status.SessionID).Event
 	}
-	return pending, true, supported, err
+	return mapped, true, supported, nil
 }
 
 func pendingInteractionRunGone(err error) bool {

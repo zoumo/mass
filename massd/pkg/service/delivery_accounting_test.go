@@ -34,14 +34,15 @@ func TestDeliveryAccountingAfterDequeue(t *testing.T) {
 			source := events.NewSource()
 			session := resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: "original"},
-				Status:   resource.SessionStatus{SessionID: "thread-original"},
+				Status:   resource.SessionStatus{SessionID: "00000000-0000-4000-8000-000000000001", NativeID: "thread-original"},
 			}
+			binding.sessionID = session.Status.SessionID
 			l := &lane{binding: binding, source: source, session: session, queue: newDeliveryQueue(laneRetentionCapacity)}
 			run := &runBinding{lanes: map[string]*lane{session.Status.SessionID: l}}
 			newEvent := func(native bool) events.SessionEvent {
 				base := events.EventBase{
 					EventID: uuid.NewString(), Namespace: session.Metadata.Namespace,
-					SessionName: session.Metadata.Name, SessionID: session.Status.SessionID, Time: time.Now(),
+					SessionName: session.Metadata.Name, SessionID: session.Status.NativeID, Time: time.Now(),
 				}
 				var payload events.Payload = events.SessionError{Reason: "fixture", Message: "business"}
 				if native {

@@ -22,13 +22,8 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 	if err != nil {
 		return r, err
 	}
-	var occupied bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session WHERE payload->>'$.status.nativeId' = ?)`, r.Status.NativeID).Scan(&occupied)
-	if err != nil {
+	if err := checkNativeReservationSQL(ctx, tx, r.Status.NativeID); err != nil {
 		return resource.Session{}, err
-	}
-	if occupied {
-		return resource.Session{}, store.ErrConflict
 	}
 	record, payload, err := encodeSQLRecord(storedSession(r))
 	if err != nil {
@@ -48,6 +43,27 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 		return resource.Session{}, err
 	}
 	return saved, nil
+}
+
+func checkNativeReservationSQL(ctx context.Context, tx *sql.Tx, nativeID string) error {
+	rows, err := tx.QueryContext(ctx, "SELECT "+sessionSQLColumns+", resource_version FROM session")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		key, session, err := scanSessionSQL(rows, true)
+		if err != nil {
+			return err
+		}
+		if err := validateSessionRecord(key, session); err != nil {
+			return err
+		}
+		if session.Status.NativeID == nativeID {
+			return store.ErrConflict
+		}
+	}
+	return rows.Err()
 }
 
 func (s *Store) updateSessionSQL(r resource.Session) (resource.Session, error) {

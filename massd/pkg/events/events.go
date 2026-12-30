@@ -104,7 +104,7 @@ func (e SessionEvent) Validate() error {
 	switch payload := e.payload.(type) {
 	case agent.DialogueUser:
 		if payload.Key == "" || payload.Root == "" || payload.Kind == "" || e.ItemID == "" || e.Native != nil {
-			return errors.New("invalid dialogue projection")
+			return errors.New("invalid user message projection")
 		}
 		return nil
 	case InputJournal:

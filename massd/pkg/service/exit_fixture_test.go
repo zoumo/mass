@@ -65,12 +65,12 @@ func exitFixture(t *testing.T, d interface {
 			RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()},
 		},
 		Status: resource.SessionStatus{
-			SessionID: "thread-original", State: events.Running, AppliedGeneration: 1, RuntimeGeneration: 1,
+			SessionID: serviceTestSessionID("thread-original"), NativeID: "thread-original", State: events.Running, AppliedGeneration: 1, RuntimeGeneration: 1,
 		},
 	})
 	require.NoError(t, err)
 	source := events.NewSource()
-	l := &lane{binding: pendingBinding(d, saved.Status.SessionID), source: source, session: saved, queue: newDeliveryQueue(2), done: make(chan struct{})}
+	l := &lane{binding: pendingBinding(d, saved.Status.NativeID), source: source, session: saved, queue: newDeliveryQueue(2), done: make(chan struct{})}
 	run := &runBinding{started: true, done: make(chan struct{}), lanes: map[string]*lane{saved.Status.SessionID: l}}
 	s := NewWithOptions(st.Meta, st.Events, nil, Options{})
 	s.runs["agent"] = run

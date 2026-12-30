@@ -213,7 +213,8 @@ func plainResumeFixture(t *testing.T) (*Service, context.Context, *plainResumeDr
 	release := sync.OnceFunc(func() { close(d.release) })
 	t.Cleanup(release)
 	session := stopCloseSession(t, "original")
-	session.Status = resource.SessionStatus{SessionID: "thread-original", State: "offline"}
+	session.Status = resource.SessionStatus{SessionID: serviceTestSessionID("thread-original"), NativeID: "thread-original", State: "offline"}
+	session.Recovery = serviceTestRecovery(t, svc)
 	original, err := svc.meta.CreateSession(session)
 	require.NoError(t, err)
 	return svc, ctx, d, original, release
@@ -586,7 +587,7 @@ func TestPlainResumeWhileProjectionBlocked(t *testing.T) {
 	previous := events.Unknown
 	for _, state := range []events.SessionState{events.Running, events.RequiresAction, events.Idle} {
 		event, err := events.NewEvent(events.EventBase{
-			EventID: uuid.NewString(), SessionID: id.SessionID, Namespace: name.Namespace,
+			EventID: uuid.NewString(), SessionID: original.Status.NativeID, Namespace: name.Namespace,
 			SessionName: name.Name, Time: time.Now(),
 		}, events.StateUpdate{State: state}, old.source)
 		require.NoError(t, err)

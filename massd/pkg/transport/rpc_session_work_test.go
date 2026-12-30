@@ -192,10 +192,11 @@ func (f sessionWorkRPCFactory) New(string, runtime.Config) (runtime.Core, error)
 }
 
 type sessionWorkRPCFixture struct {
-	server *httptest.Server
-	svc    *service.Service
-	driver *sessionWorkRPCDriver
-	ref    resource.SessionRef
+	server   *httptest.Server
+	svc      *service.Service
+	driver   *sessionWorkRPCDriver
+	ref      resource.SessionRef
+	nativeID string
 }
 
 func newSessionWorkRPCFixture(t *testing.T) *sessionWorkRPCFixture {
@@ -248,10 +249,11 @@ func newSessionWorkRPCFixture(t *testing.T) *sessionWorkRPCFixture {
 		httpServer.Close()
 	})
 	return &sessionWorkRPCFixture{
-		server: httpServer,
-		svc:    svc,
-		driver: driver,
-		ref:    resource.SessionRef{SessionID: created.Status.SessionID},
+		server:   httpServer,
+		svc:      svc,
+		driver:   driver,
+		ref:      resource.SessionRef{SessionID: created.Status.SessionID},
+		nativeID: created.Status.NativeID,
 	}
 }
 
@@ -294,11 +296,11 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 
 	sendCall(t, conn, "prompt", "session/prompt", fmt.Sprintf(`{
 		"session":%s,
-		"input":{"content":[{"type":"text","text":"hello"}]}
+		"input":{"inputId":"rpc-work-input","content":[{"type":"text","text":"hello"}]}
 	}`, sessionWorkRefJSON(t, fixture.ref)))
 	prompt := readRPC(t, conn)
 	require.Nil(t, prompt.Error)
-	require.JSONEq(t, `{"submission":"input-1","result":"","acceptance":{"nativeAccepted":false}}`, string(prompt.Result))
+	require.JSONEq(t, `{"inputId":"rpc-work-input","submission":"input-1","result":"","acceptance":{"nativeAccepted":false}}`, string(prompt.Result))
 	require.NotContains(t, string(prompt.Result), `"sent"`)
 	require.NotContains(t, string(prompt.Result), `"nativeRecorded"`)
 	inputs := fixture.driver.promptInputState()
@@ -306,6 +308,8 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 	require.Len(t, inputs[0].Content, 1)
 	require.NotNil(t, inputs[0].Content[0].Text)
 	require.Equal(t, "hello", inputs[0].Content[0].Text.Text)
+	require.Equal(t, "rpc-work-input", inputs[0].InputID)
+	require.Equal(t, agent.UserInputPurposeUser, inputs[0].Purpose)
 
 	openAnswer := `{"value":9007199254740993,"deep":{"items":[null,9007199254740993]}}`
 	sendCall(t, conn, "answer-open", "session/answer", fmt.Sprintf(`{
@@ -470,7 +474,7 @@ func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 	prompt := readRPC(t, conn)
 	require.Equal(t, `"prompt"`, string(prompt.ID))
 	require.Nil(t, prompt.Error)
-	require.JSONEq(t, `{"submission":"late-input","result":"","acceptance":{}}`, string(prompt.Result))
+	require.JSONEq(t, fmt.Sprintf(`{"inputId":%q,"submission":"late-input","result":"","acceptance":{}}`, fixture.driver.promptInputState()[0].InputID), string(prompt.Result))
 	select {
 	case <-finished:
 	case <-time.After(2 * time.Second):

@@ -42,7 +42,7 @@ func TestNativeDialogueUsesOccurrenceNotTextOrClaimedClientID(t *testing.T) {
 
 	remote, err := svc.observeUser(active, nativeObservation("remote", "", "same", "item/completed"))
 	require.NoError(t, err)
-	require.Equal(t, 0, len(writes))
+	require.Empty(t, writes)
 	require.Equal(t, agent.DialogueUserKindUnverified, remote.Payload().(agent.DialogueUser).Kind)
 
 	input := runtime.Input{InputID: "first", Purpose: agent.UserInputPurposeUser, Content: []agent.ContentBlock{events.Text("same")}}
@@ -52,7 +52,7 @@ func TestNativeDialogueUsesOccurrenceNotTextOrClaimedClientID(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, first, retry)
 	require.Len(t, writes, 1)
-	projected, err := svc.deliverSubmitted(active, *active.queueEntryForTest(t).submitted)
+	projected, err := svc.deliverSubmitted(active, *dequeueDialogueForTest(t, active).submitted)
 	require.NoError(t, err)
 	require.Equal(t, agent.DialogueUserSourceLocal, projected.Payload().(agent.DialogueUser).Source)
 
@@ -78,7 +78,7 @@ func TestNativeDialogueUsesOccurrenceNotTextOrClaimedClientID(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, writes, 2)
 	require.NotEqual(t, writes[0].AttemptID, writes[1].AttemptID)
-	second, err := svc.deliverSubmitted(active, *active.queueEntryForTest(t).submitted)
+	second, err := svc.deliverSubmitted(active, *dequeueDialogueForTest(t, active).submitted)
 	require.NoError(t, err)
 	require.NotEqual(t, projected.ItemID, second.ItemID)
 	require.Eventually(t, func() bool {
@@ -87,10 +87,10 @@ func TestNativeDialogueUsesOccurrenceNotTextOrClaimedClientID(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 }
 
-func (lane *lane) queueEntryForTest(t *testing.T) delivery {
+func dequeueDialogueForTest(t *testing.T, active *lane) delivery {
 	t.Helper()
 	select {
-	case entry := <-lane.queue.items:
+	case entry := <-active.queue.items:
 		return entry
 	default:
 		t.Fatal("SDK submission has no ordered projection")
@@ -130,5 +130,84 @@ func TestClaudeRetainedDialogueProjectsRecordBeforeSerialization(t *testing.T) {
 		} else {
 			require.Nil(t, row)
 		}
+	}
+}
+
+func TestUnverifiedDialogueReceiptRacesKeepSeparateOccurrences(t *testing.T) {
+	for _, echoFirst := range []bool{true, false} {
+		name := "receipt-before-native"
+		if echoFirst {
+			name = "native-before-receipt"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			history, err := eventfile.Open(dir, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, history.Close()) })
+			svc := NewWithOptions(nil, history, nil, Options{})
+			session := resource.Session{
+				Metadata: resource.Metadata{Namespace: "demo", Name: "review", Generation: 1},
+				Status:   resource.SessionStatus{SessionID: dialogueCrashID, NativeID: "native"},
+			}
+			input := runtime.Input{InputID: "same-question", Purpose: agent.UserInputPurposeUser, Content: []agent.ContentBlock{events.Text("same")}}
+			active := &lane{session: session, queue: newDeliveryQueue(2)}
+			var nativeEvent *events.SessionEvent
+			observe := func(request agent.UserSubmitRequest, item, mode, method string) *events.SessionEvent {
+				base := dialogueBase(session, uuid.NewString(), "")
+				native := agent.Event{
+					EventID: base.EventID, SessionID: session.Status.NativeID, ItemID: item, Time: base.Time,
+					Payload: agent.UserMessage{MessageID: item, Content: input.Content},
+					Meta: map[string]any{"codex": map[string]any{
+						"clientId": request.AttemptID, "turnId": "same-turn", "historyMode": mode, "method": method,
+					}},
+				}
+				result, err := svc.observeUser(active, events.NewUserObservation(base, events.NewSource(), native))
+				require.NoError(t, err)
+				return result
+			}
+			var dispatched agent.UserSubmitRequest
+			active.binding = &sessionBinding{Session: dialogueSubmitter{sent: func(request agent.UserSubmitRequest) {
+				dispatched = request
+				if echoFirst {
+					nativeEvent = observe(request, "live-id", "legacy", "item/completed")
+				}
+			}}}
+			receipt, err := svc.submitDialogue(t.Context(), active, session, input)
+			require.NoError(t, err)
+			require.Equal(t, input.InputID, receipt.InputID)
+			local, err := svc.deliverSubmitted(active, *dequeueDialogueForTest(t, active).submitted)
+			require.NoError(t, err)
+			require.NotNil(t, local)
+			if !echoFirst {
+				nativeEvent = observe(dispatched, "live-id", "legacy", "item/completed")
+			}
+			recompiled := observe(dispatched, "item-1", "legacy", "thread/read")
+			for _, observation := range []*events.SessionEvent{nativeEvent, recompiled} {
+				require.NotNil(t, observation)
+				row := observation.Payload().(agent.DialogueUser)
+				require.Equal(t, input.Content, row.Content)
+				require.Equal(t, agent.DialogueUserKindUnverified, row.Kind)
+				require.Empty(t, row.AliasOf)
+				require.Empty(t, row.InputID)
+				require.NotEqual(t, local.ItemID, observation.ItemID)
+			}
+			require.NotEqual(t, nativeEvent.ItemID, recompiled.ItemID)
+			require.Nil(t, observe(dispatched, "item-1", "legacy", "thread/read"), "the same retained occurrence is not a new row")
+			require.NoError(t, history.Close())
+			reopened, err := eventfile.Open(dir, false)
+			require.NoError(t, err)
+			defer reopened.Close()
+			restarted := NewWithOptions(nil, reopened, nil, Options{})
+			require.NoError(t, restarted.recoverDialogue(session))
+			want := []string{local.EventID, nativeEvent.EventID, recompiled.EventID}
+			if echoFirst {
+				want[0], want[1] = want[1], want[0]
+			}
+			require.Eventually(t, func() bool {
+				page, err := reopened.ListHistory(session.Status.SessionID, store.HistoryQuery{Order: store.HistoryOrderAsc})
+				return err == nil && len(page.Events) == len(want) &&
+					page.Events[0].EventID == want[0] && page.Events[1].EventID == want[1] && page.Events[2].EventID == want[2]
+			}, 3*time.Second, 10*time.Millisecond)
+		})
 	}
 }

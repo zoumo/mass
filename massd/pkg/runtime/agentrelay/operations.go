@@ -78,8 +78,8 @@ func (session *Session) SubmitUserInput(ctx context.Context, request agent.UserS
 		return result, err
 	}
 	if submitter, ok := session.native.(agent.UserInputSubmitter); ok {
-		result, err := submitter.SubmitUserInput(ctx, request)
-		return result, MapError(err)
+		submission, err := submitter.SubmitUserInput(ctx, request)
+		return submission, MapError(err)
 	}
 	receipt, err := session.native.StartOrSteer(ctx, agent.Input{Content: request.Original})
 	result.Receipt = receipt

@@ -35,8 +35,10 @@ func TestInternalEventInputEvidenceSettlesOnlyExactBatch(t *testing.T) {
 		{"injected", "inject-batch", "inject"},
 		{"old-unowned", "old-history", ""},
 	} {
-		view := internalEvent{ID: item.id, Kind: "binding_recovered",
-			Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"}, InternalInfo: json.RawMessage(`{}`)}
+		view := internalEvent{
+			ID: item.id, Kind: "binding_recovered",
+			Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"}, InternalInfo: json.RawMessage(`{}`),
+		}
 		require.NoError(t, enqueueInternalEvent(ctx, tx, view))
 		entry, err := json.Marshal([]eventAttempt{{
 			ID: item.attempt, BindingID: binding.ID, BindingGeneration: binding.Generation,

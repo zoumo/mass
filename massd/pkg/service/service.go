@@ -174,7 +174,7 @@ func (failure *historyCommitFailure) Unwrap() error { return failure.cause }
 
 type lane struct {
 	dialogueMu          sync.Mutex
-	dialogue            *dialogueHistory
+	userHistory         *dialogueHistory
 	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding
 	inputInFlight       bool // protected by Service.mu

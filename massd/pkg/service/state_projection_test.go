@@ -25,7 +25,7 @@ func TestStateProjectionFollowsSessionReattachment(t *testing.T) {
 
 			assertProjection := func(state events.SessionState) {
 				t.Helper()
-				require.NoError(t, driver.send(t, ref, events.StateUpdate{State: state}, driver.currentSource()))
+				require.NoError(t, driver.send(t, events.StateUpdate{State: state}, driver.currentSource()))
 				select {
 				case event, ok := <-sub.Events():
 					require.True(t, ok)

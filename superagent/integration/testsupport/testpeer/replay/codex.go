@@ -10,8 +10,10 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/rawjson"
 )
 
-const GeneratedTraceparent = "$generated-sampled-traceparent"
-const GeneratedUserAttempt = "$generated-user-attempt"
+const (
+	GeneratedTraceparent = "$generated-sampled-traceparent"
+	GeneratedUserAttempt = "$generated-user-attempt"
+)
 
 type codexAdapter struct {
 	requests

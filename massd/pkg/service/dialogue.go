@@ -106,14 +106,14 @@ func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, erro
 }
 
 func (s *Service) laneDialogue(lane *lane) (*dialogueHistory, error) {
-	if lane.dialogue == nil {
+	if lane.userHistory == nil {
 		history, err := s.readDialogue(lane.session)
 		if err != nil {
 			return nil, err
 		}
-		lane.dialogue = history
+		lane.userHistory = history
 	}
-	return lane.dialogue, nil
+	return lane.userHistory, nil
 }
 
 func dialogueBase(session resource.Session, eventID, itemID string) events.EventBase {

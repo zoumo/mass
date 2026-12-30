@@ -15,13 +15,15 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
+const originalSessionID = "00000000-0000-4000-8000-000000000001"
+
 func TestSessionDecodeRejectsUnknownStatusFields(t *testing.T) {
 	for _, mode := range []string{"sqlite", "file", "file pending commit"} {
 		t.Run(mode, func(t *testing.T) {
 			testSessionDecodeRejectsUnknownField(t, mode, `unknown field "reconciledTurn"`, func(payload []byte) []byte {
-				sessionID := []byte(`"sessionId":"original"`)
+				sessionID := []byte(`"sessionId":"` + originalSessionID + `"`)
 				require.Equal(t, 1, bytes.Count(payload, sessionID))
-				return bytes.Replace(payload, sessionID, []byte(`"reconciledTurn":null,"sessionId":"original"`), 1)
+				return bytes.Replace(payload, sessionID, []byte(`"reconciledTurn":null,"sessionId":"`+originalSessionID+`"`), 1)
 			})
 		})
 	}
@@ -44,9 +46,9 @@ func TestSessionDecodeRejectsInvalidLastWorkState(t *testing.T) {
 		for _, invalid := range []string{"idle", "offline", "opening", "closing", "unknown", "bogus"} {
 			t.Run(mode+"/"+invalid, func(t *testing.T) {
 				err := runSessionDecodeMutation(t, mode, func(payload []byte) []byte {
-					sessionID := []byte(`"sessionId":"original"`)
+					sessionID := []byte(`"sessionId":"` + originalSessionID + `"`)
 					require.Equal(t, 1, bytes.Count(payload, sessionID))
-					replacement := []byte(`"lastWorkState":"` + invalid + `","sessionId":"original"`)
+					replacement := []byte(`"lastWorkState":"` + invalid + `","sessionId":"` + originalSessionID + `"`)
 					return bytes.Replace(payload, sessionID, replacement, 1)
 				})
 				require.ErrorContains(t, err, "invalid stored Session lastWorkState")
@@ -78,7 +80,7 @@ func TestSessionDecodeAcceptsValidAndLegacyLastWorkState(t *testing.T) {
 				session, err := s.CreateSession(resource.Session{
 					Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 					Spec:     resource.SessionSpec{RuntimeRef: "codex"},
-					Status:   resource.SessionStatus{SessionID: "original", State: events.Unknown},
+					Status:   resource.SessionStatus{SessionID: originalSessionID, NativeID: "original", State: events.Unknown},
 				})
 				require.NoError(t, err)
 				if mode == "file pending commit" {
@@ -93,9 +95,9 @@ func TestSessionDecodeAcceptsValidAndLegacyLastWorkState(t *testing.T) {
 				payload, err := json.Marshal(record)
 				require.NoError(t, err)
 				if tc.want != "" {
-					sessionID := []byte(`"sessionId":"original"`)
+					sessionID := []byte(`"sessionId":"` + originalSessionID + `"`)
 					require.Equal(t, 1, bytes.Count(payload, sessionID))
-					replacement := []byte(`"lastWorkState":"` + string(tc.want) + `","sessionId":"original"`)
+					replacement := []byte(`"lastWorkState":"` + string(tc.want) + `","sessionId":"` + originalSessionID + `"`)
 					payload = bytes.Replace(payload, sessionID, replacement, 1)
 				} else {
 					require.NotContains(t, string(payload), "lastWorkState")
@@ -147,7 +149,7 @@ func runSessionDecodeMutation(t *testing.T, mode string, mutate func([]byte) []b
 	session, err := s.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 		Spec:     resource.SessionSpec{RuntimeRef: "codex"},
-		Status:   resource.SessionStatus{SessionID: "original", State: events.Unknown},
+		Status:   resource.SessionStatus{SessionID: originalSessionID, NativeID: "original", State: events.Unknown},
 	})
 	require.NoError(t, err)
 	path := filepath.Join(dir, "sessions", "one", "original", "state.json")

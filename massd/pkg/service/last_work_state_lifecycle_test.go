@@ -225,13 +225,12 @@ func (d *lwsDriver) Stop(context.Context) error {
 
 func (d *lwsDriver) emitState(ctx context.Context, t *testing.T, s resource.Session, src events.Source, state events.SessionState) {
 	t.Helper()
-	d.setStatus(s.Status.SessionID, state)
+	d.setStatus(s.Status.NativeID, state)
 	ev, err := events.NewEvent(events.EventBase{
 		EventID:     uuid.NewString(),
 		Namespace:   s.Metadata.Namespace,
 		SessionName: s.Metadata.Name,
-		SessionID:   s.Status.SessionID,
-		Time:        time.Now().UTC(),
+		SessionID:   s.Status.NativeID, Time: time.Now().UTC(),
 	}, events.StateUpdate{State: state}, src)
 	require.NoError(t, err)
 	require.NoError(t, d.pipe.Send(ctx, ev))
@@ -243,7 +242,7 @@ func (d *lwsDriver) emitMessage(t *testing.T, s resource.Session, src events.Sou
 		EventID:     uuid.NewString(),
 		Namespace:   s.Metadata.Namespace,
 		SessionName: s.Metadata.Name,
-		SessionID:   s.Status.SessionID,
+		SessionID:   s.Status.NativeID,
 		ItemID:      itemID,
 		Time:        time.Now().UTC(),
 	}, events.AgentMessage{MessageID: itemID, Content: []events.ContentBlock{events.Text(itemID)}}, src)
@@ -435,7 +434,7 @@ func createLWSSession(t *testing.T, svc *service.Service, driver *lwsDriver, nam
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 	})
 	require.NoError(t, err)
-	driver.emitState(t.Context(), t, s, driver.currentSource(s.Status.SessionID), initial)
+	driver.emitState(t.Context(), t, s, driver.currentSource(s.Status.NativeID), initial)
 	require.Eventually(t, func() bool {
 		got, readErr := svc.GetSession(resource.SessionRef{SessionID: s.Status.SessionID})
 		return readErr == nil && got.Status.State == initial
@@ -506,7 +505,7 @@ func TestLastWorkStateCloseArchiveAndRetry(t *testing.T) {
 			} {
 				s := createLWSSession(t, svc, driver, tc.name, tc.states[0])
 				ref := resource.SessionRef{SessionID: s.Status.SessionID}
-				src := driver.currentSource(s.Status.SessionID)
+				src := driver.currentSource(s.Status.NativeID)
 				for _, next := range tc.states[1:] {
 					driver.emitState(t.Context(), t, s, src, next)
 					require.Eventually(t, func() bool {
@@ -525,7 +524,7 @@ func TestLastWorkStateCloseArchiveAndRetry(t *testing.T) {
 			// and ignores teardown idle/unknown emitted during interrupt/close.
 			active := createLWSSession(t, svc, driver, "archive-action", events.RequiresAction)
 			activeRef := resource.SessionRef{SessionID: active.Status.SessionID}
-			activeSrc := driver.currentSource(active.Status.SessionID)
+			activeSrc := driver.currentSource(active.Status.NativeID)
 			_, err := svc.ArchiveSessionWithForce(t.Context(), activeRef, false)
 			require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
 
@@ -534,12 +533,12 @@ func TestLastWorkStateCloseArchiveAndRetry(t *testing.T) {
 			}
 			teardownIdle, err := events.NewEvent(events.EventBase{
 				EventID: uuid.NewString(), Namespace: active.Metadata.Namespace, SessionName: active.Metadata.Name,
-				SessionID: active.Status.SessionID, Time: time.Now().UTC(),
+				SessionID: active.Status.NativeID, Time: time.Now().UTC(),
 			}, events.StateUpdate{State: events.Idle}, activeSrc)
 			require.NoError(t, err)
 			teardownUnknown, err := events.NewEvent(events.EventBase{
 				EventID: uuid.NewString(), Namespace: active.Metadata.Namespace, SessionName: active.Metadata.Name,
-				SessionID: active.Status.SessionID, Time: time.Now().UTC(),
+				SessionID: active.Status.NativeID, Time: time.Now().UTC(),
 			}, events.StateUpdate{State: events.Unknown}, activeSrc)
 			require.NoError(t, err)
 			driver.mu.Lock()
@@ -556,7 +555,7 @@ func TestLastWorkStateCloseArchiveAndRetry(t *testing.T) {
 
 			// Retry must preserve the captured value.
 			driver.interruptFn = nil
-			driver.setStatus(active.Status.SessionID, events.Idle)
+			driver.setStatus(active.Status.NativeID, events.Idle)
 			archived, err := svc.ArchiveSessionWithForce(t.Context(), activeRef, true)
 			require.NoError(t, err)
 			require.Equal(t, events.SessionState("offline"), archived.Status.State)
@@ -568,7 +567,7 @@ func TestLastWorkStateCloseArchiveAndRetry(t *testing.T) {
 			detached, err := meta.CreateSession(resource.Session{
 				Metadata: resource.Metadata{Namespace: "demo", Name: "unknown-close"},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-				Status:   resource.SessionStatus{SessionID: "detached-unknown", State: events.Unknown, LastWorkState: events.Running},
+				Status:   resource.SessionStatus{SessionID: "00000000-0000-4000-8000-000000000014", NativeID: "detached-unknown", State: events.Unknown, LastWorkState: events.Running},
 			})
 			require.NoError(t, err)
 			closedDetached, err := svc.CloseSession(t.Context(), resource.SessionRef{SessionID: detached.Status.SessionID})
@@ -622,7 +621,7 @@ func TestLastWorkStateResumeAndReofflineLoop(t *testing.T) {
 			_, err = svc2.CloseSession(t.Context(), ref2)
 			require.NoError(t, err)
 
-			driver2.setStatus(s2.Status.SessionID, events.Unknown)
+			driver2.setStatus(s2.Status.NativeID, events.Unknown)
 			resumedUnknown, err := svc2.ResumeSession(t.Context(), ref2)
 			require.NoError(t, err)
 			require.Equal(t, events.Unknown, resumedUnknown.Status.State)
@@ -636,7 +635,7 @@ func TestLastWorkStateResumeAndReofflineLoop(t *testing.T) {
 			assertLWSRawKey(t, dir2, backendName, closedUnknown, events.RequiresAction)
 
 			// Resume returning confirmed online clears lastWorkState immediately.
-			driver2.setStatus(s2.Status.SessionID, events.Idle)
+			driver2.setStatus(s2.Status.NativeID, events.Idle)
 			resumedOnline, err := svc2.ResumeSession(t.Context(), ref2)
 			require.NoError(t, err)
 			require.Equal(t, events.Idle, resumedOnline.Status.State)
@@ -646,11 +645,11 @@ func TestLastWorkStateResumeAndReofflineLoop(t *testing.T) {
 			// Confirm via StateUpdate after unknown resume, then close again to verify recomputation.
 			_, err = svc2.CloseSession(t.Context(), ref2)
 			require.NoError(t, err)
-			driver2.setStatus(s2.Status.SessionID, events.Unknown)
+			driver2.setStatus(s2.Status.NativeID, events.Unknown)
 			resumedAgain, err := svc2.ResumeSession(t.Context(), ref2)
 			require.NoError(t, err)
 			require.Equal(t, events.Unknown, resumedAgain.Status.State)
-			driver2.emitState(t.Context(), t, s2, driver2.currentSource(s2.Status.SessionID), events.Running)
+			driver2.emitState(t.Context(), t, s2, driver2.currentSource(s2.Status.NativeID), events.Running)
 			require.Eventually(t, func() bool {
 				cur, readErr := svc2.GetSession(ref2)
 				return readErr == nil && cur.Status.State == events.Running && cur.Status.LastWorkState == ""
@@ -664,10 +663,10 @@ func TestLastWorkStateResumeAndReofflineLoop(t *testing.T) {
 			assertLWSRawKey(t, dir2, backendName, reclosed, events.Running)
 
 			// Confirm idle clears running on the next cycle.
-			driver2.setStatus(s2.Status.SessionID, events.Unknown)
+			driver2.setStatus(s2.Status.NativeID, events.Unknown)
 			_, err = svc2.ResumeSession(t.Context(), ref2)
 			require.NoError(t, err)
-			driver2.emitState(t.Context(), t, s2, driver2.currentSource(s2.Status.SessionID), events.Idle)
+			driver2.emitState(t.Context(), t, s2, driver2.currentSource(s2.Status.NativeID), events.Idle)
 			require.Eventually(t, func() bool {
 				cur, readErr := svc2.GetSession(ref2)
 				return readErr == nil && cur.Status.State == events.Idle && cur.Status.LastWorkState == ""
@@ -689,7 +688,7 @@ func TestLastWorkStateIdleOverloadExitAndStop(t *testing.T) {
 			svc, _, dir := openLWSService(t, backendName, driver, service.Options{SessionIdleTimeout: time.Minute, Clock: clock})
 			s := createLWSSession(t, svc, driver, "idle-reclaim", events.Running)
 			ref := resource.SessionRef{SessionID: s.Status.SessionID}
-			driver.emitState(t.Context(), t, s, driver.currentSource(s.Status.SessionID), events.Idle)
+			driver.emitState(t.Context(), t, s, driver.currentSource(s.Status.NativeID), events.Idle)
 			require.Eventually(t, func() bool {
 				cur, err := svc.GetSession(ref)
 				return err == nil && cur.Status.State == events.Idle
@@ -721,7 +720,7 @@ func TestLastWorkStateIdleOverloadExitAndStop(t *testing.T) {
 			svc, meta, dir := openLWSServiceWithHistory(t, backendName, driver, gate, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 			s := createLWSSession(t, svc, driver, "overload", events.Running)
 			ref := resource.SessionRef{SessionID: s.Status.SessionID}
-			src := driver.currentSource(s.Status.SessionID)
+			src := driver.currentSource(s.Status.NativeID)
 			gate.armed.Store(true)
 			driver.emitMessage(t, s, src, "msg-gate")
 			select {
@@ -734,7 +733,7 @@ func TestLastWorkStateIdleOverloadExitAndStop(t *testing.T) {
 					EventID:     uuid.NewString(),
 					Namespace:   s.Metadata.Namespace,
 					SessionName: s.Metadata.Name,
-					SessionID:   s.Status.SessionID,
+					SessionID:   s.Status.NativeID,
 					ItemID:      "msg-" + uuid.NewString()[:8] + "-" + string(rune('a'+i%26)),
 					Time:        time.Now().UTC(),
 				}, events.AgentMessage{
@@ -768,7 +767,7 @@ func TestLastWorkStateIdleOverloadExitAndStop(t *testing.T) {
 			svc, meta, dir := openLWSService(t, backendName, driver, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 			s := createLWSSession(t, svc, driver, "exit-session", events.RequiresAction)
 			ref := resource.SessionRef{SessionID: s.Status.SessionID}
-			driver.setStatus(s.Status.SessionID, events.Idle)
+			driver.setStatus(s.Status.NativeID, events.Idle)
 			beforeCalls := driver.statusCalls.Load()
 			close(driver.exitCh)
 			close(driver.releaseCh)
@@ -797,8 +796,8 @@ func TestLastWorkStateIdleOverloadExitAndStop(t *testing.T) {
 			require.Error(t, err)
 
 			// Even if SDK reports idle during retry, captured work states remain frozen.
-			driver.setStatus(sRun.Status.SessionID, events.Idle)
-			driver.setStatus(sAct.Status.SessionID, events.Idle)
+			driver.setStatus(sRun.Status.NativeID, events.Idle)
+			driver.setStatus(sAct.Status.NativeID, events.Idle)
 			require.NoError(t, svc.Shutdown(t.Context()))
 
 			for _, tc := range []struct {
@@ -824,7 +823,7 @@ func TestLastWorkStateIdleOverloadExitAndStop(t *testing.T) {
 			svc, _, dir := openLWSService(t, backendName, driver, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 			s := createLWSSession(t, svc, driver, "runtime-exit", events.Running)
 			ref := resource.SessionRef{SessionID: s.Status.SessionID}
-			driver.setStatus(s.Status.SessionID, events.Idle)
+			driver.setStatus(s.Status.NativeID, events.Idle)
 			close(driver.coreWaitCh)
 			close(driver.releaseCh)
 			require.Eventually(t, func() bool {

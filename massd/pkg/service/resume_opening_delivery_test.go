@@ -140,7 +140,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				}}
 			}, func(meta metastore.MetaStore) metastore.MetaStore {
 				if test.bindingFails {
-					meta = failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
+					meta = failResumeBindingStore{MetaStore: meta, sessionID: serviceTestSessionID(id), err: bindingErr}
 				}
 				if test.faultsHistory {
 					meta = resumeOpeningBurstMeta{MetaStore: meta, allowClosing: allowClosing}
@@ -152,7 +152,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			exit := sync.OnceFunc(func() { close(d.exit) })
 			allowNative := sync.OnceFunc(func() { close(d.returnNative) })
 			allowClose := sync.OnceFunc(func() { close(d.continueClose) })
-			ref := resource.SessionRef{SessionID: id}
+			ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 			t.Cleanup(func() {
 				allowNative()
 				allowClose()
@@ -161,7 +161,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				exit()
 			})
 			close(d.release)
-			original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+			original, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 			require.NoError(t, err)
 			broadcast, err := svc.EventBroadcast(ref)
 			require.NoError(t, err)
@@ -230,7 +230,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
 					run := svc.runs["agent"]
-					lane := run.lanes[id]
+					lane := run.lanes[serviceTestSessionID(id)]
 					if lane == nil || lane.historyRetry == nil || run.retained() == nil || run.retained().owner != lane {
 						return false
 					}
@@ -354,7 +354,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				}}
 			}, func(meta metastore.MetaStore) metastore.MetaStore {
 				if test.bindingFails {
-					return failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
+					return failResumeBindingStore{MetaStore: meta, sessionID: serviceTestSessionID(id), err: bindingErr}
 				}
 				return meta
 			})
@@ -373,19 +373,18 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				exit()
 			})
 			close(d.release)
-			peerRef := resource.SessionRef{SessionID: peer}
 			peerSession, err := svc.CreateSession(ctx, resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: peer},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 			})
 			require.NoError(t, err)
-			original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+			original, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 			require.NoError(t, err)
-			broadcast, err := svc.EventBroadcast(peerRef)
+			broadcast, err := svc.EventBroadcast(resource.SessionRef{SessionID: peerSession.Status.SessionID})
 			require.NoError(t, err)
 			entered := make(chan struct{})
 			require.NoError(t, broadcast.AddHandler(&firstFactGate{first: peerFirst.EventID, wait: unblockPeer, entered: entered}))
-			ref := resource.SessionRef{SessionID: id}
+			ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 			resumed := make(chan error, 1)
 			go func() {
 				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
@@ -408,10 +407,10 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				svc.mu.Lock()
 				defer svc.mu.Unlock()
 				run := svc.runs["agent"]
-				return run.retained() != nil && run.retained().ownedBy(run, run.lanes[peer])
+				return run.retained() != nil && run.retained().ownedBy(run, run.lanes[peerSession.Status.SessionID])
 			}, time.Second, time.Millisecond)
 			require.Eventually(t, func() bool {
-				current, err := svc.GetSession(peerRef)
+				current, err := svc.GetSession(resource.SessionRef{SessionID: peerSession.Status.SessionID})
 				if err != nil || current.Status.Reason != sessionCloseFailed {
 					return false
 				}
@@ -440,7 +439,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
-					return svc.runs["agent"].lanes[peer].historyRetry != nil
+					return svc.runs["agent"].lanes[peerSession.Status.SessionID].historyRetry != nil
 				}, time.Second, time.Millisecond)
 				_, err = svc.StopRuntime(ctx, "agent")
 				require.ErrorIs(t, err, historyErr)
@@ -469,7 +468,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			}
 			require.EqualValues(t, 2, d.closes.Load())
 			awaitServiceHistory(t, svc, ref, resumeFirst, resumeLast)
-			awaitServiceHistory(t, svc, peerRef, peerFirst, peerSecond, peerLast)
+			awaitServiceHistory(t, svc, resource.SessionRef{SessionID: peerSession.Status.SessionID}, peerFirst, peerSecond, peerLast)
 		})
 	}
 }
@@ -517,14 +516,14 @@ func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
 		// A required publication failure is permanent. Clear only the injected
 		// evidence after assertions so the fixture can release its process.
 		svc.mu.Lock()
-		if run := svc.runs["agent"]; run != nil && run.lanes[id] != nil {
-			run.lanes[id].publicationErr = nil
+		if run := svc.runs["agent"]; run != nil && run.lanes[serviceTestSessionID(id)] != nil {
+			run.lanes[serviceTestSessionID(id)].publicationErr = nil
 		}
 		svc.mu.Unlock()
 		close(d.exit)
 	})
-	ref := resource.SessionRef{SessionID: id}
-	original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
+	original, err := svc.meta.CreateSession(failedResumeSession(t, svc, id))
 	require.NoError(t, err)
 	_, err = svc.ArchiveSession(ref)
 	require.NoError(t, err)

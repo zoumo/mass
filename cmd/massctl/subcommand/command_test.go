@@ -483,7 +483,7 @@ func (s *CommandSuite) TestSessionCreationAndPromptDoNotReadImplicitInput() {
 				Session struct{ Namespace, Name string }
 				Input   runtime.Input
 			}
-			s.NoError(json.Unmarshal(call.Params, &params))
+			s.Require().NoError(json.Unmarshal(call.Params, &params))
 			inputID = params.Input.InputID
 			s.True(runtime.ValidInputID(inputID))
 			s.Equal("demo", params.Session.Namespace)

@@ -2,9 +2,11 @@ package events
 
 import "github.com/zoumo/agent-sdk-go/agent"
 
-const DialogueUserType = "dialogue.user"
-const HistoryCoverageType = "session.history_coverage"
-const inputJournalType = "input.intent"
+const (
+	DialogueUserType    = "dialogue.user"
+	HistoryCoverageType = "session.history_coverage"
+	inputJournalType    = "input.intent"
+)
 
 type HistoryCoverage struct {
 	Status agent.HistoryCoverageStatus `json:"status"`

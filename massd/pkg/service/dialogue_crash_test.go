@@ -22,8 +22,10 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
-const dialogueCrashID = "5ce8eab0-32eb-4ffe-8f41-47a96c1d66d2"
-const dialogueFactID = "88de3f31-b546-49ea-8b00-623ddeb394f4"
+const (
+	dialogueCrashID = "5ce8eab0-32eb-4ffe-8f41-47a96c1d66d2"
+	dialogueFactID  = "88de3f31-b546-49ea-8b00-623ddeb394f4"
+)
 
 type dialogueSubmitter struct {
 	runtime.Session
@@ -48,9 +50,9 @@ func (peer dialogueSubmitter) SubmitUserInput(_ context.Context, request agent.U
 }
 
 func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
-	const childEnv = "MASS_TEST_DIALOGUE_KILL_DIR"
+	const childEnv = "MASS_TEST_USER_HISTORY_KILL_DIR"
 	if dir := os.Getenv(childEnv); dir != "" {
-		runDialogueKillChild(t, dir, os.Getenv("MASS_TEST_DIALOGUE_BACKEND"), os.Getenv("MASS_TEST_DIALOGUE_BOUNDARY"))
+		runDialogueKillChild(t, dir, os.Getenv("MASS_TEST_USER_HISTORY_BACKEND"), os.Getenv("MASS_TEST_USER_HISTORY_BOUNDARY"))
 		t.Fatal("child must be interrupted")
 	}
 	for _, backendName := range []string{"file", "sqlite"} {
@@ -62,7 +64,7 @@ func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
 				binary, err := os.Executable()
 				require.NoError(t, err)
 				child := exec.CommandContext(ctx, binary, "-test.run=^TestDialogueSurvivesControlledProcessKill$")
-				child.Env = append(os.Environ(), childEnv+"="+dir, "MASS_TEST_DIALOGUE_BACKEND="+backendName, "MASS_TEST_DIALOGUE_BOUNDARY="+boundary)
+				child.Env = append(os.Environ(), childEnv+"="+dir, "MASS_TEST_USER_HISTORY_BACKEND="+backendName, "MASS_TEST_USER_HISTORY_BOUNDARY="+boundary)
 				var output strings.Builder
 				child.Stdout, child.Stderr = &output, &output
 				require.NoError(t, child.Start())

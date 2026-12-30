@@ -82,14 +82,14 @@ func (d *exitFreezeDriver) currentSource(id string) events.Source {
 func (d *exitFreezeDriver) emitState(ctx context.Context, t *testing.T, s resource.Session, state events.SessionState) events.SessionEvent {
 	t.Helper()
 	d.mu.Lock()
-	src := d.sessionSources[s.Status.SessionID]
-	d.statuses[s.Status.SessionID] = agent.SessionStatus{State: state}
+	src := d.sessionSources[s.Status.NativeID]
+	d.statuses[s.Status.NativeID] = agent.SessionStatus{State: state}
 	d.mu.Unlock()
 	ev, err := events.NewEvent(events.EventBase{
 		EventID:     uuid.NewString(),
 		Namespace:   s.Metadata.Namespace,
 		SessionName: s.Metadata.Name,
-		SessionID:   s.Status.SessionID,
+		SessionID:   s.Status.NativeID,
 		Time:        time.Now().UTC(),
 	}, events.StateUpdate{State: state}, src)
 	require.NoError(t, err)
@@ -325,7 +325,7 @@ func TestLastWorkStateExitedSessionFreezeBlocksTeardownIdle(t *testing.T) {
 				l := run.lanes[s.Status.SessionID]
 				svc.mu.Unlock()
 				require.NotNil(t, l)
-				require.True(t, driver.currentSource(s.Status.SessionID).SameRun(l.source))
+				require.True(t, driver.currentSource(s.Status.NativeID).SameRun(l.source))
 
 				// Hold sessionOperation so releaseExitedSession pauses after marking exit/releasing.
 				unlockOp, err := svc.sessionOperation(s.Status.SessionID)

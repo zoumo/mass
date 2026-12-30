@@ -198,10 +198,10 @@ func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *
 // closing delivery lane before releasing the native binding or draining stop.
 func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding, op *opening, runtimeExited bool) (bool, error) {
 	key := addressKey(op.address)
+	sessionID := op.requested.Status.SessionID
 	s.mu.Lock()
-	native := op.native
 	exited := runtimeExited || run.processExited || op.processExited || op.released
-	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && run.lanes[native.SessionID] == nil
+	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && run.lanes[sessionID] == nil
 	s.mu.Unlock()
 	if !eligible {
 		return false, nil
@@ -212,7 +212,7 @@ func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding,
 	s.mu.Lock()
 	op.processExited = true
 	s.mu.Unlock()
-	current, err := s.readSession(resource.SessionRef{SessionID: native.SessionID})
+	current, err := s.readSession(resource.SessionRef{SessionID: sessionID})
 	if err != nil {
 		return false, err
 	}

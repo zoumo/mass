@@ -41,7 +41,7 @@ func TestTokenUsageRestart(t *testing.T) {
 			svc, driver, ref := newContextUsageService(t, meta, history)
 			first := usagePayload(nil, tokenTurn("a", 100), nil)
 			for range 2 {
-				require.NoError(t, driver.send(t, ref, first, driver.currentSource()))
+				require.NoError(t, driver.send(t, first, driver.currentSource()))
 			}
 			require.NoError(t, driver.pipe.Flush(t.Context()))
 			shutdownContextUsage(t, svc, true)
@@ -63,12 +63,12 @@ func TestTokenUsageRestart(t *testing.T) {
 			_, err = svc.ResumeSession(t.Context(), ref)
 			require.NoError(t, err)
 			cost := &agent.TotalsPayload{Scope: agent.UsageScopeSession, Coverage: agent.UsageCoverageNative, Cost: &agent.UsageCost{Amount: "0.25", Currency: "USD"}}
-			require.NoError(t, driver.send(t, ref, usagePayload(nil, nil, cost), driver.currentSource()))
-			require.NoError(t, driver.send(t, ref, usagePayload(nil, tokenTurn("b", 50), cost), driver.currentSource()))
+			require.NoError(t, driver.send(t, usagePayload(nil, nil, cost), driver.currentSource()))
+			require.NoError(t, driver.send(t, usagePayload(nil, tokenTurn("b", 50), cost), driver.currentSource()))
 			status = waitTokens(t, svc, ref, 150)
 			require.Equal(t, new(int64(10)), status.TokenUsage.CacheReadTokens)
 			require.Equal(t, new(int64(0)), status.TokenUsage.CacheWriteTokens)
-			require.NoError(t, driver.send(t, ref, usagePayload(nil, tokenTurn("c", 40), tokenTotals(agent.UsageScopeSession, 180)), driver.currentSource()))
+			require.NoError(t, driver.send(t, usagePayload(nil, tokenTurn("c", 40), tokenTotals(agent.UsageScopeSession, 180)), driver.currentSource()))
 			require.Equal(t, &resource.TokenUsage{TotalTokens: 180}, waitTokens(t, svc, ref, 180).TokenUsage)
 		})
 	}
@@ -81,7 +81,7 @@ func TestTokenUsageRebind(t *testing.T) {
 	defer shutdownContextUsage(t, svc, true)
 	send := func(usage events.UsageUpdate, count int64) resource.SessionStatus {
 		t.Helper()
-		require.NoError(t, driver.send(t, ref, usage, driver.currentSource()))
+		require.NoError(t, driver.send(t, usage, driver.currentSource()))
 		return waitTokens(t, svc, ref, count)
 	}
 	resume := func() {
@@ -94,7 +94,7 @@ func TestTokenUsageRebind(t *testing.T) {
 	old := driver.currentSource()
 	send(usagePayload(nil, nil, tokenTotals(agent.UsageScopeAttachment, 2164)), 2164)
 	resume()
-	require.NoError(t, driver.send(t, ref, usagePayload(nil, tokenTurn("late", 1000), nil), old))
+	require.NoError(t, driver.send(t, usagePayload(nil, tokenTurn("late", 1000), nil), old))
 	send(usagePayload(nil, tokenTurn("fallback", 10), nil), 2174)
 	claude := tokenTotals(agent.UsageScopeSession, 4587)
 	claude.CacheReadTokens, claude.CacheWriteTokens = new(int64(1536)), new(int64(0))
@@ -116,10 +116,10 @@ func TestTokenUsageRebind(t *testing.T) {
 	require.Equal(t, &resource.TokenUsage{TotalTokens: 40681, CacheReadTokens: new(int64(8704))}, status.TokenUsage)
 	send(usagePayload(nil, nil, tokenTotals(agent.UsageScopeSession, 501)), 501)
 	resume()
-	require.NoError(t, driver.send(t, ref, usagePayload(nil, nil, tokenTotals(agent.UsageScopeSession, 501)), driver.currentSource()))
+	require.NoError(t, driver.send(t, usagePayload(nil, nil, tokenTotals(agent.UsageScopeSession, 501)), driver.currentSource()))
 	status = send(usagePayload(availableContext(553, time.Now().UTC()), nil, tokenTotals(agent.UsageScopeSession, 1054)), 1054)
 	require.Equal(t, new(int64(553)), status.ContextUsage.UsedTokens)
-	require.NoError(t, driver.send(t, ref, usagePayload(availableContext(0, time.Now().UTC()), tokenTurn("ignored", 99), tokenTotals(agent.UsageScopeAttachment, 99)), driver.currentSource()))
+	require.NoError(t, driver.send(t, usagePayload(availableContext(0, time.Now().UTC()), tokenTurn("ignored", 99), tokenTotals(agent.UsageScopeAttachment, 99)), driver.currentSource()))
 	current := waitContextUsage(t, svc, ref, func(value resource.ContextUsage) bool { return value.UsedTokens != nil && *value.UsedTokens == 0 })
 	require.Equal(t, status.TokenUsage, current.Status.TokenUsage)
 	send(usagePayload(nil, nil, tokenTotals(agent.UsageScopeSession, 0)), 0)

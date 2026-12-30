@@ -2,6 +2,7 @@ package transport_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
@@ -185,12 +186,14 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 		Events []map[string]json.RawMessage `json:"events"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &examples))
+	runtimeRecord, err := svc.GetRuntime("agent")
+	require.NoError(t, err)
 	persistent := []events.SessionEvent{}
 	for _, example := range examples.Events {
 		delete(example, "namespace")
 		delete(example, "sessionName")
 		delete(example, "replay") // This peer emits the underlying live SDK event.
-		example["sessionId"], err = json.Marshal(created.Status.SessionID)
+		example["sessionId"], err = json.Marshal(created.Status.NativeID)
 		require.NoError(t, err)
 		wire, err := json.Marshal(example)
 		require.NoError(t, err)
@@ -200,14 +203,33 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 		got, err := observer.Next(ctx)
 		require.NoError(t, err)
 		require.Equal(t, native.EventID, got.EventID)
-		require.Equal(t, native.SessionID, got.SessionID)
+		require.Equal(t, created.Status.SessionID, got.SessionID)
 		require.Equal(t, native.Time, got.Time)
-		require.Equal(t, native.ItemID, got.ItemID)
-		require.Equal(t, string(native.Type()), got.Type())
+		itemID := native.ItemID
+		row, err := agent.ProjectUser(agent.UserObservation{Event: &native, NativeDomain: runtimeRecord.Metadata.UID}, nil)
+		require.NoError(t, err)
+		if row != nil {
+			itemID = row.Key
+		}
+		if itemID != "" {
+			itemID = base64.RawURLEncoding.EncodeToString([]byte(native.SessionID)) + "." + base64.RawURLEncoding.EncodeToString([]byte(itemID))
+		}
+		require.Equal(t, itemID, got.ItemID)
+		if row == nil {
+			require.Equal(t, string(native.Type()), got.Type())
+		} else {
+			require.Equal(t, events.DialogueUserType, got.Type())
+		}
 		require.Equal(t, "one", got.Namespace)
 		require.Equal(t, "notifications", got.SessionName)
 		expected, err := agentrelay.MapEvent(runtime.Address{Namespace: got.Namespace, SessionName: got.SessionName}, events.Source{}, native)
 		require.NoError(t, err)
+		expected.SessionID = created.Status.SessionID
+		expected.ItemID = itemID
+		if row != nil {
+			expected, err = events.NewEvent(expected.EventBase, *row, events.Source{})
+			require.NoError(t, err)
+		}
 		expectedJSON, err := json.Marshal(expected)
 		require.NoError(t, err)
 		actualJSON, err := json.Marshal(got)
@@ -224,7 +246,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	require.Len(t, persistent, 5)
 
 	idle := agent.Event{
-		EventID: uuid.NewString(), SessionID: created.Status.SessionID, Time: time.Now().UTC(),
+		EventID: uuid.NewString(), SessionID: created.Status.NativeID, Time: time.Now().UTC(),
 		Payload: agent.StateUpdatePayload{SessionStatus: agent.SessionStatus{State: agent.StateIdle}},
 	}
 	driver.send(idle)

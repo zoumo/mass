@@ -50,8 +50,10 @@ func TestPrivateInputProgressSurvivesReadOnlyAndWritableReopen(t *testing.T) {
 		privateBase := base.EventBase
 		privateBase.EventID, privateBase.ItemID = uuid.NewString(), "request"
 		private, err := events.NewEvent(privateBase, events.InputJournal{
-			Request: agent.UserSubmitRequest{InputID: "request", AttemptID: uuid.NewString(),
-				Purpose: agent.UserInputPurposeUser, Original: []agent.ContentBlock{events.Text("unpublished original")}},
+			Request: agent.UserSubmitRequest{
+				InputID: "request", AttemptID: uuid.NewString(),
+				Purpose: agent.UserInputPurposeUser, Original: []agent.ContentBlock{events.Text("unpublished original")},
+			},
 			NativeID: "native", Generation: 1,
 		}, events.Source{})
 		require.NoError(t, err)

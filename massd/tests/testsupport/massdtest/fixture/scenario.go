@@ -76,7 +76,15 @@ func NativeScenario(t *testing.T, kind, mode string) (string, string) {
 	return WriteNativeScenario(t, scenario)
 }
 
-func ExpectCodexUserAttempts(t *testing.T, path string, recoverHistory bool) string {
+type CodexCatchUp int
+
+const (
+	CodexNoCatchUp CodexCatchUp = iota
+	CodexFullCatchUp
+	CodexMissingPage
+)
+
+func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp) string {
 	t.Helper()
 	body, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -99,11 +107,11 @@ func ExpectCodexUserAttempts(t *testing.T, path string, recoverHistory bool) str
 		case "turn/start", "turn/steer":
 			wire["params"].(map[string]any)["clientUserMessageId"] = replay.GeneratedUserAttempt
 		case "thread/resume":
-			if recoverHistory {
+			if catchUp != CodexNoCatchUp {
 				wire["params"].(map[string]any)["initialTurnsPage"] = map[string]any{"itemsView": "full", "sortDirection": "desc"}
 			}
 		}
-		if !recoverHistory || wire["result"] == nil {
+		if catchUp == CodexNoCatchUp || wire["result"] == nil {
 			continue
 		}
 		result := wire["result"].(map[string]any)
@@ -127,9 +135,15 @@ func ExpectCodexUserAttempts(t *testing.T, path string, recoverHistory bool) str
 				read := map[string]any{"threadId": id, "includeTurns": false}
 				reply := map[string]any{"thread": originalThread}
 				appendExchange(990, "thread/read", read, reply)
+				olderPage := map[string]any{"data": []any{userTurn("turn-1", "user-1", "hello")}, "nextCursor": nil}
+				if catchUp == CodexMissingPage {
+					olderPage = map[string]any{"data": []any{}}
+				}
 				appendExchange(991, "thread/turns/list", map[string]any{"threadId": id, "cursor": "older", "sortDirection": "desc", "itemsView": "full"},
-					map[string]any{"data": []any{userTurn("turn-1", "user-1", "hello")}, "nextCursor": nil})
-				appendExchange(992, "thread/read", read, reply)
+					olderPage)
+				if catchUp == CodexFullCatchUp {
+					appendExchange(992, "thread/read", read, reply)
+				}
 			}
 		}
 	}

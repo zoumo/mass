@@ -67,7 +67,7 @@ func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
 				svc.mu.Lock()
 				owner := run.lanes[ref.SessionID]
 				svc.mu.Unlock()
-				driver.tail = acceptedExitFact(t, ref.SessionID, name, owner.source)
+				driver.tail = acceptedExitFact(t, session.Status.NativeID, name, owner.source)
 
 				closed, err := svc.CloseSession(ctx, ref)
 				require.NoError(t, err)
@@ -146,7 +146,7 @@ func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 			if test.otherFault != nil && !test.faultAfterWrite {
 				svc.fail(owner, test.otherFault)
 			}
-			driver.tail = acceptedExitFact(t, ref.SessionID, "target", owner.source)
+			driver.tail = acceptedExitFact(t, session.Status.NativeID, "target", owner.source)
 
 			_, err = svc.CloseSession(ctx, ref)
 			require.Error(t, err)

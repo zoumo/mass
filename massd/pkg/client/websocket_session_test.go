@@ -34,11 +34,15 @@ type typedSessionDriver struct {
 	next          int
 	openInputs    []runtime.Input
 	resumeInputs  []runtime.Input
+	promptTargets []resource.Session
 	resumePrompts []string
 	plainOpens    int
 	plainResumes  int
 	resumeErr     error
 	lastSource    events.Source
+	meta          interface {
+		ListSessions(resource.SessionQuery) (resource.SessionPage, error)
+	}
 }
 
 func (d *typedSessionDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
@@ -107,11 +111,26 @@ func (*typedSessionDriver) Replay(context.Context, string, runtime.Address, runt
 	return nil
 }
 func (*typedSessionDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-func (d *typedSessionDriver) SendPrompt(_ context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
+func (d *typedSessionDriver) SendPrompt(_ context.Context, nativeID string, input runtime.Input) (runtime.InputReceipt, error) {
+	page, err := d.meta.ListSessions(resource.SessionQuery{Archive: resource.SessionArchiveAll})
+	if err != nil {
+		return runtime.InputReceipt{}, err
+	}
+	var committed resource.Session
+	for _, session := range page.Items {
+		if session.Status.NativeID == nativeID {
+			committed = session
+			break
+		}
+	}
+	if committed.Metadata.UID == "" {
+		return runtime.InputReceipt{}, errors.New("input dispatched before committing Session identity")
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
 	d.resumeInputs = append(d.resumeInputs, input)
+	d.promptTargets = append(d.promptTargets, committed)
 	switch input.Content[0].Text.Text {
 	case "rejected":
 		return runtime.InputReceipt{Result: agent.InputNotApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}}, &runtime.OperationError{Code: "native_rejected", Reason: "refused", Message: "Rejected"}
@@ -165,7 +184,7 @@ func newTypedSessionService(t *testing.T) (*service.Service, *typedSessionDriver
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
-	driver := &typedSessionDriver{pipe: runtimefixture.NewOutputs(32)}
+	driver := &typedSessionDriver{pipe: runtimefixture.NewOutputs(32), meta: st.Meta}
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 			"fixture": typedSessionFactory{driver: driver},
@@ -209,12 +228,23 @@ func TestClientSessionAnnotations(t *testing.T) {
 	}, &withInput))
 	require.Equal(t, request.Metadata.Annotations, withInput.Metadata.Annotations)
 	require.Equal(t, request.Metadata.Labels, withInput.Metadata.Labels)
-	require.Equal(t, "typed-create", withInput.InitialInputReceipt.Submission)
+	require.Equal(t, "typed-resume", withInput.InitialInputReceipt.Submission)
 
 	var read resource.Session
 	require.NoError(t, wsClient.GetSession(ctx, resource.SessionRef{SessionID: created.Status.SessionID}, &read))
 	require.Equal(t, request.Metadata.Annotations, read.Metadata.Annotations)
 	require.Equal(t, request.Metadata.Labels, read.Metadata.Labels)
+}
+
+func clientTestSessionID(nativeID string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(nativeID)).String()
+}
+
+func setClientFixtureOwner(t *testing.T, stores *massdtest.FileStores) resource.SessionRecovery {
+	t.Helper()
+	owner, err := stores.Meta.GetRuntime("agent")
+	require.NoError(t, err)
+	return resource.SessionRecovery{RuntimeUID: owner.Metadata.UID}
 }
 
 func TestClientResumeOutcomeEvidence(t *testing.T) {
@@ -240,13 +270,14 @@ func TestClientResumeOutcomeEvidence(t *testing.T) {
 			_, err := st.Meta.CreateSession(resource.Session{
 				Metadata: resource.Metadata{Namespace: "demo", Name: tc.name},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-				Status:   resource.SessionStatus{State: events.Unknown, SessionID: tc.name},
+				Status:   resource.SessionStatus{State: events.Unknown, SessionID: clientTestSessionID(tc.name), NativeID: tc.name},
+				Recovery: setClientFixtureOwner(t, st),
 			})
 			require.NoError(t, err)
 			driver.mu.Lock()
 			driver.resumeErr = tc.failure
 			driver.mu.Unlock()
-			ref := resource.SessionRef{SessionID: tc.name}
+			ref := resource.SessionRef{SessionID: clientTestSessionID(tc.name)}
 			var result resource.SessionResumed
 			if tc.input {
 				input := runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
@@ -276,12 +307,17 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 		InitialInput: &initial,
 	}, &created))
 	require.NotNil(t, created.InitialInputReceipt)
-	require.Equal(t, "typed-create", created.InitialInputReceipt.Submission)
+	require.Equal(t, "typed-resume", created.InitialInputReceipt.Submission)
 	require.Equal(t, runtime.Bool(true), created.InitialInputReceipt.Acceptance.Sent)
 	driver.mu.Lock()
-	require.Len(t, driver.openInputs, 1)
-	require.NotNil(t, driver.openInputs[0].Content[0].Text)
-	require.Equal(t, "create input", driver.openInputs[0].Content[0].Text.Text)
+	require.Empty(t, driver.openInputs)
+	require.Len(t, driver.resumeInputs, 1)
+	require.Equal(t, created.Status.SessionID, driver.promptTargets[0].Status.SessionID)
+	require.Equal(t, created.Metadata.UID, driver.promptTargets[0].Metadata.UID)
+	require.Equal(t, created.InitialInputReceipt.InputID, driver.resumeInputs[0].InputID)
+	require.NotEmpty(t, created.InitialInputReceipt.InputID)
+	require.Equal(t, agent.UserInputPurposeUser, driver.resumeInputs[0].Purpose)
+	require.Equal(t, initial.Content, driver.resumeInputs[0].Content)
 	driver.mu.Unlock()
 
 	var byID resource.Session
@@ -298,7 +334,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	}, &second))
 	require.Equal(t, events.Unknown, second.Status.State)
 	driver.mu.Lock()
-	require.Equal(t, 1, driver.plainOpens)
+	require.Equal(t, 2, driver.plainOpens)
 	driver.mu.Unlock()
 
 	var firstPage resource.SessionPage
@@ -347,9 +383,11 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.NotNil(t, resumed.InitialInputReceipt)
 	require.Equal(t, "typed-resume", resumed.InitialInputReceipt.Submission)
 	driver.mu.Lock()
-	require.Len(t, driver.resumeInputs, 1)
-	require.NotNil(t, driver.resumeInputs[0].Content[0].Text)
-	require.Equal(t, "resume input", driver.resumeInputs[0].Content[0].Text.Text)
+	require.Len(t, driver.resumeInputs, 2)
+	require.Equal(t, resumed.InitialInputReceipt.InputID, driver.resumeInputs[1].InputID)
+	require.NotEmpty(t, resumed.InitialInputReceipt.InputID)
+	require.Equal(t, agent.UserInputPurposeUser, driver.resumeInputs[1].Purpose)
+	require.Equal(t, resumeInput.Content, driver.resumeInputs[1].Content)
 	driver.mu.Unlock()
 
 	event, err := events.NewEvent(events.EventBase{
@@ -463,7 +501,7 @@ func TestResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 		}},
 	}, &session))
 	ref := resource.SessionRef{SessionID: session.Status.SessionID}
-	input := runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
+	input := runtime.Input{InputID: uuid.NewString(), Purpose: agent.UserInputPurposeUser, Content: []events.ContentBlock{events.Text("new input")}}
 	for index, prompt := range []*string{new("one-time instruction"), new(""), nil} {
 		require.NoError(t, c.CloseSession(ctx, ref, nil))
 		var initial *runtime.Input
@@ -504,11 +542,12 @@ func TestClientResumeInputResults(t *testing.T) {
 	server, driver, st := newTypedSessionServer(t)
 	ws := newTestClient(t, websocketURL(server), "test-token")
 	t.Cleanup(func() { _ = ws.Close() })
-	ref := resource.SessionRef{SessionID: "resume-results"}
+	ref := resource.SessionRef{SessionID: clientTestSessionID("resume-results")}
 	_, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "results"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-		Status:   resource.SessionStatus{State: "offline", SessionID: ref.SessionID},
+		Status:   resource.SessionStatus{State: "offline", SessionID: ref.SessionID, NativeID: "resume-results"},
+		Recovery: setClientFixtureOwner(t, st),
 	})
 	require.NoError(t, err)
 	var result resource.SessionResumed
@@ -562,7 +601,7 @@ func TestClientSessionLastWorkStateReadback(t *testing.T) {
 		_, err := st.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: seed.name},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
+			Status:   resource.SessionStatus{SessionID: clientTestSessionID(seed.sessionID), NativeID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
 		})
 		require.NoError(t, err)
 	}
@@ -577,14 +616,14 @@ func TestClientSessionLastWorkStateReadback(t *testing.T) {
 
 	for _, seed := range seeds {
 		var byID resource.Session
-		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: seed.sessionID}, &byID))
+		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: clientTestSessionID(seed.sessionID)}, &byID))
 		require.Equal(t, seed.lastWorkState, byID.Status.LastWorkState)
 
 		var byName resource.Session
 		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{Namespace: "demo", Name: seed.name}, &byName))
 		require.Equal(t, seed.lastWorkState, byName.Status.LastWorkState)
 
-		require.Equal(t, seed.lastWorkState, listed[seed.sessionID])
+		require.Equal(t, seed.lastWorkState, listed[clientTestSessionID(seed.sessionID)])
 	}
 
 	var created resource.Session
@@ -596,16 +635,18 @@ func TestClientSessionLastWorkStateReadback(t *testing.T) {
 }
 
 func TestClientSessionLastWorkStateReuseClearsOmittedFields(t *testing.T) {
+	runningID, cleanID := clientTestSessionID("id-running"), clientTestSessionID("id-clean")
 	t.Run("get-reused-session-after-resume", func(t *testing.T) {
 		server, driver, st := newTypedSessionServer(t)
 		ws := newTestClient(t, websocketURL(server), "test-token")
 		t.Cleanup(func() { _ = ws.Close() })
 
-		ref := resource.SessionRef{SessionID: "id-running"}
+		ref := resource.SessionRef{SessionID: runningID}
 		_, err := st.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: "a-running", Annotations: map[string]string{"note": "initial"}},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: ref.SessionID, State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
+			Status:   resource.SessionStatus{SessionID: ref.SessionID, NativeID: "id-running", State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
+			Recovery: setClientFixtureOwner(t, st),
 		})
 		require.NoError(t, err)
 
@@ -623,7 +664,7 @@ func TestClientSessionLastWorkStateReuseClearsOmittedFields(t *testing.T) {
 			EventID:     uuid.NewString(),
 			Namespace:   "demo",
 			SessionName: "a-running",
-			SessionID:   ref.SessionID,
+			SessionID:   resumed.Status.NativeID,
 			Time:        time.Now().UTC(),
 		}, events.StateUpdate{State: events.Idle}, source)
 		require.NoError(t, err)
@@ -649,18 +690,18 @@ func TestClientSessionLastWorkStateReuseClearsOmittedFields(t *testing.T) {
 		_, err := st.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: "a-running", Annotations: map[string]string{"note": "stale"}},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: "id-running", State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
+			Status:   resource.SessionStatus{SessionID: runningID, NativeID: "id-running", State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
 		})
 		require.NoError(t, err)
 		_, err = st.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: "b-clean"},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: "id-clean", State: "offline"},
+			Status:   resource.SessionStatus{SessionID: cleanID, NativeID: "id-clean", State: "offline"},
 		})
 		require.NoError(t, err)
 
 		var found resource.Session
-		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: "id-running"}, &found))
+		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: runningID}, &found))
 		require.Equal(t, events.Running, found.Status.LastWorkState)
 		require.NotEmpty(t, found.Status.Reason)
 		require.Equal(t, "stale", found.Metadata.Annotations["note"])
@@ -669,11 +710,11 @@ func TestClientSessionLastWorkStateReuseClearsOmittedFields(t *testing.T) {
 		var operation *runtime.OperationError
 		require.ErrorAs(t, err, &operation)
 		require.Equal(t, "not_found", operation.Code)
-		require.Equal(t, "id-running", found.Status.SessionID)
+		require.Equal(t, runningID, found.Status.SessionID)
 		require.Equal(t, events.Running, found.Status.LastWorkState)
 
-		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: "id-clean"}, &found))
-		require.Equal(t, "id-clean", found.Status.SessionID)
+		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: cleanID}, &found))
+		require.Equal(t, cleanID, found.Status.SessionID)
 		require.Empty(t, found.Status.LastWorkState)
 		require.Empty(t, found.Status.Reason)
 		require.Nil(t, found.Metadata.Annotations)
@@ -687,13 +728,13 @@ func TestClientSessionLastWorkStateReuseClearsOmittedFields(t *testing.T) {
 		_, err := st.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: "a-running"},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: "id-running", State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
+			Status:   resource.SessionStatus{SessionID: runningID, NativeID: "id-running", State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
 		})
 		require.NoError(t, err)
 		_, err = st.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: "b-clean"},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: "id-clean", State: "offline"},
+			Status:   resource.SessionStatus{SessionID: cleanID, NativeID: "id-clean", State: "offline"},
 		})
 		require.NoError(t, err)
 

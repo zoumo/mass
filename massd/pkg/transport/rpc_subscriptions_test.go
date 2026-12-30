@@ -390,7 +390,9 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 				publishErr = broadcast.Publish(marker)
 			}
 		})
-		return []events.SessionEvent{pending}, true, publishErr
+		nativePending := pending
+		nativePending.SessionID = fixture.nativeID
+		return []events.SessionEvent{nativePending}, true, publishErr
 	}
 	fixture.driver.mu.Unlock()
 	conn := sessionWorkRPCConn(t, fixture)

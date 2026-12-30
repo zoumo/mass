@@ -132,7 +132,7 @@ func newContextUsageService(t *testing.T, meta metastore.MetaStore, history serv
 	})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: session.Status.SessionID}
-	require.NoError(t, driver.send(t, ref, events.StateUpdate{State: events.Idle}, driver.currentSource()))
+	require.NoError(t, driver.send(t, events.StateUpdate{State: events.Idle}, driver.currentSource()))
 	require.Eventually(t, func() bool {
 		current, readErr := svc.GetSession(ref)
 		return readErr == nil && current.Status.State == events.Idle
@@ -140,13 +140,13 @@ func newContextUsageService(t *testing.T, meta metastore.MetaStore, history serv
 	return svc, driver, ref
 }
 
-func (d *contextUsageDriver) send(t *testing.T, ref resource.SessionRef, payload events.Payload, source events.Source) error {
+func (d *contextUsageDriver) send(t *testing.T, payload events.Payload, source events.Source) error {
 	t.Helper()
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     newUUID(t),
 		Namespace:   "one",
 		SessionName: "demo",
-		SessionID:   ref.SessionID,
+		SessionID:   contextUsageSessionID,
 		Time:        time.Now().UTC(),
 	}, payload, source)
 	if err != nil {
@@ -293,6 +293,7 @@ func TestContextUsageProjectionAcrossBothBackends(t *testing.T) {
 			broadcast, err := svc.EventBroadcast(ref)
 			require.NoError(t, err)
 			injected := contextEvent(t, usagePayload(availableContext(400, at.Add(time.Second)), nil, nil), events.Source{}, nil)
+			injected.SessionID = ref.SessionID
 			require.NoError(t, broadcast.Publish(injected))
 			readUsageEvent(t, sub, injected.EventID)
 			current, err = svc.GetSession(ref)
@@ -308,7 +309,10 @@ func TestContextUsageProjectionAcrossBothBackends(t *testing.T) {
 				return err
 			})
 			require.Len(t, page.Events, 1)
-			require.IsType(t, events.UserMessage{}, page.Events[0].Payload())
+			messageRow, ok := page.Events[0].Payload().(agent.DialogueUser)
+			require.True(t, ok)
+			require.Equal(t, []events.ContentBlock{events.Text("hello")}, messageRow.Content)
+			require.Equal(t, ref.SessionID, page.Events[0].SessionID)
 			for _, event := range page.Events {
 				require.NotEqual(t, string(agent.EventSessionUsageUpdate), event.Type())
 			}
@@ -390,9 +394,9 @@ func TestContextUsageUnknownEOFAndRestartAcrossBothBackends(t *testing.T) {
 			svc, driver, ref := newContextUsageService(t, meta, history)
 			defer shutdownContextUsage(t, svc, true)
 			at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), driver.currentSource()))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(120, at), nil, nil), driver.currentSource()))
 			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool { return usage.UsedTokens != nil })
-			require.NoError(t, driver.send(t, ref, usagePayload(&agent.ContextUsagePayload{
+			require.NoError(t, driver.send(t, usagePayload(&agent.ContextUsagePayload{
 				State: agent.ContextUsageUnknown, ObservedAt: at.Add(time.Minute),
 			}, nil, nil), driver.currentSource()))
 			current := waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
@@ -410,7 +414,7 @@ func TestContextUsageUnknownEOFAndRestartAcrossBothBackends(t *testing.T) {
 			svc, driver, ref := newContextUsageService(t, meta, history)
 			defer shutdownContextUsage(t, svc, false)
 			at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), driver.currentSource()))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(120, at), nil, nil), driver.currentSource()))
 			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 				return usage.Freshness == resource.ContextUsageFresh
 			})
@@ -427,7 +431,7 @@ func TestContextUsageUnknownEOFAndRestartAcrossBothBackends(t *testing.T) {
 			meta, history := openContextUsageBackend(t, dir, name)
 			svc, driver, ref := newContextUsageService(t, meta, history)
 			at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), driver.currentSource()))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(120, at), nil, nil), driver.currentSource()))
 			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 				return usage.Freshness == resource.ContextUsageFresh
 			})
@@ -477,7 +481,7 @@ func TestContextUsageConflictRevalidatesBothBackends(t *testing.T) {
 			svc, driver, ref := newContextUsageService(t, wrapped, history)
 			defer shutdownContextUsage(t, svc, true)
 			at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), tokenTurn("once", 100), nil), driver.currentSource()))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(120, at), tokenTurn("once", 100), nil), driver.currentSource()))
 			current := waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 				return usage.Freshness == resource.ContextUsageFresh
 			})
@@ -600,7 +604,7 @@ func TestContextUsageReadDoesNotAdoptOldSnapshotAfterRebind(t *testing.T) {
 
 				oldAt := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 				oldSource := driver.currentSource()
-				require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, oldAt), nil, nil), oldSource))
+				require.NoError(t, driver.send(t, usagePayload(availableContext(120, oldAt), nil, nil), oldSource))
 				waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 					return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 120
 				})
@@ -643,7 +647,7 @@ func TestContextUsageReadDoesNotAdoptOldSnapshotAfterRebind(t *testing.T) {
 				require.False(t, oldSource.SameRun(newSource))
 
 				newAt := oldAt.Add(time.Minute)
-				require.NoError(t, driver.send(t, ref, usagePayload(availableContext(240, newAt), nil, nil), newSource))
+				require.NoError(t, driver.send(t, usagePayload(availableContext(240, newAt), nil, nil), newSource))
 				waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 					return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 240
 				})
@@ -700,14 +704,14 @@ func TestContextUsageUncertainWriteDoesNotProveFreshness(t *testing.T) {
 
 			source := driver.currentSource()
 			firstAt := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, firstAt), nil, nil), source))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(120, firstAt), nil, nil), source))
 			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 				return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 120
 			})
 
 			uncertain.armed.Store(true)
 			secondAt := firstAt.Add(time.Minute)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(240, secondAt), nil, nil), source))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(240, secondAt), nil, nil), source))
 			require.Eventually(t, func() bool {
 				current, err := svc.GetSession(ref)
 				return err == nil && current.Status.ContextUsage != nil &&
@@ -718,7 +722,7 @@ func TestContextUsageUncertainWriteDoesNotProveFreshness(t *testing.T) {
 			require.Equal(t, resource.ContextUsageStale, current.Status.ContextUsage.Freshness)
 
 			thirdAt := secondAt.Add(time.Minute)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(360, thirdAt), nil, nil), source))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(360, thirdAt), nil, nil), source))
 			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 				return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 360
 			})
@@ -737,13 +741,13 @@ func TestContextUsageIdenticalUncertainWriteKeepsObservableFreshness(t *testing.
 
 			source := driver.currentSource()
 			at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), source))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(120, at), nil, nil), source))
 			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 				return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 120
 			})
 
 			uncertain.armed.Store(true)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), source))
+			require.NoError(t, driver.send(t, usagePayload(availableContext(120, at), nil, nil), source))
 			select {
 			case <-uncertain.committed:
 			case <-time.After(3 * time.Second):

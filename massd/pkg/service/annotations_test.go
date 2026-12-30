@@ -74,6 +74,14 @@ func (d *metadataConfigDriver) ValidateInitialInput(input runtime.Input) error {
 	return runtime.ValidateInput(input)
 }
 
+func (d *metadataConfigDriver) SendPrompt(_ context.Context, _ string, _ runtime.Input) (runtime.InputReceipt, error) {
+	return runtime.InputReceipt{
+		Submission: "initial-input",
+		Result:     agent.InputApplied,
+		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)},
+	}, nil
+}
+
 func (d *metadataConfigDriver) OpenSessionWithInput(ctx context.Context, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
 	native, err := d.defaultsDriver.OpenSession(ctx, address, spec)
 	if err != nil {
@@ -206,7 +214,7 @@ func TestCreateSessionSharedMetadataAndInitialTitle(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, annotations, created.Metadata.Annotations)
 	require.Equal(t, labels, created.Metadata.Labels)
-	require.Equal(t, []titleWrite{{created.Status.SessionID, " 初始 标题 "}}, driver.titles)
+	require.Equal(t, []titleWrite{{created.Status.NativeID, " 初始 标题 "}}, driver.titles)
 
 	read, err := svc.GetSession(resource.SessionRef{SessionID: created.Status.SessionID})
 	require.NoError(t, err)
@@ -335,7 +343,7 @@ func TestSetConfigTitlePersistsOnlyAfterNativeAcceptance(t *testing.T) {
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: created.Status.SessionID}
 	driver.titleCheck = func(_ context.Context, id, title string) error {
-		if id != ref.SessionID || title != " 新 标题 " {
+		if id != created.Status.NativeID || title != " 新 标题 " {
 			return errors.New("unexpected native title request")
 		}
 		saved, err := svc.GetSession(ref)

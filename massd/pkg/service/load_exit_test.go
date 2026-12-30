@@ -79,14 +79,14 @@ func TestStopRuntimeRetainsLoadExitPublicationFailure(t *testing.T) {
 	// The cleanup call observes the exit even though its initial probe and
 	// the paused watcher have not supplied any exit evidence.
 	defer close(driver.watcherReady)
-	ref := resource.SessionRef{SessionID: id}
-	startLoadWithPausedExitWatcher(t, ctx, svc, driver)
+	accepted := startLoadWithPausedExitWatcher(t, ctx, svc, driver)
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	publicationErr := errors.New("required load publication fails")
 	broadcast, err := svc.EventBroadcast(ref)
 	require.NoError(t, err)
 	require.NoError(t, broadcast.AddHandler(&waitForLoadExitPublication{err: publicationErr, exited: driver.exit}))
 	svc.mu.Lock()
-	l := svc.runs["agent"].lanes[id]
+	l := svc.runs["agent"].lanes[ref.SessionID]
 	svc.mu.Unlock()
 	t.Cleanup(func() {
 		svc.mu.Lock()
@@ -128,7 +128,7 @@ func TestHistoryLoadExitRecordedByCleanupStillAllowsWatcherSettlement(t *testing
 	unblock := sync.OnceFunc(func() { close(driver.watcherReady) })
 	defer unblock()
 	accepted := startLoadWithPausedExitWatcher(t, ctx, svc, driver)
-	ref := resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	_, err := svc.CancelHistoryLoad(ctx, ref, accepted.LoadID)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -189,14 +189,16 @@ func TestHistoryLoadCleanupSettlesExitWithoutWatcher(t *testing.T) {
 			unblock := sync.OnceFunc(func() { close(driver.watcherReady) })
 			defer unblock()
 			close(driver.exit)
-			ref := resource.SessionRef{SessionID: id}
+			var ref resource.SessionRef
 			if driver.exitBeforeStarted {
-				_, err := svc.LoadSession(ctx, resource.SessionLoad{
+				accepted, err := svc.LoadSession(ctx, resource.SessionLoad{
 					Metadata: resource.Metadata{Namespace: "one", Name: "original"}, RuntimeRef: "agent", SessionID: id, Cwd: t.TempDir(),
 				})
 				require.NoError(t, err)
+				ref.SessionID = accepted.Session.Status.SessionID
 			} else {
 				accepted := startLoadWithPausedExitWatcher(t, ctx, svc, driver.loadExitDriver)
+				ref.SessionID = accepted.Session.Status.SessionID
 				_, err := svc.CancelHistoryLoad(ctx, ref, accepted.LoadID)
 				require.NoError(t, err)
 			}

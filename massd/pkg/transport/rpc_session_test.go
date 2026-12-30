@@ -533,19 +533,31 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	fixture.driver.mu.Unlock()
 }
 
+func rpcTestSessionID(nativeID string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(nativeID)).String()
+}
+
+func rpcFixtureOwner(t *testing.T, fixture *sessionRPCFixture) resource.SessionRecovery {
+	t.Helper()
+	owner, err := fixture.store.Meta.GetRuntime("agent")
+	require.NoError(t, err)
+	return resource.SessionRecovery{RuntimeUID: owner.Metadata.UID}
+}
+
 func TestRPCSessionHistoryDirection(t *testing.T) {
+	sessionID := rpcTestSessionID("history")
 	fixture := newSessionRPCFixture(t, false)
 	_, err := fixture.store.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "history"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-		Status:   resource.SessionStatus{SessionID: "history", State: events.SessionState("offline")},
+		Status:   resource.SessionStatus{SessionID: sessionID, NativeID: "history", State: events.SessionState("offline")},
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "legacy-empty", "session/history", `{"session":{"sessionId":"history"}}`)
+	sendCall(t, conn, "legacy-empty", "session/history", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
 	legacy := readRPC(t, conn)
 	require.Nil(t, legacy.Error)
 	require.JSONEq(t, `{"events":[],"syncedEventId":null}`, string(legacy.Result))
@@ -554,7 +566,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	readPage := func(request string) store.HistoryPage {
 		t.Helper()
 		pageID++
-		sendCall(t, conn, fmt.Sprintf("history-%d", pageID), "session/history", `{"session":{"sessionId":"history"},"query":`+request+`}`)
+		sendCall(t, conn, fmt.Sprintf("history-%d", pageID), "session/history", fmt.Sprintf(`{"session":{"sessionId":%q},"query":%s}`, sessionID, request))
 		response := readRPC(t, conn)
 		require.Nil(t, response.Error)
 		var page store.HistoryPage
@@ -568,15 +580,15 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	facts := make([]events.SessionEvent, 2)
 	for i := range facts {
 		facts[i], err = events.NewEvent(events.EventBase{
-			EventID: uuid.NewString(), Namespace: "demo", SessionName: "history", SessionID: "history",
+			EventID: uuid.NewString(), Namespace: "demo", SessionName: "history", SessionID: sessionID,
 			ItemID: fmt.Sprintf("history-%d", i), Time: time.Unix(100, 0).UTC(),
 		}, events.AgentMessage{MessageID: "history", Content: []events.ContentBlock{events.Text("stored")}}, events.NewSource())
 		require.NoError(t, err)
 	}
-	_, err = fixture.store.Events.Append("history", facts)
+	_, err = fixture.store.Events.Append(sessionID, facts)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		progress, err := fixture.store.Events.GetSyncProgress("history")
+		progress, err := fixture.store.Events.GetSyncProgress(sessionID)
 		return err == nil && progress != nil && *progress == facts[1].EventID
 	}, 3*time.Second, 10*time.Millisecond)
 
@@ -593,10 +605,10 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	require.NotEmpty(t, desc.Next)
 	revision := facts[0]
 	revision.EventID = uuid.NewString()
-	_, err = fixture.store.Events.Append("history", []events.SessionEvent{revision})
+	_, err = fixture.store.Events.Append(sessionID, []events.SessionEvent{revision})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		progress, err := fixture.store.Events.GetSyncProgress("history")
+		progress, err := fixture.store.Events.GetSyncProgress(sessionID)
 		return err == nil && progress != nil && *progress == revision.EventID
 	}, 3*time.Second, 10*time.Millisecond)
 	tail := readPage(fmt.Sprintf(`{"order":"asc","after":%q}`, asc.ResumeAfter))
@@ -608,7 +620,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	require.Empty(t, older.ResumeAfter)
 
 	sendCall(t, conn, "wrong-direction", "session/history",
-		fmt.Sprintf(`{"session":{"sessionId":"history"},"query":{"order":"asc","after":%q}}`, desc.Next))
+		fmt.Sprintf(`{"session":{"sessionId":%q},"query":{"order":"asc","after":%q}}`, sessionID, desc.Next))
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
 }
 
@@ -620,13 +632,14 @@ func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 	_, err := fixture.store.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "detached"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-		Status:   resource.SessionStatus{SessionID: "detached", State: events.Unknown},
+		Status:   resource.SessionStatus{SessionID: rpcTestSessionID("detached"), NativeID: "detached", State: events.Unknown},
+		Recovery: rpcFixtureOwner(t, fixture),
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "resume", "session/resume", `{"session":{"sessionId":"detached"}}`)
+	sendCall(t, conn, "resume", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, rpcTestSessionID("detached")))
 	response := readRPC(t, conn)
 	requireRPCError(t, response, -32000, `"resume"`, runtime.ResumeReasonRecoveryMaterialMissing)
 	require.Empty(t, response.Result)
@@ -944,7 +957,8 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 			original, err := f.store.Meta.CreateSession(resource.Session{
 				Metadata: resource.Metadata{Namespace: "demo", Name: "shared"},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir(), SystemPrompt: "saved"}},
-				Status:   resource.SessionStatus{SessionID: "shared-id", State: initial},
+				Status:   resource.SessionStatus{SessionID: rpcTestSessionID("shared-id"), NativeID: "shared-id", State: initial},
+				Recovery: rpcFixtureOwner(t, f),
 			})
 			require.NoError(t, err)
 			ref := resource.SessionRef{SessionID: original.Status.SessionID}
@@ -958,7 +972,7 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 					return err == nil && r.Status.State == state
 				}, 3*time.Second, time.Millisecond)
 			}
-			const byID = `{"session":{"sessionId":"shared-id"},"input":{"systemPrompt":"first"}}`
+			byID := fmt.Sprintf(`{"session":{"sessionId":%q},"input":{"systemPrompt":"first"}}`, ref.SessionID)
 			const byName = `{"session":{"namespace":"demo","name":"shared"},"input":{"systemPrompt":"ignored"}}`
 			requestID := 0
 			batch := func() {
@@ -992,7 +1006,7 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 			d.mu.Unlock()
 			for _, state := range []events.SessionState{events.Idle, events.Running, events.RequiresAction} {
 				event, err := events.NewEvent(events.EventBase{
-					EventID: uuid.NewString(), Namespace: "demo", SessionName: "shared", SessionID: ref.SessionID, Time: time.Now().UTC(),
+					EventID: uuid.NewString(), Namespace: "demo", SessionName: "shared", SessionID: original.Status.NativeID, Time: time.Now().UTC(),
 				}, events.StateUpdate{State: state}, source)
 				require.NoError(t, err)
 				require.NoError(t, d.pipe.Send(t.Context(), event))
@@ -1040,13 +1054,14 @@ func TestRPCConcurrentResumeInput(t *testing.T) {
 	original, err := f.store.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "shared"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: "shared-id", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: rpcTestSessionID("shared-id"), NativeID: "shared-id", State: "offline"},
+		Recovery: rpcFixtureOwner(t, f),
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, f.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "reject", "session/resume", `{"session":{"sessionId":"shared-id"},"input":{"initialInput":{"content":[{"type":"text","text":"reject"}]}}}`)
+	sendCall(t, conn, "reject", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q},"input":{"initialInput":{"content":[{"type":"text","text":"reject"}]}}}`, original.Status.SessionID))
 	require.Eventually(t, func() bool {
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -1097,7 +1112,7 @@ func TestRPCSessionLastWorkStateReadback(t *testing.T) {
 		_, err := fixture.store.Meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "demo", Name: seed.name},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
+			Status:   resource.SessionStatus{SessionID: rpcTestSessionID(seed.sessionID), NativeID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
 		})
 		require.NoError(t, err)
 	}
@@ -1126,7 +1141,7 @@ func TestRPCSessionLastWorkStateReadback(t *testing.T) {
 			id     string
 			params string
 		}{
-			{id: "get-id-" + seed.name, params: fmt.Sprintf(`{"session":{"sessionId":%q}}`, seed.sessionID)},
+			{id: "get-id-" + seed.name, params: fmt.Sprintf(`{"session":{"sessionId":%q}}`, rpcTestSessionID(seed.sessionID))},
 			{id: "get-name-" + seed.name, params: fmt.Sprintf(`{"session":{"namespace":"demo","name":%q}}`, seed.name)},
 		} {
 			sendCall(t, conn, ref.id, "session/get", ref.params)
@@ -1153,7 +1168,7 @@ func TestRPCSessionLastWorkStateReadback(t *testing.T) {
 
 	wantByID := make(map[string]events.SessionState, len(seeds))
 	for _, seed := range seeds {
-		wantByID[seed.sessionID] = seed.lastWorkState
+		wantByID[rpcTestSessionID(seed.sessionID)] = seed.lastWorkState
 	}
 	for i, item := range page.Items {
 		want := wantByID[item.Status.SessionID]

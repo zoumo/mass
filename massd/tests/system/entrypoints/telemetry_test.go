@@ -27,6 +27,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/replay"
 )
 
@@ -191,7 +192,7 @@ func TestMassdOpenTelemetry(t *testing.T) {
 			s := &entrypointSuite{coldRuntime: true}
 			s.SetT(t)
 			s.SetupTest()
-			s.basic(tc.provider)
+			s.basic(tc.provider, fixture.CodexFullCatchUp)
 		})
 	}
 }

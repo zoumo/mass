@@ -273,7 +273,7 @@ func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 
 	var prompt runtime.InputReceipt
 	require.NoError(t, wsClient.SendPrompt(t.Context(), fixture.ref, runtime.Input{
-		Content: []events.ContentBlock{events.Text("hello")},
+		InputID: "client-work-input", Content: []events.ContentBlock{events.Text("hello")},
 	}, &prompt))
 	require.Equal(t, "typed-input", prompt.Submission)
 	require.Nil(t, prompt.Acceptance.Sent)
@@ -281,11 +281,13 @@ func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 	require.Nil(t, prompt.Acceptance.NativeRecorded)
 	encoded, err := json.Marshal(prompt)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"submission":"typed-input","result":"","acceptance":{"nativeAccepted":false}}`, string(encoded))
+	require.JSONEq(t, `{"inputId":"client-work-input","submission":"typed-input","result":"","acceptance":{"nativeAccepted":false}}`, string(encoded))
 	inputs := fixture.driver.promptInputState()
 	require.Len(t, inputs, 1)
 	require.NotNil(t, inputs[0].Content[0].Text)
 	require.Equal(t, "hello", inputs[0].Content[0].Text.Text)
+	require.Equal(t, prompt.InputID, inputs[0].InputID)
+	require.Equal(t, agent.UserInputPurposeUser, inputs[0].Purpose)
 
 	var nullReceipt runtime.InteractionReceipt
 	nameRef := resource.SessionRef{Namespace: "demo", Name: "typed-work"}

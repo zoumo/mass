@@ -184,7 +184,7 @@ func (s *entrypointSuite) open(kind, mode string) (resource.SessionRef, resource
 func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.SessionRef, resource.Session, string) {
 	path, work := fixture.NativeScenario(s.T(), kind, mode)
 	if kind == "codex" && mode == "basic" {
-		path = fixture.ExpectCodexUserAttempts(s.T(), path, false)
+		path = fixture.ExpectCodexUserAttempts(s.T(), path, fixture.CodexNoCatchUp)
 	}
 	if kind == "claude" && filepath.Base(bin) == "claude-linked-replay" {
 		path = fixture.ReplaceClaudeScenarioSessionID(s.T(), path, "55555555-5555-4555-8555-555555555555")
@@ -355,7 +355,7 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 	return nil
 }
 
-func (s *entrypointSuite) basic(kind string) {
+func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp) {
 	bin := mock
 	if kind == "claude" {
 		// Preserve executable identity across recovery; this synthetic peer
@@ -400,7 +400,7 @@ func (s *entrypointSuite) basic(kind string) {
 	if kind == "claude" {
 		resumePath = fixture.ReplaceClaudeScenarioSessionID(s.T(), resumePath, original.Status.NativeID)
 	} else {
-		resumePath = fixture.ExpectCodexUserAttempts(s.T(), resumePath, true)
+		resumePath = fixture.ExpectCodexUserAttempts(s.T(), resumePath, catchUp)
 	}
 	if s.coldRuntime {
 		resumePath = withPromptTraceScenario(s.T(), resumePath, kind)
@@ -446,7 +446,11 @@ func (s *entrypointSuite) basic(kind string) {
 		live := s.readWork(ref, "continue", false, scan)
 		if kind == "codex" {
 			var recovered int
+			var gaps []events.HistoryCoverage
 			for _, event := range live {
+				if gap, ok := event.Payload().(events.HistoryCoverage); ok {
+					gaps = append(gaps, gap)
+				}
 				if row, ok := event.Payload().(agent.DialogueUser); ok {
 					s.False(row.TurnID == "turn-1" && row.NativeItemID == "user-1", "a recovered overlap must not republish")
 					if row.NativeItemID == "user-remote" {
@@ -454,7 +458,13 @@ func (s *entrypointSuite) basic(kind string) {
 					}
 				}
 			}
-			s.Equal(1, recovered)
+			if catchUp == fixture.CodexMissingPage {
+				s.Zero(recovered, "an unverified page must not claim the missed occurrence")
+				s.Equal([]events.HistoryCoverage{{Status: agent.HistoryCoverageGap, Reason: "missing_exhaustion_evidence"}}, gaps)
+			} else {
+				s.Equal(1, recovered)
+				s.Equal([]events.HistoryCoverage{{Status: agent.HistoryCoverageGap, Reason: "delivery_boundary_unverified"}}, gaps)
+			}
 		}
 	}
 	after := s.history(ref)
@@ -471,8 +481,13 @@ func (s *entrypointSuite) basic(kind string) {
 				}
 			}
 		}
-		s.Equal(2, hello, "the old overlap is the same event; the external same-text item is separate")
-		s.Equal(1, recovered, "the missed observation is recovered without submitting another request")
+		if catchUp == fixture.CodexMissingPage {
+			s.Equal(1, hello, "the existing occurrence survives the incomplete catch-up")
+			s.Zero(recovered)
+		} else {
+			s.Equal(2, hello, "the old overlap is the same event; the external same-text item is separate")
+			s.Equal(1, recovered, "the missed observation is recovered without submitting another request")
+		}
 	}
 	s.call("session.close", workflowParams{Session: ref}, nil)
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
@@ -485,9 +500,11 @@ func (s *entrypointSuite) basic(kind string) {
 	s.T().Log("PASS synthetic no-input identity, independent input, live chunks, persisted complete facts, filtering/pagination, unsubscribe isolation, close/stop/same-ID resume and fresh input via product CLI/JSON-RPC subscriptions")
 }
 
-func (s *entrypointSuite) TestCodexBasicRecovery() { s.basic("codex") }
+func (s *entrypointSuite) TestCodexBasicRecovery() { s.basic("codex", fixture.CodexFullCatchUp) }
 
-func (s *entrypointSuite) TestClaudeBasicRecovery() { s.basic("claude") }
+func (s *entrypointSuite) TestCodexMissingHistoryPage() { s.basic("codex", fixture.CodexMissingPage) }
+
+func (s *entrypointSuite) TestClaudeBasicRecovery() { s.basic("claude", fixture.CodexNoCatchUp) }
 
 func (s *entrypointSuite) question(kind string) {
 	ref, _, _ := s.open(kind, "question")
