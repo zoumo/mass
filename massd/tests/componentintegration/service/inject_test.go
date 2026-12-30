@@ -245,7 +245,7 @@ func waitForInjectIdleTimer(t *testing.T, svc *service.Service, d *injectWorkDri
 	t.Helper()
 	state := events.Idle
 	d.state.Store(&agent.SessionStatus{State: state})
-	idle, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "context", SessionID: ref.SessionID, Time: time.Now()}, events.StateUpdate{State: state}, d.Source)
+	idle, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "context", SessionID: mustSession(t, svc, ref).Status.NativeID, Time: time.Now()}, events.StateUpdate{State: state}, d.Source)
 	require.NoError(t, err)
 	require.NoError(t, d.Pipe.Send(t.Context(), idle))
 	require.Eventually(t, func() bool {
@@ -445,6 +445,8 @@ func testDeferredIdleRearm(t *testing.T, prompt bool, promptReceipt runtime.Inpu
 	if prompt {
 		receipt, err := svc.SendPrompt(t.Context(), ref, input)
 		require.ErrorIs(t, err, promptErr)
+		require.NoError(t, uuid.Validate(receipt.InputID))
+		promptReceipt.InputID = receipt.InputID
 		require.Equal(t, promptReceipt, receipt)
 		require.Zero(t, clock.Active(), "the Answer still holds admission")
 	}

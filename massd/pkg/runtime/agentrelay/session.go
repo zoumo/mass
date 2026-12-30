@@ -158,6 +158,12 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		native, err = core.provider.Open(dispatch, options)
 	case request.OverridePrompt && core.options.Override != nil:
 		native, err = core.options.Override(dispatch, resume)
+	case request.RecoverHistory:
+		if provider, ok := core.provider.(agent.CoverageCore); ok {
+			native, err = provider.ResumeWithCoverage(dispatch, agent.RecoveryOptions{ResumeOptions: resume, Anchor: request.HistoryAnchor})
+		} else {
+			native, err = core.provider.Resume(dispatch, resume)
+		}
 	default:
 		native, err = core.provider.Resume(dispatch, resume)
 	}
@@ -186,6 +192,14 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		return info, errors.Join(runtime.ErrResourcesReleased, cause)
 	}
 	info = runtime.SessionInfo{SessionID: id, Source: session.source, Capabilities: native.Capabilities(), EffectiveTools: native.EffectiveTools()}
+	if recovered, ok := native.(agent.RecoverableSession); ok {
+		report := recovered.Coverage()
+		info.HistoryCoverage = &report
+	} else if request.ResumeID != "" && request.RecoverHistory && request.LoadID == "" {
+		info.HistoryCoverage = &agent.HistoryCoverageReport{
+			Status: agent.HistoryCoverageUnknown, GapReason: "delivery_boundary_unverified",
+		}
+	}
 	var replay *ReplayConfig
 	if request.LoadID != "" {
 		source := native.(agent.ReplaySession).ReplaySource()

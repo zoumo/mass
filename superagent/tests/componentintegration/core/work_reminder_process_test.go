@@ -68,7 +68,7 @@ func startReminderWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Pr
 	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req)
 	b := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	first := peer.next(t, "turn/start")
-	require.Equal(t, b.SessionID, first.session)
+	require.Equal(t, peer.nativeID(t, b.SessionID), first.session)
 	decodeInternalBatch(t, first, work.SessionBinding.StartEventID)
 	return work, b, first
 }
@@ -106,7 +106,7 @@ func checkReminderCall(t *testing.T, peer *nativeSubmitPeer, b sessionpkg.Sessio
 	require.NotEmpty(t, observed.ReminderEventID)
 	require.Equal(t, observed.ReminderEventID, observed.Reminder.ID)
 	call := peer.next(t, "turn/start")
-	require.Equal(t, b.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, b.SessionID), call.session)
 	ev := decodeInternalBatch(t, call, observed.ReminderEventID)[0]
 	require.Equal(t, replyReminder, ev.Kind)
 	require.Contains(t, call.text, "Your session appears to have gone idle, and Core has not received a reply for the current request.")
@@ -169,7 +169,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 	corefixture.WriteFile(t, release, "")
 	second := peer.next(t, "turn/start")
-	require.Equal(t, b.SessionID, second.session)
+	require.Equal(t, peer.nativeID(t, b.SessionID), second.session)
 	decodeInternalBatch(t, second, update.NotificationEventID)
 	require.Equal(t, reply, submitObservationReply(t, f, p, b, "Finished the first request"))
 	first.end("work-one")
@@ -181,7 +181,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
 	nextNativeMethod(t, sub, "turn/started", agent.EventSessionStateUpdate)
 
-	second.notify("thread/started", map[string]any{"thread": map[string]string{"id": "child", "parentThreadId": b.SessionID}})
+	second.notify("thread/started", map[string]any{"thread": map[string]string{"id": "child", "parentThreadId": second.session}})
 	child := second
 	child.session = "child"
 	child.completeTurn("child-work")
@@ -201,7 +201,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
 
 	second.notify("item/completed", map[string]any{
-		"threadId":      b.SessionID,
+		"threadId":      second.session,
 		"turnId":        "work-two",
 		"completedAtMs": time.Now().UnixMilli(),
 		"item":          map[string]string{"type": "futureNativeItem", "id": "future-1"},
@@ -218,7 +218,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	require.Equal(t, "work-two", ev.Meta["codex"].(map[string]any)["turnId"])
 
 	second.notify("thread/status/changed", map[string]any{
-		"threadId": b.SessionID, "status": map[string]any{"type": "active", "activeFlags": []string{"waitingOnApproval"}},
+		"threadId": second.session, "status": map[string]any{"type": "active", "activeFlags": []string{"waitingOnApproval"}},
 	})
 	waiting := nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
 	require.Equal(t, events.RequiresAction, waiting.Payload().(events.StateUpdate).State)
@@ -261,7 +261,7 @@ func TestSharedTurnIdleReminderAfterLateReceipt(t *testing.T) {
 			sub := watchNative(t, massd, binding)
 			start := func(id string) {
 				call.active()
-				call.notify("turn/started", map[string]any{"threadId": binding.SessionID, "turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}})
+				call.notify("turn/started", map[string]any{"threadId": call.session, "turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}})
 				nextNativeMethod(t, sub, "turn/started", agent.EventSessionStateUpdate)
 			}
 			start("X")
@@ -342,7 +342,7 @@ func TestReplyReminderNativeBurstBeforeReceipt(t *testing.T) {
 	for i := range 33 {
 		delta := fmt.Sprintf("step-%02d", i)
 		first.notify("item/plan/delta", map[string]any{
-			"threadId": b.SessionID,
+			"threadId": first.session,
 			"turnId":   workID,
 			"itemId":   "work-plan",
 			"delta":    delta,
@@ -518,7 +518,7 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 				require.NoError(t, json.Unmarshal(body, &status))
 				require.Zero(t, status.Core.UnknownStops)
 				require.Nil(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID).Close)
-				oldAuth, ok := peer.nativeAuth.Load(b.SessionID)
+				oldAuth, ok := peer.nativeAuth.Load(peer.nativeID(t, b.SessionID))
 				require.True(t, ok && oldAuth == "Bearer "+token)
 				request := corefixture.StartRequest("again", done.Ticket)
 				tool := "reopen_ticket"
@@ -578,7 +578,7 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 func deliverReminderTestReply(t *testing.T, p *corefixture.Process, peer *nativeSubmitPeer, issue sessionpkg.SessionBinding) {
 	t.Helper()
 	reply := peer.next(t, "turn/start")
-	require.Equal(t, issue.SessionID, reply.session)
+	require.Equal(t, peer.nativeID(t, issue.SessionID), reply.session)
 	ev := decodeInternalBatch(t, reply)[0]
 	require.Equal(t, "ticket_reply", ev.Kind)
 	reply.answer <- nativeSubmitAnswer{workID: "review-ticket-reply", complete: true}
@@ -677,23 +677,7 @@ func recordRunningTicketInput(t *testing.T, mass *client.Client, b sessionpkg.Se
 	const stage = "internal_event_before_settlement"
 	call.answer <- nativeSubmitAnswer{workID: id}
 	waitWorkGate(t, gate, stage)
-	call.notify("item/completed", map[string]any{
-		"threadId": call.session, "turnId": id, "completedAtMs": time.Now().UnixMilli(),
-		"item": map[string]any{"type": "userMessage", "id": id, "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
-	})
-	require.Eventually(t, func() bool {
-		var page store.HistoryPage
-		if mass.History(t.Context(), resource.SessionRef{SessionID: b.SessionID}, store.HistoryQuery{Limit: 20}, &page) != nil {
-			return false
-		}
-		for _, event := range page.Events {
-			m, ok := event.Payload().(events.UserMessage)
-			if ok && len(m.Content) == 1 && m.Content[0].Text != nil && m.Content[0].Text.Text == call.text {
-				return true
-			}
-		}
-		return false
-	}, 5*time.Second, 25*time.Millisecond)
+	observeNativeUser(t, mass, b.SessionID, call, id, id)
 }
 
 func TestObservationReplyBeforeFirstSettlement(t *testing.T) {
@@ -770,7 +754,7 @@ func TestObservationReplyBeforeUpdateSettlement(t *testing.T) {
 			require.NoError(t, os.Remove(filepath.Join(gate, stage)))
 			update := updateReminderWork(t, issue, work)
 			second := peer.next(t, "turn/start")
-			require.Equal(t, b.SessionID, second.session)
+			require.Equal(t, peer.nativeID(t, b.SessionID), second.session)
 			decodeInternalBatch(t, second, update.NotificationEventID)
 			switch scenario {
 			case "running":
@@ -820,11 +804,18 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			if scenario == "earlier_attempt" {
 				pauseAt = 2
 			}
-			proxy := corefixture.ControlRPC(t, endpoint, nil, func(method string) {
-				if method == "session/history" && recovering.Load() && reads.Add(1) == pauseAt {
-					history.enter(method)
+			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
+				if method == "session/inputEvidence" && recovering.Load() {
+					count := reads.Add(1)
+					if count < pauseAt {
+						return "not_found", "fixture_evidence_withheld", true
+					}
+					if count == pauseAt {
+						history.enter(method)
+					}
 				}
-			})
+				return "", "", false
+			}, nil)
 			f, _ := corefixture.EventFixture(t, proxy)
 			gate := t.TempDir()
 			release := filepath.Join(gate, "release")
@@ -854,7 +845,7 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			p.Stop(t, true)
 			recovering.Store(true)
 			p = f.Start()
-			require.Equal(t, "session/history", history.next(t))
+			require.Equal(t, "session/inputEvidence", history.next(t))
 			if scenario == "earlier_attempt" {
 				current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID)
 				require.Equal(t, "dispatch_effect_unconfirmed", current.LastError)
@@ -865,7 +856,7 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			require.NotEmpty(t, answer.EventID)
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "dispatching")
 			if scenario == "earlier_attempt" {
-				commitNativeHistory(t, mass, second)
+				commitNativeHistory(t, mass, b.SessionID, second)
 			}
 			history.open()
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
@@ -875,7 +866,7 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
  attempts->>'$[0].confirmedBy' FROM internal_events WHERE event_id=?`, update.NotificationEventID).Scan(&count, &confirmedAttempt, &proof))
 			require.Equal(t, 1, count)
 			require.Equal(t, originalAttempt, confirmedAttempt)
-			require.Equal(t, "history", proof)
+			require.Equal(t, "input_evidence", proof)
 			deliverReminderTestReply(t, p, peer, owner)
 			corefixture.WaitWorkEvent(t, p, answer.EventID, "sent")
 			require.Equal(t, answer, submitObservationReply(t, f, p, b, "second"))
@@ -1033,7 +1024,7 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			require.Len(t, notices[0].Refs, 2)
 			require.JSONEq(t, fmt.Sprintf(`{"kind":"internal_event","id":%q}`, update.NotificationEventID), string(notices[0].Refs[1]))
 			notice := peer.next(t, "turn/start")
-			require.Equal(t, owner.SessionID, notice.session)
+			require.Equal(t, peer.nativeID(t, owner.SessionID), notice.session)
 			decodeInternalBatch(t, notice, notices[0].ID)
 			notice.answer <- nativeSubmitAnswer{complete: true}
 			corefixture.WaitWorkEvent(t, p, notices[0].ID, "sent")
@@ -1046,7 +1037,7 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "pending")
 			missing.Store(nil)
 			next := peer.next(t, "turn/start")
-			require.Equal(t, b.SessionID, next.session)
+			require.Equal(t, peer.nativeID(t, b.SessionID), next.session)
 			decodeInternalBatch(t, next, update.NotificationEventID)
 			next.answer <- nativeSubmitAnswer{workID: "B"}
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")

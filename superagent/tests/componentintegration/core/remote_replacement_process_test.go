@@ -84,6 +84,7 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 			endpoint, mass, _ := corefixture.StartNativeMASSD(t, corefixture.BuildMASSD(t), resource.RuntimeSpec{
 				Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": nativeEndpoint}},
 			})
+			peer.mass = mass
 			var missRecovery atomic.Bool
 			var resumeCalls atomic.Int32
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
@@ -174,10 +175,11 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 				require.NoError(t, err)
 				defer probe.Close()
 				require.NoError(t, probe.SetReadDeadline(time.Now().Add(3*time.Second)))
-				require.NoError(t, probe.WriteJSON(map[string]any{"id": 1, "method": "thread/read", "params": map[string]any{"threadId": original.SessionID}}))
+				require.Equal(t, peer.nativeID(t, original.SessionID), released.Status.NativeID)
+				require.NoError(t, probe.WriteJSON(map[string]any{"id": 1, "method": "thread/read", "params": map[string]any{"threadId": released.Status.NativeID}}))
 				_, reply, err := probe.ReadMessage()
 				require.NoError(t, err)
-				require.Contains(t, string(reply), original.SessionID, "stopping MASS did not remove A from the external service")
+				require.Contains(t, string(reply), released.Status.NativeID, "stopping MASS did not remove A from the external service")
 				require.Contains(t, string(reply), original.Workspace)
 			}
 			const pending = "evt-remote-replacement"
@@ -229,6 +231,7 @@ func TestRemoteCodexRouterTimeoutCannotReplace(t *testing.T) {
 	endpoint, mass, _ := corefixture.StartNativeMASSD(t, corefixture.BuildMASSD(t), resource.RuntimeSpec{
 		Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": remoteCodexEndpoint(t, peer)}},
 	})
+	peer.mass = mass
 	var holdResume atomic.Bool
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
 		return "conflict", runtime.ResumeReasonRuntimeUnavailable, method == "session/resume" && holdResume.Load()
@@ -257,7 +260,7 @@ func TestRemoteCodexRouterTimeoutCannotReplace(t *testing.T) {
 		return ready.State == "ready"
 	}, 23*time.Second, 100*time.Millisecond)
 	call := peer.next(t, "turn/start")
-	require.Equal(t, original.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, original.SessionID), call.session)
 	decodeInternalBatch(t, call, queued.EventID)
 	call.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, process, queued.EventID, "sent")

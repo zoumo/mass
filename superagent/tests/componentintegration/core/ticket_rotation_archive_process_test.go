@@ -111,8 +111,9 @@ func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
 	require.Len(t, ticketBindings(t, p), 1)
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
-	require.Len(t, boundary.Driver.Inputs[old.SessionID], 2)
-	require.Contains(t, boundary.Driver.Inputs[old.SessionID][1].Content[0].Text.Text, reopened.NotificationEventID)
+	inputs := boundary.Driver.Inputs[boundary.NativeID(t, old.SessionID)]
+	require.Len(t, inputs, 2)
+	require.Contains(t, inputs[1].Content[0].Text.Text, reopened.NotificationEventID)
 }
 
 func observeFixtureIdle(t *testing.T, boundary *corefixture.RouteBoundary, old sessionpkg.SessionBinding) {
@@ -123,12 +124,13 @@ func observeFixtureIdle(t *testing.T, boundary *corefixture.RouteBoundary, old s
 func observeFixtureState(t *testing.T, boundary *corefixture.RouteBoundary, old sessionpkg.SessionBinding, state events.SessionState) {
 	t.Helper()
 	ref := resource.SessionRef{SessionID: old.SessionID}
+	nativeID := boundary.NativeID(t, old.SessionID)
 	boundary.Driver.Mu.Lock()
-	source := boundary.Driver.Sources[old.SessionID]
+	source := boundary.Driver.Sources[nativeID]
 	boundary.Driver.Mu.Unlock()
 	event, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Time: time.Now().UTC(),
-		Namespace: old.Namespace, SessionName: old.Name, SessionID: old.SessionID,
+		Namespace: old.Namespace, SessionName: old.Name, SessionID: nativeID,
 	}, events.StateUpdate{State: state}, source)
 	require.NoError(t, err)
 	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), event))

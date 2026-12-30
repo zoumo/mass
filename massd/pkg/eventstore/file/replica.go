@@ -156,8 +156,15 @@ func historyProgress(q sqlQueryer, id string) (*string, uint64, error) {
 }
 
 func (s *Store) sqlProgress(q sqlQueryer, id string) (*string, error) {
-	last, _, err := historyProgress(q, id)
-	return last, err
+	var last string
+	err := q.QueryRowContext(context.Background(), "SELECT event_id FROM event WHERE session_id=? ORDER BY latest_position DESC LIMIT 1", id).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &last, nil
 }
 
 func verifyProjectionSchema(q sqlQueryer) error {
@@ -227,12 +234,16 @@ func (snap historySnapshot) decode() (store.HistoryPage, error) {
 }
 
 func (s *Store) sqlHistory(tx *sql.Tx, id string, history store.HistoryQuery, start uint64, maxRows int, maxBytes int64) (historySnapshot, error) {
-	progress, end, err := historyProgress(tx, id)
+	_, end, err := historyProgress(tx, id)
 	if err != nil {
 		return historySnapshot{}, err
 	}
 	if start > end {
 		return historySnapshot{}, fmt.Errorf("%w: cursor beyond projected history", store.ErrReplicaNotReady)
+	}
+	progress, err := s.sqlProgress(tx, id)
+	if err != nil {
+		return historySnapshot{}, err
 	}
 	snap := historySnapshot{progress: progress}
 	query := " FROM event WHERE session_id=? AND position<=?"

@@ -34,7 +34,7 @@ type ReplaySource struct {
 type NativeEventPayload = agent.NativeEventPayload
 
 // Payload is the SDK content or live notification carried by a public event.
-type Payload = agent.Payload
+type Payload = any
 
 // SessionEvent is the only event model. Source stays private and unserialized.
 //
@@ -43,6 +43,7 @@ type SessionEvent struct {
 	EventBase
 	payload Payload
 	source  Source
+	user    *agent.Event
 }
 
 func NewEvent(base EventBase, payload Payload, source Source) (SessionEvent, error) {
@@ -51,12 +52,26 @@ func NewEvent(base EventBase, payload Payload, source Source) (SessionEvent, err
 }
 
 func (e SessionEvent) Type() string {
-	return string(agent.Event{Payload: e.payload}.Type())
+	switch payload := e.payload.(type) {
+	case agent.Payload:
+		return string(agent.Event{Payload: payload}.Type())
+	case agent.DialogueUser:
+		return DialogueUserType
+	case HistoryCoverage:
+		return HistoryCoverageType
+	case InputJournal:
+		return inputJournalType
+	default:
+		return ""
+	}
 }
 
 func (e SessionEvent) Payload() Payload { return e.payload }
 func (e SessionEvent) Source() Source   { return e.source }
 func (e SessionEvent) Persistent() bool {
+	if e.Type() == DialogueUserType || e.Type() == HistoryCoverageType || e.Private() {
+		return true
+	}
 	switch agent.EventType(e.Type()) {
 	case agent.EventUserMessage,
 		agent.EventAgentMessage,
@@ -86,7 +101,26 @@ func (e SessionEvent) Validate() error {
 	if e.Replay != nil && e.Native != nil {
 		return errors.New("replay cannot carry live native evidence")
 	}
-	return e.sdkEvent().Validate()
+	switch payload := e.payload.(type) {
+	case agent.DialogueUser:
+		if payload.Key == "" || payload.Root == "" || payload.Kind == "" || e.ItemID == "" || e.Native != nil {
+			return errors.New("invalid user message projection")
+		}
+		return nil
+	case InputJournal:
+		if payload.Request.Validate() != nil || payload.NativeID == "" || payload.Generation == 0 || e.ItemID == "" || e.Native != nil || e.Replay != nil {
+			return errors.New("invalid input journal record")
+		}
+		return nil
+	case HistoryCoverage:
+		if payload.Status != agent.HistoryCoverageGap && payload.Status != agent.HistoryCoverageComplete ||
+			e.ItemID == "" || e.Native != nil || e.Replay != nil {
+			return errors.New("invalid history coverage event")
+		}
+		return nil
+	default:
+		return e.sdkEvent().Validate()
+	}
 }
 
 func (e SessionEvent) sdkEvent() agent.Event {
@@ -95,7 +129,7 @@ func (e SessionEvent) sdkEvent() agent.Event {
 		SessionID: e.SessionID,
 		Time:      e.Time,
 		ItemID:    e.ItemID,
-		Payload:   e.payload,
+		Payload:   e.payload.(agent.Payload),
 		Meta:      e.Meta,
 		Native:    e.Native,
 	}
@@ -104,6 +138,16 @@ func (e SessionEvent) sdkEvent() agent.Event {
 func (e SessionEvent) MarshalJSON() ([]byte, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
+	}
+	if e.user != nil {
+		return nil, errors.New("SDK observation must be projected before serialization")
+	}
+	if e.Type() == DialogueUserType || e.Type() == HistoryCoverageType || e.Private() {
+		return json.Marshal(struct {
+			EventBase
+			Type    string  `json:"type"`
+			Payload Payload `json:"payload"`
+		}{e.EventBase, e.Type(), e.payload})
 	}
 	encoded, err := json.Marshal(e.sdkEvent())
 	if err != nil {
@@ -147,6 +191,35 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 	}
 	if len(raw.Payload) == 0 || bytes.Equal(bytes.TrimSpace(raw.Payload), []byte("null")) {
 		return errors.New("missing event payload")
+	}
+	var local Payload
+	switch raw.Type {
+	case DialogueUserType:
+		var payload agent.DialogueUser
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
+	case inputJournalType:
+		var payload InputJournal
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
+	case HistoryCoverageType:
+		var payload HistoryCoverage
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
+	}
+	if local != nil {
+		event, err := NewEvent(raw.EventBase, local, Source{})
+		if err != nil {
+			return err
+		}
+		*e = event
+		return nil
 	}
 	liveJSON, err := json.Marshal(struct {
 		EventID   string          `json:"eventId"`
@@ -192,6 +265,9 @@ func (e SessionEvent) WithoutNative() SessionEvent {
 
 // Clone detaches slices/maps without changing the source association.
 func (e SessionEvent) Clone() (SessionEvent, error) {
+	if e.user != nil {
+		return e, nil
+	}
 	encoded, err := json.Marshal(e)
 	if err != nil {
 		return SessionEvent{}, err
@@ -202,8 +278,11 @@ func (e SessionEvent) Clone() (SessionEvent, error) {
 	return out, err
 }
 
-// ValidType recognizes the public Session event union.
+// ValidType recognizes public and internal Session event types.
 func ValidType(kind string) bool {
+	if kind == DialogueUserType || kind == HistoryCoverageType || kind == inputJournalType {
+		return true
+	}
 	switch agent.EventType(kind) {
 	case agent.EventUserMessage,
 		agent.EventAgentMessage,

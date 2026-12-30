@@ -4,8 +4,8 @@ title: SessionEvent
 description: 实时、存储与历史读取共用的事件信封、按 type 绑定的 payload 与顶层扩展 map。
 status: stable
 generated:
-  by: "codex"
-  at: "2026-12-18T12:47:50+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-30T19:21:30+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -18,11 +18,11 @@ sources:
 
 SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。SDK 生成交互结算事件。MASS 在转发时附加应用寻址，历史导入时附加来源。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
 
-实时订阅使用 [SessionEvent](session-events.tsp)，包含 SDK 实时事件及显式加载的历史事实。历史页使用同一扁平信封的 [HistoryEvent](session-events.tsp)，仅含五类完整业务事实。顶层 `native` 仅用于实时事件，`replay` 仅用于显式加载的历史事实。[^direction]
+实时订阅使用 [SessionEvent](session-events.tsp)，包含持久事实与 SDK 实时通知。历史页用同一扁平信封的 [HistoryEvent](session-events.tsp)，只含完整对话、工具事实和覆盖状态。顶层 `native` 仅用于实时转发，`replay` 仅用于显式加载。[^direction]
 
 ## 职责归属
 
-Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`type`、`payload`、`native` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。`RuntimeSession.events()` 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
+每个 Session 有一个 relay，补充 namespace、sessionName 和私有 MASS Source。`RuntimeSession.events()` 交付原生身份；Service 核对已有绑定，把公开 `sessionId` 改为 S，按原生身份隔离条目键。SDK `user.message` 只作为内部观察，不转发原件。Service 先经 SDK `ProjectUser` 得到 `dialogue.user`；Claude 多块保留项在序列化之前交给 SDK 投影。用户项的 `_meta` 仅保留用于显示分组的 Codex 线程或 Claude 子代理标识，不包含私有记录或原始帧。
 
 Runtime 透传 [SDK 会话事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)与[输入回执](../../shared/models.tsp)。`submission` 仅标识提交。SDK 维护前台状态，子线程、历史回放和迟到的旧活动结束事件不能将当前前台置为空闲。
 
@@ -58,7 +58,7 @@ URL 接受回执送达后，交互保持待决。SDK 将原生完成观察关联
 
 统一事件不包含 seq，无需恢复连续计数器。eventId 是 UUID 字符串，仅用于唯一标识事件，不表示大小、时间或顺序；即使 UUID 实现含时间信息，消费者也不能据此排序。time 同样不是历史分页键。TypeSpec 使用 format(uuid) 标注格式，不限定 UUID 版本。
 
-普通打开和 resume 不要求 Agent 向 MASS 发送历史；显式 [load](../service/load.md)另行异步导入保留事实。不提供跨 load 的原生事实去重：不按原生 ID、itemId、内容 hash 或时间窗口合并通知。重新接收相同原生通知时，若 adapter 创建了新的统一事件，可以获得新的 UUID；不承诺跨重放生成相同身份。因此“不主动接收历史”不等于上游不会重复通知。
+普通 resume 可以接收 SDK 补读事实，并按[恢复覆盖合同](../service/history.md#校验与恢复协作)报告缺口。显式 [load](../service/load.md)另行异步导入保留事实。重复的 SDK 用户投影键只保持一个历史项；修订在原位更新，实时仍以新的事件通知交付。没有可信关联不折叠独立条目或补录与原生项，不按内容、时间或裸 token 猜测归属。
 
 EventStore 对同一 sessionId/eventId 的相同事件执行写入幂等，不重复追加；这是应用内同一事件的写入重试保证，不是原生事件去重。重启后读取已持久保存的事件时原样保留文件中的 UUID；若仍需重试一个未确定结果的事件，必须保留该事件及原 UUID，不能仅凭原生通知重新生成后声称是同一次重试。显式 load 首版只允许新空目标，拒绝重复导入和部分自动重试，不承诺跨回放稳定 UUID；本次不引入原生映射去重算法。
 
@@ -71,11 +71,12 @@ EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 s
 | 字段 | MASS 的责任 |
 | --- | --- |
 | `namespace`、`sessionName` | 使用原运行绑定中的名称，随事件发布和保存。 |
+| `sessionId` | 公开信封始终用 S。SDK 观察中的原生标识仅用于校验及投影。 |
 | `replay` | 显式 load 的来源，包含 loadId 和可证明的原生记录身份。 |
 | `eventId`、`time` | 转发时沿用 SDK 分配的事件 UUID 与时间，包括交互结算事件。 |
 | `_meta` | 实时及历史内容分支使用 SDK 的 JSON 对象。编码遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
 
-EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。`session.native_event` 只参与实时交付，不改变工作状态、空闲截止时间或历史游标。完整事实带有 `native` 时，Service 在估算批次字节和追加前清除持久化副本中的该字段。实时订阅保留 SDK 原始顺序和每条原文。历史保留业务 payload、条目身份及显式加载的 Replay 证据，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)
+公开历史保存 `dialogue.user`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result` 和 `session.history_coverage`。`session.native_event` 只实时交付，不改变工作状态、空闲截止时间或历史游标。持久副本不带顶层 `native`。一次工具调用和结果可有相同的 itemId，各按类型区分。[历史提交与发布](../service/history.md)
 
 Chat 订阅按当前工作筛选可操作的交互。订阅开始时发送未结算交互的业务快照。实时交互经筛选后没有业务投影时，以 `session.native_event` 和 `consumed` 原因交付原文。
 

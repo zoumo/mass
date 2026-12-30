@@ -31,7 +31,7 @@ func (s *Store) validateReadOnlyStartup() error {
 		return err
 	}
 	for _, prefix := range prefixes {
-		if err := s.verifyReadOnlyPrefix(prefix.identity, prefix.position); err != nil {
+		if err := s.verifyReadOnlyPrefix(prefix.identity, prefix.position, prefix.public); err != nil {
 			return fmt.Errorf("validate Session %s history: %w", prefix.identity.SessionID, err)
 		}
 	}
@@ -41,6 +41,7 @@ func (s *Store) validateReadOnlyStartup() error {
 type projectedPrefix struct {
 	identity identity
 	position walPosition
+	public   walPosition
 }
 
 func (s *Store) readProjectedPrefixes() ([]projectedPrefix, error) {
@@ -75,15 +76,19 @@ func (s *Store) readProjectedPrefixes() ([]projectedPrefix, error) {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		if err != nil || last == nil || terminal.index != position || terminal.eventID != *last {
+		if last == nil || terminal.index > position {
 			return nil, fmt.Errorf("%w: checkpoint does not match projected rows for Session %q", errProjectionMismatch, id)
 		}
-		prefixes = append(prefixes, projectedPrefix{session.identity, terminal})
+		prefixes = append(prefixes, projectedPrefix{
+			identity: session.identity,
+			position: walPosition{index: position, eventID: *last},
+			public:   terminal,
+		})
 	}
 	return prefixes, nil
 }
 
-func (s *Store) verifyReadOnlyPrefix(r identity, projected walPosition) error {
+func (s *Store) verifyReadOnlyPrefix(r identity, projected, public walPosition) error {
 	binding, err := walBinding(s.dir, r, false)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errWALCorrupt, err)
@@ -99,6 +104,9 @@ func (s *Store) verifyReadOnlyPrefix(r identity, projected walPosition) error {
 	}
 	if state.last != projected.eventID {
 		return fmt.Errorf("%w: projected event ID differs at WAL index %d", errWALCorrupt, projected.index)
+	}
+	if state.publicTip != public {
+		return fmt.Errorf("%w: projected public event differs from WAL", errProjectionMismatch)
 	}
 	return nil
 }
@@ -259,6 +267,12 @@ func verifyStartupRows(tx *sql.Tx, id string, log *sessionWAL, position uint64, 
 		if err != nil {
 			return err
 		}
+		if index == position && (checkpoint == nil || *checkpoint != event.EventID) {
+			return fmt.Errorf("%w: inconsistent checkpoint at WAL index %d", errProjectionMismatch, index)
+		}
+		if event.Private() {
+			continue
+		}
 		var first, latest uint64
 		var eventID string
 		var payload []byte
@@ -269,7 +283,7 @@ func verifyStartupRows(tx *sql.Tx, id string, log *sessionWAL, position uint64, 
 		if err != nil {
 			return err
 		}
-		if first > index || latest < index || index == position && (checkpoint == nil || *checkpoint != event.EventID) {
+		if first > index || latest < index {
 			return fmt.Errorf("%w: inconsistent positions at WAL index %d", errProjectionMismatch, index)
 		}
 		if first == index {

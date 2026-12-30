@@ -100,17 +100,17 @@ func TestLoadAcceptedBeforeNativeReadAndOutlivesRequest(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no native load")
 	}
-	_, err = svc.SendPrompt(context.Background(), resource.SessionRef{SessionID: "native"}, runtime.Input{Content: []events.ContentBlock{events.Text("too soon")}})
+	_, err = svc.SendPrompt(context.Background(), resource.SessionRef{SessionID: receipt.Session.Status.SessionID}, runtime.Input{Content: []events.ContentBlock{events.Text("too soon")}})
 	require.Error(t, err)
 	close(d.release)
 	require.Eventually(t, func() bool {
-		r, e := svc.GetSession(resource.SessionRef{SessionID: "native"})
+		r, e := svc.GetSession(resource.SessionRef{SessionID: receipt.Session.Status.SessionID})
 		if e == nil && r.Status.HistoryLoad.Phase == "failed" {
 			t.Logf("load failure: %+v", r.Status.HistoryLoad)
 		}
 		return e == nil && r.Status.HistoryLoad.Phase == "completed"
 	}, time.Second, time.Millisecond)
-	ref := resource.SessionRef{SessionID: "native"}
+	ref := resource.SessionRef{SessionID: receipt.Session.Status.SessionID}
 	loaded, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	page := fixture.AwaitHistory(t, loaded.Status.HistoryLoad.LastCommittedEventID, func(page *store.HistoryPage) error {
@@ -119,7 +119,7 @@ func TestLoadAcceptedBeforeNativeReadAndOutlivesRequest(t *testing.T) {
 		return err
 	})
 	require.Len(t, page.Events, 1)
-	require.Equal(t, events.Text("saved input"), page.Events[0].Payload().(events.UserMessage).Content[0])
+	require.Equal(t, events.Text("saved input"), page.Events[0].Payload().(agent.DialogueUser).Content[0])
 	require.Equal(t, &agent.Capabilities{}, loaded.Status.Capabilities)
 	require.Equal(t, &agent.EffectiveTools{}, loaded.Status.EffectiveTools)
 }

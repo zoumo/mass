@@ -115,6 +115,7 @@ type TokenUsage struct {
 type SessionStatus struct {
 	HistoryLoad       *HistoryLoadStatus    `json:"historyLoad,omitempty"`
 	SessionID         string                `json:"sessionId"`
+	NativeID          string                `json:"nativeId"`
 	State             events.SessionState   `json:"state"`
 	LastWorkState     events.SessionState   `json:"lastWorkState,omitempty"`
 	Reason            string                `json:"reason,omitempty"`
@@ -173,9 +174,16 @@ type SessionLoadAccepted struct {
 	LoadID  string  `json:"loadId"`
 }
 type Session struct {
-	Metadata Metadata      `json:"metadata"`
-	Spec     SessionSpec   `json:"spec"`
-	Status   SessionStatus `json:"status"`
+	Metadata Metadata        `json:"metadata"`
+	Spec     SessionSpec     `json:"spec"`
+	Status   SessionStatus   `json:"status"`
+	Recovery SessionRecovery `json:"-"`
+}
+
+type SessionRecovery struct {
+	RuntimeUID       string                       `json:"runtimeUid"`
+	Anchor           *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
+	InputJournalHead string                       `json:"inputJournalHead,omitempty"`
 }
 
 // SessionCreateInput is transient operation data, not a persistent Session.
@@ -188,7 +196,8 @@ type SessionCreateInput struct {
 // SessionCreated preserves the resource response shape without persisting receipt.
 type SessionCreated struct {
 	Session
-	InitialInputReceipt *runtime.InputReceipt `json:"initialInputReceipt,omitempty"`
+	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
+	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
 }
 
 // ConfigUpdated is the persistent Session and the evidence from one setConfig call.

@@ -660,6 +660,9 @@ is held without blocking independent input. An uncertain Router
 `Resume(initialInput)` stays eligible for history reconciliation. An
 [Operator retry](../api/core.md#operator-reconciliation) permits one resend
 on the verified binding if a successful history read finds no matching input.
+Retry requires the prior attempt to record the current binding's exact positive
+generation and start event. A missing or zero generation can still be read
+as historical evidence but never grants resend authority.
 
 For Issues and Tickets, when later input settles or becomes obsolete, its
 deferral is removed. Resending unknown work still requires approval. Core can compare

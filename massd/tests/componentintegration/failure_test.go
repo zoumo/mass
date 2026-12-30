@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
@@ -64,6 +65,13 @@ func (s *failureSuite) TearDownTest() {
 
 func (s *failureSuite) start(kind, name string, history service.EventStore) {
 	path, work := fixture.NativeScenario(s.T(), kind, name)
+	if kind == "codex" {
+		catchUp := fixture.CodexNoCatchUp
+		if name == "late-answer" {
+			catchUp = fixture.CodexMissingInitialPage
+		}
+		path = fixture.ExpectCodexUserAttempts(s.T(), path, catchUp, nil)
+	}
 	s.work = work
 	s.svc = service.NewWithOptions(
 		s.meta, history, s.reg,
@@ -195,15 +203,19 @@ func (s *failureSuite) TestUnknownInputIsNotResent() {
 // return. It does not synthesize Agent observations or replace the SDK Driver.
 type unknownAppend struct {
 	service.EventStore
-	once    sync.Once
-	entered chan struct{}
+	once     sync.Once
+	entered  chan struct{}
+	appended []events.SessionEvent
 }
 
 func (g *unknownAppend) Append(id string, records []events.SessionEvent) (*string, error) {
 	fail := false
-	g.once.Do(func() { fail = true })
+	if len(records) != 0 && !records[0].Private() && records[0].Type() != events.DialogueUserType {
+		g.once.Do(func() { fail = true })
+	}
 	result, err := g.EventStore.Append(id, records)
 	if fail && err == nil {
+		g.appended = append(g.appended, records...)
 		close(g.entered)
 		return result, errors.New("injected outcome_unknown after durable append")
 	}
@@ -234,20 +246,25 @@ func (s *failureSuite) TestUnknownAppendExplicitSettlement() {
 		}
 	}
 	s.Require().NoError(sub.Err())
-	committed, err := s.st.Events.ReadCommitted(ref.SessionID, 1)
-	s.Require().NoError(err)
-	original := committed.EventID
-	page := awaitServiceHistory(s.T(), s.svc, ref, original)
-	s.Require().Len(page.Events, 1)
-	s.Equal(original, page.Events[0].EventID)
+	query := store.HistoryQuery{Types: []string{"agent.message", "agent.thinking", "agent.tool_call", "agent.tool_result"}}
+	var page store.HistoryPage
+	s.Require().Eventually(func() bool {
+		page, err = s.st.Events.ListHistory(ref.SessionID, query)
+		return err == nil && len(page.Events) == len(fault.appended)
+	}, time.Second, 5*time.Millisecond)
+	for index, event := range fault.appended {
+		s.Equal(event.EventID, page.Events[index].EventID)
+	}
 	s.Require().Eventually(func() bool { return s.svc.ReconcileHistory(fixture.Context(s.T()), ref) == nil }, time.Second, 5*time.Millisecond)
 	s.Require().Eventually(func() bool {
-		p, e := s.st.Events.ListHistory(ref.SessionID, store.HistoryQuery{})
-		return e == nil && len(p.Events) == 4
+		p, e := s.st.Events.ListHistory(ref.SessionID, query)
+		return e == nil && len(p.Events) == 3
 	}, time.Second, 5*time.Millisecond)
-	page, err = s.st.Events.ListHistory(ref.SessionID, store.HistoryQuery{})
+	page, err = s.st.Events.ListHistory(ref.SessionID, query)
 	s.Require().NoError(err)
-	s.Equal(original, page.Events[0].EventID)
+	for index, event := range fault.appended {
+		s.Equal(event.EventID, page.Events[index].EventID)
+	}
 	_, err = s.svc.SendPrompt(fixture.Context(s.T()), ref, runtime.Input{Content: []events.ContentBlock{events.Text("sealed")}})
 	s.Require().Error(err)
 	s.T().Log("PASS written-but-unknown event not published; explicit full-prefix validation and same UUID settlement; admission stays sealed")
@@ -257,17 +274,18 @@ type slowAppend struct {
 	service.EventStore
 	once             sync.Once
 	entered, release chan struct{}
+	sessionName      string
 }
 
 func (g *slowAppend) Append(id string, records []events.SessionEvent) (*string, error) {
-	if id == "codex-session" {
+	if len(records) != 0 && records[0].SessionName == g.sessionName && !records[0].Private() {
 		g.once.Do(func() { close(g.entered); <-g.release })
 	}
 	return g.EventStore.Append(id, records)
 }
 
 func (s *failureSuite) TestSlowStorageDoesNotBlockOtherSession() {
-	gate := &slowAppend{EventStore: s.st.Events, entered: make(chan struct{}), release: make(chan struct{})}
+	gate := &slowAppend{EventStore: s.st.Events, sessionName: "a", entered: make(chan struct{}), release: make(chan struct{})}
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
 	defer release()
@@ -347,7 +365,7 @@ func (s *failureSuite) TestOldWorkCannotControlNewWork() {
 }
 
 func (s *failureSuite) TestBoundedOverloadRetainsDelivery() {
-	gate := &slowAppend{EventStore: s.st.Events, entered: make(chan struct{}), release: make(chan struct{})}
+	gate := &slowAppend{EventStore: s.st.Events, sessionName: "demo", entered: make(chan struct{}), release: make(chan struct{})}
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
 	defer release()
@@ -585,7 +603,7 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 	before, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{})
 	s.Require().NoError(err)
 	s.Require().Len(before.Events, 3)
-	fixture.PrepareClaudeSavedSession(s.T(), config, work, ref.SessionID)
+	fixture.PrepareClaudeSavedSession(s.T(), config, work, original.Status.NativeID)
 	data, err := os.ReadFile(path)
 	s.Require().NoError(err)
 	var scenario map[string]any
@@ -628,7 +646,7 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 	start, end, err := s.st.Events.CommittedBounds(ref.SessionID, "")
 	s.Require().NoError(err)
 	s.Require().Zero(start)
-	s.Require().EqualValues(expectedCount, end, "close must drain and commit every fact before returning")
+	s.Require().EqualValues(expectedCount+3, end, "close must commit the retained exchange, every live fact, and the coverage gap")
 	closed, err := os.ReadFile(closedPath)
 	s.Require().NoError(err, "strict replay must finish on EOF without a user frame")
 	var pid int
@@ -636,7 +654,7 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 	_, err = fmt.Sscan(string(closed), &pid, &resumeID)
 	s.Require().NoError(err)
 	s.Require().Positive(pid)
-	s.Equal(ref.SessionID, resumeID)
+	s.Equal(original.Status.NativeID, resumeID)
 	s.Require().ErrorIs(syscall.Kill(pid, 0), syscall.ESRCH, "resumed native peer must be released by close")
 	current, err := s.svc.GetSession(ref)
 	s.Require().NoError(err)
@@ -657,11 +675,31 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 		s.Require().False(seen[event.EventID], "duplicate event %s", event.EventID)
 		seen[event.EventID] = true
 	}
-	for index, event := range committed[len(before.Events):] {
+	var restored []events.SessionEvent
+	var gaps, recoveredUser, recoveredAssistant int
+	for _, event := range committed[len(before.Events):] {
+		if coverage, ok := event.Payload().(events.HistoryCoverage); ok {
+			s.Equal("delivery_boundary_unverified", coverage.Reason)
+			gaps++
+		} else if event.ItemID == fixture.ScopedItemID(original.Status.NativeID, "retained::last:0") {
+			s.Equal(events.Text("last retained"), event.Payload().(events.AgentMessage).Content[0])
+			recoveredAssistant++
+		} else if user, ok := event.Payload().(agent.DialogueUser); ok {
+			s.Equal([]events.ContentBlock{events.Text("first retained")}, user.Content)
+			recoveredUser++
+		} else {
+			restored = append(restored, event)
+		}
+	}
+	s.Require().Equal(1, gaps)
+	s.Require().Equal(1, recoveredUser)
+	s.Require().Equal(1, recoveredAssistant)
+	s.Require().Len(restored, 3*frameCount)
+	for index, event := range restored {
 		s.Equal(ref.SessionID, event.SessionID)
 		s.Nil(event.Replay)
 		s.Equal(responseID(index/3), decodeClaudeMeta(s.T(), event).ResponseID)
-		s.Equal(fmt.Sprintf("%s:%d", responseID(index/3), 2*(index%3)), event.ItemID)
+		s.Equal(fixture.ScopedItemID(original.Status.NativeID, fmt.Sprintf("%s:%d", responseID(index/3), 2*(index%3))), event.ItemID)
 		switch index % 3 {
 		case 0:
 			thinking, ok := event.Payload().(events.AgentThinking)
@@ -679,7 +717,7 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 		synced, err := s.st.Events.GetSyncProgress(ref.SessionID)
 		return err == nil && synced != nil && *synced == tail
 	}, 5*time.Second, 5*time.Millisecond, "SQLite projection must reach the committed WAL tail %s", tail)
-	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: expectedCount + 1})
+	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: len(committed)})
 	s.Require().NoError(err)
 	s.Equal(&tail, page.SyncedEventID)
 	s.Equal(committed, page.Events, "projected history must match the full ordered WAL")

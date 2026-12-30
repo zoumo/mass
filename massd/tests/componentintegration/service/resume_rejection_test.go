@@ -169,7 +169,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.NoError(t, client.CreateSessionWithInput(ctx, resource.SessionCreateInput{
 				Metadata:     resource.Metadata{Namespace: "one", Name: "original"},
 				Spec:         resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}},
-				InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("original durable fact")}},
+				InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("original durable fact")}}).WithID()),
 			}, &created))
 			ref := resource.SessionRef{SessionID: created.Session.Status.SessionID}
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -184,9 +184,13 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.NoError(t, client.CloseSession(ctx, ref, &offline))
 			require.EqualValues(t, "offline", offline.Status.State)
 			if tc.priorReason != "" {
-				offline.Status.Reason = tc.priorReason
-				offline, err = stores.Meta.UpdateSession(offline)
+				persisted, readErr := stores.Meta.GetSession(ref)
+				require.NoError(t, readErr)
+				require.NotEmpty(t, persisted.Recovery.RuntimeUID)
+				persisted.Status.Reason = tc.priorReason
+				persisted, err = stores.Meta.UpdateSession(persisted)
 				require.NoError(t, err)
+				offline.Status = persisted.Status
 			}
 			var historyBefore, historyAfter store.HistoryPage
 			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyBefore))
@@ -200,12 +204,14 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.ErrorAs(t, rejected, &public)
 			var afterRejection resource.Session
 			require.NoError(t, client.GetSession(ctx, ref, &afterRejection))
+			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
+			require.Equal(t, historyBefore, historyAfter, "a rejected resume must not mutate the original history")
 			var second resource.SessionResumed
 			if tc.admission == "" {
 				require.Equal(t, "native_rejected", public.Code)
 				if kind == "claude" {
 					require.Equal(t, "resume_identity_conflict", public.Reason)
-					attempts := claudeResumeAttempts(t, wire, ref.SessionID)
+					attempts := claudeResumeAttempts(t, wire, created.Status.NativeID)
 					require.Len(t, attempts, 1)
 					require.ErrorIs(t, syscall.Kill(attempts[0], 0), syscall.ESRCH, "the failed Claude resume must release its child before retry")
 				} else {
@@ -229,16 +235,31 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 				require.ErrorAs(t, err, &public)
 				require.Equal(t, runtime.ResumeReasonOwnerConflict, public.Reason)
 			}
-			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
-			require.Equal(t, historyBefore, historyAfter)
+			if kind == "codex" && tc.admission == "" {
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					var recovered store.HistoryPage
+					if !assert.NoError(collect, client.History(ctx, ref, store.HistoryQuery{}, &recovered)) ||
+						!assert.Len(collect, recovered.Events, len(historyBefore.Events)+1) {
+						return
+					}
+					assert.Equal(collect, historyBefore.Events, recovered.Events[:len(historyBefore.Events)])
+					gap := recovered.Events[len(historyBefore.Events)]
+					assert.Equal(collect, events.HistoryCoverage{Status: "gap", Reason: "missing_initial_turns_page"}, gap.Payload())
+					assert.Equal(collect, &gap.EventID, recovered.SyncedEventID)
+				}, 5*time.Second, 10*time.Millisecond)
+			} else {
+				historyAfter = store.HistoryPage{}
+				require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
+				require.Equal(t, historyBefore, historyAfter)
+			}
 			require.NoError(t, client.GetRuntime(ctx, "agent", &runtimeAfter))
 			require.Equal(t, runtimeBefore, runtimeAfter)
 			require.Len(t, factory.created, 1, "the same massd runtime driver owns both attempts")
 
 			if kind == "claude" {
-				require.Len(t, claudeResumeAttempts(t, wire, ref.SessionID), 2)
+				require.Len(t, claudeResumeAttempts(t, wire, created.Status.NativeID), 2)
 			} else {
-				assertCodexResumeCalls(t, wire, ref.SessionID, tc.admission == "")
+				assertCodexResumeCalls(t, wire, created.Status.NativeID, tc.admission == "")
 			}
 			if tc.failStatus {
 				require.NoError(t, svc.ReconcileOpening(ctx, "agent", runtime.Address{Namespace: "one", SessionName: "original"}))
@@ -267,7 +288,7 @@ func assertCodexResumeCalls(t *testing.T, wire, id string, retried bool) {
 	}
 	want := []string{"thread/start", "turn/start", "thread/unsubscribe", "thread/read", "thread/resume", "thread/unsubscribe"}
 	if retried {
-		want = append(want, "thread/read", "thread/resume")
+		want = append(want, "thread/read", "thread/resume", "thread/read")
 	}
 	require.Equal(t, want, methods, "no replacement, replay or extra native attempt")
 }

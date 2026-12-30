@@ -155,8 +155,14 @@ func (s *Store) listFileSessions(q resource.SessionQuery, after sessionPosition,
 	if more {
 		items = items[:limit]
 	}
-	copied, err := fileio.CopyValue(items)
-	return copied, more, err
+	for index, session := range items {
+		var err error
+		items[index], err = copySession(session)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	return items, more, nil
 }
 
 func (s *Store) DeleteRuntime(name, version string) error {

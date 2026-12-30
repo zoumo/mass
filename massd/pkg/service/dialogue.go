@@ -1,0 +1,404 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
+	"github.com/zoumo/mass/massd/pkg/store"
+)
+
+type historyReadFailure struct{ error }
+
+func (err *historyReadFailure) Unwrap() error { return err.error }
+
+type dialogueHistory struct {
+	inputs  map[string]events.InputJournal
+	results []string
+	rows    map[string]agent.DialogueUser
+}
+
+func (s *Service) InputEvidence(ref resource.SessionRef, id string) (runtime.InputEvidence, error) {
+	if !runtime.ValidInputID(id) {
+		return runtime.InputEvidence{}, runtime.InvalidArgument("invalid inputId")
+	}
+	session, err := s.readSession(ref)
+	if err != nil {
+		return runtime.InputEvidence{}, err
+	}
+	entry, ok, err := s.findInput(session, id)
+	if err != nil {
+		return runtime.InputEvidence{}, err
+	}
+	if !ok {
+		return runtime.InputEvidence{}, store.ErrNotFound
+	}
+	evidence := runtime.InputEvidence{Purpose: entry.Request.Purpose, NativeID: entry.NativeID, Generation: entry.Generation}
+	if entry.Result != nil {
+		evidence.Receipt = agentrelay.MapInputReceipt(*entry.Result)
+	}
+	evidence.Receipt.InputID = id
+	if entry.Request.Purpose == agent.UserInputPurposeInternal && entry.ErrorCode == "" && evidence.Receipt.Result == agent.InputApplied &&
+		evidence.Receipt.Acceptance.Sent != nil && *evidence.Receipt.Acceptance.Sent {
+		raw, err := json.Marshal(entry.Request.Original)
+		if err != nil {
+			return runtime.InputEvidence{}, err
+		}
+		evidence.Applied = true
+		evidence.InputHash = fmt.Sprintf("%x", sha256.Sum256(raw))
+	}
+	return evidence, nil
+}
+
+func (s *Service) findInput(session resource.Session, id string) (events.InputJournal, bool, error) {
+	s.mu.Lock()
+	var active *lane
+	if run := s.runs[session.Spec.RuntimeRef]; run != nil {
+		active = run.lanes[session.Status.SessionID]
+	}
+	s.mu.Unlock()
+	var history *dialogueHistory
+	var err error
+	if active != nil {
+		active.dialogueMu.Lock()
+		defer active.dialogueMu.Unlock()
+		history, err = s.laneDialogue(active)
+	} else {
+		history, err = s.readDialogue(session)
+	}
+	if err != nil {
+		return events.InputJournal{}, false, err
+	}
+	entry, found := history.inputs[id]
+	return entry, found, nil
+}
+
+func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, error) {
+	if err := s.validateInputJournalHead(session); err != nil {
+		return nil, err
+	}
+	history := &dialogueHistory{inputs: make(map[string]events.InputJournal), rows: make(map[string]agent.DialogueUser)}
+	id := session.Status.SessionID
+	_, end, err := s.history.CommittedBounds(id, "")
+	if err != nil {
+		return nil, &historyReadFailure{err}
+	}
+	for position := uint64(1); position <= end; position++ {
+		event, err := s.history.ReadCommitted(id, position)
+		if err != nil {
+			return nil, &historyReadFailure{err}
+		}
+		switch payload := event.Payload().(type) {
+		case events.InputJournal:
+			if payload.Submitted != nil {
+				history.results = append(history.results, payload.Request.InputID)
+			}
+			history.inputs[payload.Request.InputID] = payload
+		case agent.DialogueUser:
+			history.rows[payload.Key] = payload
+		}
+	}
+	return history, nil
+}
+
+func (s *Service) laneDialogue(lane *lane) (*dialogueHistory, error) {
+	if lane.userHistory == nil {
+		history, err := s.readDialogue(lane.session)
+		if err != nil {
+			return nil, err
+		}
+		lane.userHistory = history
+	}
+	return lane.userHistory, nil
+}
+
+func dialogueBase(session resource.Session, eventID, itemID string) events.EventBase {
+	return events.EventBase{
+		EventID: eventID, ItemID: itemID, Time: time.Now().UTC(),
+		Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name, SessionID: session.Status.SessionID,
+	}
+}
+
+func (s *Service) writeInputJournal(session resource.Session, entry events.InputJournal) (string, error) {
+	base := dialogueBase(session, uuid.NewString(), entry.Request.InputID)
+	event, err := events.NewEvent(base, entry, events.Source{})
+	if err != nil {
+		return "", err
+	}
+	return event.EventID, s.commitHistory(event)
+}
+
+func (s *Service) validateInputJournalHead(session resource.Session) error {
+	if session.Recovery.InputJournalHead == "" {
+		return nil
+	}
+	id := session.Status.SessionID
+	position, err := s.history.CommittedPosition(id, session.Recovery.InputJournalHead)
+	if err == nil {
+		var event events.SessionEvent
+		event, err = s.history.ReadCommitted(id, position)
+		if entry, ok := event.Payload().(events.InputJournal); err == nil && ok &&
+			entry.Result == nil && entry.NativeID == session.Status.NativeID && event.SessionID == id &&
+			event.Namespace == session.Metadata.Namespace && event.SessionName == session.Metadata.Name {
+			return nil
+		}
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return &historyReadFailure{err}
+	}
+	return errors.Join(runtime.FailedPrecondition("durable input intent missing or invalid"), err)
+}
+
+func sameContent(left, right []agent.ContentBlock) bool {
+	first, firstErr := json.Marshal(left)
+	second, secondErr := json.Marshal(right)
+	return firstErr == nil && secondErr == nil && bytes.Equal(first, second)
+}
+
+func inputResult(entry events.InputJournal, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
+	receipt := runtime.InputReceipt{InputID: input.InputID}
+	if entry.NativeID != session.Status.NativeID || entry.Generation != session.Metadata.Generation ||
+		entry.Request.Purpose != input.Purpose || !sameContent(entry.Request.Original, input.Content) {
+		return receipt, &runtime.OperationError{Code: "conflict", Reason: "input_identity_conflict", Message: "Input ID belongs to a different request"}
+	}
+	if entry.Result == nil {
+		return receipt, unknownOutcome("input_unverified", "Original input result is unconfirmed; do not resend")
+	}
+	receipt = agentrelay.MapInputReceipt(*entry.Result)
+	receipt.InputID = input.InputID
+	if entry.ErrorCode != "" {
+		return receipt, &runtime.OperationError{Code: entry.ErrorCode, Reason: entry.ErrorReason, Message: "Original input did not complete successfully"}
+	}
+	return receipt, nil
+}
+
+func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
+	unsent := runtime.InputReceipt{InputID: input.InputID, Acceptance: runtime.Acceptance{Sent: new(false)}}
+	lane.dialogueMu.Lock()
+	if err := s.validateInputJournalHead(session); err != nil {
+		lane.dialogueMu.Unlock()
+		return unsent, err
+	}
+	history, err := s.laneDialogue(lane)
+	if err != nil {
+		lane.dialogueMu.Unlock()
+		return unsent, err
+	}
+	if entry, exists := history.inputs[input.InputID]; exists {
+		lane.dialogueMu.Unlock()
+		return inputResult(entry, session, input)
+	}
+	sdk, projects := lane.binding.Session.(runtime.UserInputSession)
+	var submitted *events.InputJournal
+	if projects {
+		s.mu.Lock()
+		reserved := !lane.closing && !lane.submissionReserved && lane.binding.blocked == nil &&
+			lane.occupiedDelivery() < min(queueCapacity, cap(lane.queue.items))
+		if reserved {
+			lane.submissionReserved = true
+		}
+		s.mu.Unlock()
+		if !reserved {
+			lane.dialogueMu.Unlock()
+			return unsent, runtime.Exhausted("session_delivery_backpressure")
+		}
+		defer func() { s.finishDialogueReservation(ctx, lane, submitted) }()
+	}
+	entry := events.InputJournal{
+		Request:  agent.UserSubmitRequest{InputID: input.InputID, AttemptID: uuid.NewString(), Purpose: input.Purpose, Original: input.Content},
+		NativeID: session.Status.NativeID, Generation: session.Metadata.Generation,
+	}
+	head, err := s.writeInputJournal(session, entry)
+	if err != nil {
+		lane.dialogueMu.Unlock()
+		return unsent, err
+	}
+	history.inputs[input.InputID] = entry
+	if _, err := s.sessionStatus(resource.SessionRef{SessionID: session.Status.SessionID}, func(current *resource.Session) {
+		current.Recovery.InputJournalHead = head
+	}); err != nil {
+		lane.dialogueMu.Unlock()
+		return unsent, err
+	}
+	lane.dialogueMu.Unlock()
+
+	var result agent.UserSubmitResult
+	var dispatchErr error
+	if projects {
+		result, dispatchErr = sdk.SubmitUserInput(ctx, entry.Request)
+	} else {
+		receipt, err := lane.binding.SendPrompt(ctx, input)
+		result.Receipt = agent.InputReceipt{
+			Submission: receipt.Submission, Result: receipt.Result,
+			Acceptance: agent.Acceptance(receipt.Acceptance),
+		}
+		dispatchErr = err
+	}
+	entry.Result = &result.Receipt
+	if dispatchErr == nil && result.Receipt.Result == agent.InputApplied &&
+		result.Receipt.Acceptance.Sent != nil && *result.Receipt.Acceptance.Sent {
+		entry.Submitted = result.Submitted
+	}
+	if dispatchErr != nil {
+		entry.ErrorCode = "outcome_unknown"
+		entry.ErrorReason = "input_unverified"
+		if classified, ok := errors.AsType[*runtime.OperationError](dispatchErr); ok {
+			entry.ErrorCode, entry.ErrorReason = classified.Code, classified.Reason
+		}
+	}
+	lane.dialogueMu.Lock()
+	defer lane.dialogueMu.Unlock()
+	if _, err := s.writeInputJournal(session, entry); err != nil {
+		s.fail(lane, err)
+		return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_result_not_committed", "Input result was not durably committed; do not resend")
+	}
+	history.inputs[input.InputID] = entry
+	if entry.Submitted != nil {
+		submitted = &entry
+	}
+	receipt := agentrelay.MapInputReceipt(result.Receipt)
+	receipt.InputID = input.InputID
+	return receipt, dispatchErr
+}
+
+func (s *Service) finishDialogueReservation(ctx context.Context, lane *lane, submitted *events.InputJournal) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if submitted != nil {
+		entry := delivery{submitted: submitted, business: true}
+		lane.queue.adjustBusiness(1)
+		select {
+		case lane.queue.items <- entry:
+			lane.queue.wake()
+		default:
+			s.mu.Unlock()
+			lane.queue.push(entry)
+			s.mu.Lock()
+		}
+	}
+	lane.submissionReserved = false
+	retained := lane.binding.blocked
+	run := s.runs[lane.session.Spec.RuntimeRef]
+	if run == nil || retained == nil || !retained.ownedBy(run, lane) {
+		return
+	}
+	if submitted != nil && retained.diagnostic == nil {
+		_, retained.diagnostic = s.checkDeliveryBudgetLocked(context.WithoutCancel(ctx), run, lane, retained.entry)
+	}
+	retained.tryHandoffLocked(lane)
+}
+
+func (s *Service) prepareSubmitted(lane *lane, entry events.InputJournal) (*events.SessionEvent, *dialogueHistory, error) {
+	lane.dialogueMu.Lock()
+	defer lane.dialogueMu.Unlock()
+	history, err := s.laneDialogue(lane)
+	if err != nil {
+		return nil, nil, err
+	}
+	event, err := s.projectSubmitted(lane.session, history, entry)
+	return event, history, err
+}
+
+func (s *Service) projectSubmitted(session resource.Session, history *dialogueHistory, entry events.InputJournal) (*events.SessionEvent, error) {
+	fact := entry.Submitted
+	if fact == nil {
+		return nil, nil
+	}
+	if fact.Root != entry.NativeID || fact.AttemptID != entry.Request.AttemptID || fact.InputID != entry.Request.InputID || fact.Purpose != entry.Request.Purpose {
+		return nil, errors.New("SDK submission fact does not match the persisted intent")
+	}
+	if _, err := s.history.CommittedPosition(session.Status.SessionID, fact.EventID); !errors.Is(err, store.ErrNotFound) {
+		if err != nil {
+			return nil, &historyReadFailure{err}
+		}
+		return nil, nil
+	}
+	row, err := agent.ProjectUser(agent.UserObservation{Submitted: fact, Original: entry.Request.Original, NativeDomain: session.Recovery.RuntimeUID}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectDialogue(session, history, dialogueBase(session, fact.EventID, ""), events.Source{}, *row)
+}
+
+func (s *Service) projectDialogue(session resource.Session, history *dialogueHistory, base events.EventBase, source events.Source, row agent.DialogueUser) (*events.SessionEvent, error) {
+	if row.Root != session.Status.NativeID {
+		return nil, errors.New("SDK user observation root does not match the active native session")
+	}
+	if prev, seen := history.rows[row.Key]; seen {
+		if sameContent(prev.Content, row.Content) && prev.Source == row.Source && prev.Kind == row.Kind &&
+			prev.Evidence == row.Evidence && prev.Author == row.Author && prev.AliasOf == row.AliasOf &&
+			prev.Link == row.Link && prev.InputID == row.InputID &&
+			prev.Ambiguous == row.Ambiguous && prev.Conflict == row.Conflict {
+			return nil, nil
+		}
+		row.Revision = true
+	}
+	if _, err := s.history.CommittedPosition(session.Status.SessionID, base.EventID); !errors.Is(err, store.ErrNotFound) {
+		if err != nil {
+			return nil, &historyReadFailure{err}
+		}
+		return nil, nil
+	}
+	base.ItemID = nativeItemKey(row.Root, row.Key)
+	event, err := events.NewEvent(base, row, source)
+	if err != nil {
+		return nil, err
+	}
+	return &event, nil
+}
+
+func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent) (*events.SessionEvent, *dialogueHistory, error) {
+	lane.dialogueMu.Lock()
+	defer lane.dialogueMu.Unlock()
+	history, err := s.laneDialogue(lane)
+	if err != nil {
+		return nil, nil, err
+	}
+	native := event.NativeUser()
+	if native == nil {
+		payload, ok := event.Payload().(events.UserMessage)
+		if !ok {
+			return nil, nil, errors.New("invalid runtime user observation")
+		}
+		native = &agent.Event{SessionID: lane.session.Status.NativeID, Payload: payload, Meta: event.Meta}
+	}
+	row, err := agent.ProjectUser(agent.UserObservation{Event: native, NativeDomain: lane.session.Recovery.RuntimeUID}, nil)
+	if err != nil || row == nil {
+		return nil, nil, err
+	}
+	projected, err := s.projectDialogue(lane.session, history, event.EventBase, event.Source(), *row)
+	return projected, history, err
+}
+
+func (s *Service) recoverDialogue(session resource.Session) error {
+	history, err := s.readDialogue(session)
+	if err != nil {
+		return err
+	}
+	for _, id := range history.results {
+		entry := history.inputs[id]
+		event, err := s.projectSubmitted(session, history, entry)
+		if err != nil {
+			return err
+		}
+		if event != nil {
+			if err := s.commitHistory(*event); err != nil {
+				return err
+			}
+			row := event.Payload().(agent.DialogueUser)
+			history.rows[row.Key] = row
+		}
+	}
+	return nil
+}

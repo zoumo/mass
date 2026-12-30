@@ -100,7 +100,7 @@ func testPublicCloseContinuesExpiredOverloadDrain(t *testing.T, abandon bool) {
 	l.overloaded = true
 	source := l.source
 	svc.mu.Unlock()
-	fact := acceptedExitFact(t, ref.SessionID, "slow", source)
+	fact := acceptedExitFact(t, original.Status.NativeID, "slow", source)
 	gate, entered := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
 	t.Cleanup(release)
@@ -294,14 +294,14 @@ func TestCloseSettlesPendingBufferedEventsBeforeOffline(t *testing.T) {
 	source := events.NewSource()
 	event, err := events.NewEvent(events.EventBase{
 		EventID:   "10000000-0000-4000-8000-000000000322",
-		Namespace: "one", SessionName: "pending", SessionID: ref.SessionID,
+		Namespace: "one", SessionName: "pending", SessionID: "native-pending",
 		ItemID: "pending-final", Time: time.Now(),
 	}, events.AgentMessage{MessageID: "pending-final", Content: []events.ContentBlock{events.Text("settled")}}, source)
 	require.NoError(t, err)
 	op := &opening{
 		address: runtime.Address{Namespace: "one", SessionName: "pending"},
 		done:    make(chan struct{}),
-		native:  runtime.SessionInfo{SessionID: ref.SessionID, Source: source},
+		native:  runtime.SessionInfo{SessionID: "native-pending", Source: source},
 		events:  []events.StreamItem{{Event: event}},
 	}
 	svc.mu.Lock()
@@ -319,12 +319,13 @@ func TestCloseSettlesPendingBufferedEventsBeforeOffline(t *testing.T) {
 
 func TestCloseWithoutHandleRetainsUnresolvedHistoryLoad(t *testing.T) {
 	svc, st, driver, _ := newPendingCloseFixture(t)
-	ref := resource.SessionRef{SessionID: "unresolved-load"}
+	ref := resource.SessionRef{SessionID: serviceTestSessionID("unresolved-load")}
 	_, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "unresolved-load"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
 		Status: resource.SessionStatus{
 			SessionID: ref.SessionID,
+			NativeID:  "unresolved-load",
 			State:     events.Unknown,
 			HistoryLoad: &resource.HistoryLoadStatus{
 				LoadID: "load-pending",
@@ -345,11 +346,11 @@ func TestCloseWithoutHandleRetainsUnresolvedHistoryLoad(t *testing.T) {
 
 func TestCloseRetriesStatusOnlyFailureWithoutHandle(t *testing.T) {
 	svc, st, driver, _ := newPendingCloseFixture(t)
-	ref := resource.SessionRef{SessionID: "status-only"}
+	ref := resource.SessionRef{SessionID: serviceTestSessionID("status-only")}
 	_, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "status-only"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
-		Status:   resource.SessionStatus{SessionID: ref.SessionID, State: events.SessionState("closing")},
+		Status:   resource.SessionStatus{SessionID: ref.SessionID, NativeID: "status-only", State: events.SessionState("closing")},
 	})
 	require.NoError(t, err)
 
@@ -366,7 +367,7 @@ func TestCloseRetriesPendingReleaseAfterStatusFailure(t *testing.T) {
 	op := &opening{
 		address: runtime.Address{Namespace: "one", SessionName: "pending"},
 		done:    make(chan struct{}),
-		native:  runtime.SessionInfo{SessionID: ref.SessionID},
+		native:  runtime.SessionInfo{SessionID: "status-only"},
 	}
 	svc.mu.Lock()
 	op.binding = pendingBinding(driver, op.native.SessionID)
@@ -436,13 +437,15 @@ func newPendingCloseFixtureWithMeta(t *testing.T, wrap func(metastore.MetaStore)
 		Metadata: resource.Metadata{Namespace: "one", Name: "pending"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
 		Status: resource.SessionStatus{
-			SessionID:         "native-pending",
+			SessionID:         serviceTestSessionID("native-pending"),
+			NativeID:          "native-pending",
 			State:             events.Unknown,
 			AppliedGeneration: 1,
 		},
+		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
-	return svc, st, driver, resource.SessionRef{SessionID: "native-pending"}
+	return svc, st, driver, resource.SessionRef{SessionID: serviceTestSessionID("native-pending")}
 }
 
 func (d *pendingCloseDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {

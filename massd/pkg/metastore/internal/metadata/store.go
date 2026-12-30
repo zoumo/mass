@@ -65,6 +65,14 @@ func OpenFile(dir string, readOnly bool) (*Store, error) {
 			return nil, errors.Join(s.Close(), errors.New("SQLite authority exists: explicit migration is required before selecting file"))
 		}
 	}
+	var identity storeFile
+	if err := fileio.ReadJSON(filepath.Join(dir, ".store.json"), &identity); err == nil {
+		if identity.Format != fileStoreFormat {
+			return nil, errors.Join(errors.New("unsupported file metadata identity format; use a new data directory"), s.Close())
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, errors.Join(err, s.Close())
+	}
 	keys, err := cursorkeys.Load(dir, readOnly)
 	if err != nil {
 		return nil, errors.Join(err, s.Close())
@@ -101,7 +109,8 @@ func (d snapshot) validate() error {
 	if d.Format != fileStoreFormat || d.Runtimes == nil || d.Sessions == nil {
 		return errors.New("invalid snapshot format")
 	}
-	ids := map[string]resource.Session{}
+	ids := map[string]struct{}{}
+	nativeIDs := map[string]struct{}{}
 	for k, r := range d.Runtimes {
 		if err := validateRuntimeRecord(k, r); err != nil {
 			return err
@@ -112,9 +121,13 @@ func (d snapshot) validate() error {
 			return err
 		}
 		if _, ok := ids[r.Status.SessionID]; ok {
+			return errors.New("duplicate MASS session identity")
+		}
+		ids[r.Status.SessionID] = struct{}{}
+		if _, ok := nativeIDs[r.Status.NativeID]; ok {
 			return errors.New("duplicate native session identity")
 		}
-		ids[r.Status.SessionID] = r
+		nativeIDs[r.Status.NativeID] = struct{}{}
 	}
 	return nil
 }
@@ -129,7 +142,7 @@ func validateRuntimeRecord(name string, r resource.Runtime) error {
 
 func validateSessionRecord(k string, r resource.Session) error {
 	m := r.Metadata
-	if k != key(m.Namespace, m.Name) || !validSessionIdentity(r) || m.UID == "" || m.ResourceVersion == "" || m.Generation == 0 || m.CreatedAt.IsZero() {
+	if k != key(m.Namespace, m.Name) || !validSessionIdentity(r) || m.UID != r.Status.SessionID || m.ResourceVersion == "" || m.Generation == 0 || m.CreatedAt.IsZero() {
 		return errors.New("invalid session record")
 	}
 	// Service.Prepare fences unfamiliar states before opening admission.
@@ -143,7 +156,8 @@ func validateSessionRecord(k string, r resource.Session) error {
 }
 
 func validSessionIdentity(r resource.Session) bool {
-	return fileio.SafeComponent(r.Metadata.Namespace) && fileio.SafeComponent(r.Metadata.Name) && resource.ValidateSessionID(r.Status.SessionID) == nil
+	return fileio.SafeComponent(r.Metadata.Namespace) && fileio.SafeComponent(r.Metadata.Name) &&
+		uuid.Validate(r.Status.SessionID) == nil && resource.ValidateSessionID(r.Status.NativeID) == nil
 }
 
 func (s *Store) Close() error {
@@ -316,7 +330,7 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 		return r, store.ErrConflict
 	}
 	for _, old := range n.Sessions {
-		if old.Status.SessionID == r.Status.SessionID {
+		if old.Status.SessionID == r.Status.SessionID || old.Status.NativeID == r.Status.NativeID {
 			return r, store.ErrConflict
 		}
 	}
@@ -328,14 +342,18 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 	if err := s.commit(n); err != nil {
 		return resource.Session{}, err
 	}
-	return fileio.CopyValue(r)
+	return copySession(r)
 }
 
 func initialSession(r resource.Session) (resource.Metadata, error) {
 	if !validSessionIdentity(r) {
 		return r.Metadata, runtime.InvalidArgument("invalid session identity")
 	}
-	return initial(r.Metadata)
+	metadata, err := initial(r.Metadata)
+	if err == nil {
+		metadata.UID = r.Status.SessionID
+	}
+	return metadata, err
 }
 
 func validateSessionRef(ref resource.SessionRef) error {
@@ -386,7 +404,7 @@ func (s *Store) GetSession(ref resource.SessionRef) (resource.Session, error) {
 	if err != nil {
 		return r, err
 	}
-	return fileio.CopyValue(r)
+	return copySession(r)
 }
 
 func (s *Store) UpdateSession(r resource.Session) (resource.Session, error) {
@@ -418,14 +436,14 @@ func (s *Store) UpdateSession(r resource.Session) (resource.Session, error) {
 	if err := s.commit(n); err != nil {
 		return resource.Session{}, err
 	}
-	return fileio.CopyValue(r)
+	return copySession(r)
 }
 
 func updatedSession(old, r resource.Session) (resource.Metadata, bool, error) {
-	if old.Status.SessionID != r.Status.SessionID {
-		return r.Metadata, false, errors.New("native identity is immutable")
+	if old.Status.SessionID != r.Status.SessionID || old.Status.NativeID != r.Status.NativeID {
+		return r.Metadata, false, errors.New("session identities are immutable")
 	}
-	changed := !fileio.Equal(old, r)
+	changed := !fileio.Equal(storedSession(old), storedSession(r))
 	// Visibility changes the resource version but not the execution configuration.
 	old.Spec.Archived = r.Spec.Archived
 	metadata, err := updated(old.Metadata, r.Metadata, !fileio.Equal(old.Spec, r.Spec), changed)

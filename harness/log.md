@@ -1,12 +1,18 @@
 # 设计知识包更新记录
 
+## 2026-12-30
+
+- [Session 输入](modules/service/session.md#输入身份与证据)在原生派发前为潜在补录保留正常交付容量；[交付过载](modules/service/history.md#容量与停止)有序保留诊断与原事件。不改变 v5 信封、事件结构或持久格式。
+
+- [TypeSpec v0.3.51](typespec/README.md)：应用 JSON-RPC 精确使用版本 5。Session UID 贯通资源、事件和游标；原生 ID 独立保存；非空原生 ID 在同库跨 Runtime 全局排重，离线与归档仍占号。先提交 Session、再提交显式输入，按输入 ID 查询持久发言证据。公开用户事件采用 SDK 规范投影，补读未知范围保留缺口。file 格式 4、SQLite 权威格式 5，旧库不自动改写。
+
 ## 2026-12-29
 
 - [默认 Runtime 登记](modules/service/design.md#runtimeconfig-与实例登记)改为独立与普通共享实例的启动及周期发现，仅补可信 CLI 对应的缺项；仅声明实例不扫描。[隐式本地启动](modules/runtime/design.md#配置与恢复)重新查找可信入口，不改变显式路径或连接。不变更 RPC 与持久格式。
 
 ## 2026-12-26
 
-- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 [v4 可选扩展](bindings/jsonrpc.md#v4-可选扩展) `runtime/listModels`，不改变 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
+- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 v4 可选扩展 `runtime/listModels`（见[现行合同](bindings/jsonrpc.md#v5-可选扩展)），不改变当时的 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
 
 ## 2026-12-25
 

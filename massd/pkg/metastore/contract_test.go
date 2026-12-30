@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -41,8 +42,12 @@ func open(t *testing.T, name string) (backend.Store, string) {
 	return s, dir
 }
 
-func session(ns, name, id string) resource.Session {
-	return resource.Session{Metadata: resource.Metadata{Namespace: ns, Name: name}, Spec: resource.SessionSpec{RuntimeRef: "codex", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}}, Status: resource.SessionStatus{SessionID: id, State: events.Unknown}}
+func testSessionID(nativeID string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(nativeID)).String()
+}
+
+func session(ns, name, nativeID string) resource.Session {
+	return resource.Session{Metadata: resource.Metadata{Namespace: ns, Name: name}, Spec: resource.SessionSpec{RuntimeRef: "codex", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}}, Status: resource.SessionStatus{SessionID: testSessionID(nativeID), NativeID: nativeID, State: events.Unknown}}
 }
 
 func TestSessionAnnotationsSurviveMetaStoreReopen(t *testing.T) {
@@ -103,7 +108,9 @@ func (metaSuite *MetaStoreSuite) TestAtomicIdentityAndWriterOwnership() {
 					} else {
 						id = "same-native-id"
 					}
-					_, err := s.CreateSession(session(ns, name, id))
+					record := session(ns, name, id)
+					record.Status.SessionID = uuid.NewString()
+					_, err := s.CreateSession(record)
 					if err == nil {
 						winners.Add(1)
 					} else if !errors.Is(err, store.ErrConflict) {
@@ -115,7 +122,9 @@ func (metaSuite *MetaStoreSuite) TestAtomicIdentityAndWriterOwnership() {
 			require.EqualValues(subT, 1, winners.Load())
 		})
 	}
-	_, err = s.CreateSession(session("other", "other", "same-native-id"))
+	sameNative := session("other", "other", "same-native-id")
+	sameNative.Status.SessionID = uuid.NewString()
+	_, err = s.CreateSession(sameNative)
 	require.ErrorIs(t, err, store.ErrConflict, "native identity is global across namespace/name")
 	readonly, err := backend.Open(dir, metastore.Config{Backend: metaSuite.backend}, true)
 	require.NoError(t, err)
@@ -243,7 +252,7 @@ func (metaSuite *MetaStoreSuite) TestSessionVersionsAndSnapshots() {
 	require.Equal(t, updated, same)
 	same.Spec.Config.Model = "local"
 	require.Equal(t, "updated", updated.Spec.Config.Model)
-	acrossRefs, err := s.GetSession(resource.SessionRef{SessionID: "native"})
+	acrossRefs, err := s.GetSession(resource.SessionRef{SessionID: testSessionID("native")})
 	require.NoError(t, err)
 	require.Equal(t, updated, acrossRefs)
 	require.Equal(t, input.Status.RuntimeGeneration, acrossRefs.Status.RuntimeGeneration)
@@ -279,7 +288,7 @@ func (metaSuite *MetaStoreSuite) TestCapabilityAndToolSnapshotsAfterReopen() {
 	reopened, err := backend.Open(dir, metastore.Config{Backend: metaSuite.backend}, true)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-	saved, err := reopened.GetSession(resource.SessionRef{SessionID: "native"})
+	saved, err := reopened.GetSession(resource.SessionRef{SessionID: testSessionID("native")})
 	require.NoError(t, err)
 	require.Equal(t, input.Spec.Tools, saved.Spec.Tools)
 	savedRuntime, err := reopened.GetRuntime(input.Spec.RuntimeRef)
@@ -302,7 +311,7 @@ func (metaSuite *MetaStoreSuite) TestFullDirectoryCursorsAndConditionalDelete() 
 	all, err := s.ListSessions(resource.SessionQuery{})
 	require.NoError(t, err)
 	require.Len(t, all.Items, 3)
-	require.Equal(t, []string{"native-a-a", "native-a-z", "native-z"}, []string{all.Items[0].Status.SessionID, all.Items[1].Status.SessionID, all.Items[2].Status.SessionID})
+	require.Equal(t, []string{testSessionID("native-a-a"), testSessionID("native-a-z"), testSessionID("native-z")}, []string{all.Items[0].Status.SessionID, all.Items[1].Status.SessionID, all.Items[2].Status.SessionID})
 	first, err := s.ListSessions(resource.SessionQuery{Namespace: "a", Limit: 1})
 	require.NoError(t, err)
 	require.NotEmpty(t, first.Next)
@@ -326,7 +335,7 @@ func (metaSuite *MetaStoreSuite) TestFullDirectoryCursorsAndConditionalDelete() 
 	last, err := reopened.ListSessions(resource.SessionQuery{Namespace: "a", After: first.Next, Limit: 20})
 	require.NoError(t, err)
 	require.Len(t, last.Items, 1)
-	require.Equal(t, "native-a-z", last.Items[0].Status.SessionID)
+	require.Equal(t, testSessionID("native-a-z"), last.Items[0].Status.SessionID)
 	require.Empty(t, last.Next)
 	// The legacy index path is unused; directory pagination survives reopening.
 	_, err = os.Stat(filepath.Join(dir, "index.sqlite"))
@@ -371,13 +380,13 @@ func (metaSuite *MetaStoreSuite) TestSessionKeysetFiltersAndPageSize() {
 	first, err := s.ListSessions(query)
 	require.NoError(t, err)
 	require.Len(t, first.Items, 1)
-	require.Equal(t, "one-a", first.Items[0].Status.SessionID)
+	require.Equal(t, testSessionID("one-a"), first.Items[0].Status.SessionID)
 	require.NotEmpty(t, first.Next)
 
 	for _, invalid := range []resource.SessionQuery{
 		{RuntimeRef: "codex", State: "running"},
 		{RuntimeRef: "claude", State: "offline"},
-		{RuntimeRef: "codex", State: "offline", SessionID: "two-a"},
+		{RuntimeRef: "codex", State: "offline", SessionID: testSessionID("two-a")},
 	} {
 		invalid.After = first.Next
 		_, err := s.ListSessions(invalid)
@@ -389,11 +398,11 @@ func (metaSuite *MetaStoreSuite) TestSessionKeysetFiltersAndPageSize() {
 	last, err := s.ListSessions(query)
 	require.NoError(t, err)
 	require.Len(t, last.Items, 2)
-	require.Equal(t, "two-a", last.Items[0].Status.SessionID)
-	require.Equal(t, "two-b", last.Items[1].Status.SessionID)
+	require.Equal(t, testSessionID("two-a"), last.Items[0].Status.SessionID)
+	require.Equal(t, testSessionID("two-b"), last.Items[1].Status.SessionID)
 	require.Empty(t, last.Next)
 
-	byID, err := s.ListSessions(resource.SessionQuery{Namespace: "two", SessionID: "two-b", RuntimeRef: "codex", State: "offline"})
+	byID, err := s.ListSessions(resource.SessionQuery{Namespace: "two", SessionID: testSessionID("two-b"), RuntimeRef: "codex", State: "offline"})
 	require.NoError(t, err)
 	require.Equal(t, last.Items[1:], byID.Items)
 	require.Empty(t, byID.Next)
@@ -598,7 +607,7 @@ func TestLegacyArchiveProjection(t *testing.T) {
 			reopened, err := backend.Open(dir, metastore.Config{Backend: name}, false)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-			found, err := reopened.GetSession(resource.SessionRef{SessionID: "native"})
+			found, err := reopened.GetSession(resource.SessionRef{SessionID: testSessionID("native")})
 			require.NoError(t, err)
 			require.Equal(t, created, found)
 			page, err := reopened.ListSessions(resource.SessionQuery{Archive: resource.SessionArchiveOnly})
@@ -687,6 +696,7 @@ func TestMetaStoreLastWorkStateContract(t *testing.T) {
 				"spec":     cleared.Spec,
 				"status": map[string]any{
 					"sessionId": cleared.Status.SessionID,
+					"nativeId":  cleared.Status.NativeID,
 					"state":     cleared.Status.State,
 				},
 			})

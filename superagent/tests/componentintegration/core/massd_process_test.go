@@ -46,6 +46,7 @@ func TestStandaloneCoreRestartPreservesMASSHistory(t *testing.T) {
 	const external = "massd:\n  endpoint: ws://127.0.0.1:1\n"
 	data := filepath.Join(f.Dir, "standalone-mass")
 	endpoint, c, externalToken, _ := startStandaloneMassd(t, massdBin, data)
+	peer.mass = c
 	createNativeRuntime(t, c, relay, peer.listener.Addr().String())
 	corefixture.WriteFile(t, filepath.Join(f.Dir, "external.token"), externalToken)
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(saved), external, "massd:\n  endpoint: "+endpoint+"\n  tokenFile: ./external.token\n", 1))
@@ -75,7 +76,7 @@ func TestStandaloneCoreRestartPreservesMASSHistory(t *testing.T) {
 
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("external-mass-router"))
 	first := peer.next(t, "turn/start")
-	require.Equal(t, router.SessionID, first.session)
+	require.Equal(t, peer.nativeID(t, router.SessionID), first.session)
 	decodeInternalBatch(t, first, receipt.EventID)
 	first.answer <- nativeSubmitAnswer{workID: "external-mass-first", complete: true, final: "persisted before Core replacement"}
 	waitWorkGate(t, gate, "internal_event_before_settlement")
@@ -148,7 +149,7 @@ func TestStandaloneCoreRestartPreservesMASSHistory(t *testing.T) {
 
 	receipt = corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("standalone-mass-router"))
 	second := peer.next(t, "turn/start")
-	require.Equal(t, router.SessionID, second.session)
+	require.Equal(t, peer.nativeID(t, router.SessionID), second.session)
 	decodeInternalBatch(t, second, receipt.EventID)
 	const standaloneMessage = "persisted after replacing Core"
 	second.answer <- nativeSubmitAnswer{workID: "external-mass-second", complete: true, final: standaloneMessage}
@@ -207,6 +208,7 @@ func TestToolContractCutover(t *testing.T) {
 		}
 		var endpoint, token string
 		endpoint, c, token, stopMASS = startStandaloneMassd(t, corefixture.BuildMASSD(t), data)
+		peer.mass = c
 		if fresh {
 			createRuntime(c)
 		}
@@ -252,7 +254,7 @@ func TestToolContractCutover(t *testing.T) {
 
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("fresh-tool-contract"))
 	call := peer.next(t, "turn/start")
-	require.Equal(t, router.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, router.SessionID), call.session)
 	decodeInternalBatch(t, call, receipt.EventID)
 	const output = "message in the new data directory"
 	call.answer <- nativeSubmitAnswer{complete: true, final: output}
@@ -299,7 +301,7 @@ func TestStandaloneCoreDispatchDuringShutdown(t *testing.T) {
 	select {
 	case call := <-peer.calls:
 		require.Equal(t, "turn/start", call.method)
-		require.Equal(t, router.SessionID, call.session)
+		require.Equal(t, peer.nativeID(t, router.SessionID), call.session)
 		decodeInternalBatch(t, call, receipt.EventID)
 		call.answer <- nativeSubmitAnswer{workID: "shutdown-admitted", complete: true, final: final}
 	case err := <-p.Done:
@@ -328,7 +330,7 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("external-mass-crash"))
 	first := peer.next(t, "turn/start")
-	require.Equal(t, router.SessionID, first.session)
+	require.Equal(t, peer.nativeID(t, router.SessionID), first.session)
 	decodeInternalBatch(t, first, receipt.EventID)
 	const original = "native output before Core settlement"
 	first.answer <- nativeSubmitAnswer{workID: "before-crash", complete: true, final: original}
@@ -345,14 +347,12 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	p = f.Start()
 	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.ID, rebound.ID)
+	require.Equal(t, router.SessionID, rebound.SessionID)
+	require.Equal(t, router.SessionUID, rebound.SessionUID)
 	require.True(t, rebound.PreviousOwnerUnknown)
-	retry := peer.next(t, "turn/start")
-	require.Equal(t, first.session, retry.session)
-	require.Equal(t, first.text, retry.text)
-	const recovered = "native output from the recovered dispatch"
-	retry.answer <- nativeSubmitAnswer{workID: "after-crash", complete: true, final: recovered}
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
-	requireBindingHistory(t, p, rebound.ID, original, recovered)
+	requireInputEvidenceSettlement(t, issueRecoveryDB(t, f), receipt.EventID, router)
+	requireBindingHistory(t, p, rebound.ID, original)
 	peer.quiet(t, 300*time.Millisecond)
 	p.Stop(t, false)
 
@@ -361,9 +361,29 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	require.Equal(t, router.SessionID, rebound.SessionID)
 	require.Equal(t, router.SessionUID, rebound.SessionUID)
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
-	requireBindingHistory(t, p, rebound.ID, original, recovered)
+	requireInputEvidenceSettlement(t, issueRecoveryDB(t, f), receipt.EventID, router)
+	requireBindingHistory(t, p, rebound.ID, original)
 	peer.quiet(t, 400*time.Millisecond)
-	t.Log("Observed two native submissions of the same event on one Session, including one same-identity delivery retry after the crash")
+	t.Log("Recovered the original native submission using the persisted MASS receipt without issuing a second native turn")
+}
+
+func requireInputEvidenceSettlement(t *testing.T, db *sql.DB, eventID string, target sessionpkg.SessionBinding) string {
+	t.Helper()
+	var attempts, generation int
+	var proof, attemptID, bindingID, sessionID, sessionUID string
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
+ attempts->>'$[0].confirmedBy',attempts->>'$[0].id',attempts->>'$[0].bindingId',
+ attempts->>'$[0].sessionId',attempts->>'$[0].sessionUid',attempts->>'$[0].bindingGeneration'
+ FROM internal_events WHERE event_id=?`, eventID).Scan(&attempts, &proof, &attemptID, &bindingID, &sessionID, &sessionUID, &generation))
+	require.Equal(t, 1, attempts)
+	require.Equal(t, "input_evidence", proof)
+	require.NotEmpty(t, attemptID)
+	require.Equal(t, target.ID, bindingID)
+	require.Equal(t, target.SessionID, sessionID)
+	require.Equal(t, target.SessionUID, sessionUID)
+	require.Positive(t, generation)
+	require.Equal(t, target.Generation, generation)
+	return attemptID
 }
 
 func nativeProcessFixture(t *testing.T, peer *nativeSubmitPeer) (*corefixture.Fixture, string, string, string, *client.Client, func(syscall.Signal) error) {
@@ -374,6 +394,7 @@ func nativeProcessFixture(t *testing.T, peer *nativeSubmitPeer) (*corefixture.Fi
 	base := strings.Replace(string(raw), "massd:\n  endpoint: "+corefixture.UnavailableFixtureMassd+"\n", "", 1)
 	data := filepath.Join(f.Dir, "standalone-mass")
 	rpc, stop := configureNativeMASS(t, f, base, data)
+	peer.mass = rpc
 	createNativeRuntime(t, rpc, corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	return f, base, operator, data, rpc, stop
 }

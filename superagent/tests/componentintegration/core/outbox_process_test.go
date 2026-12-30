@@ -451,7 +451,7 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 			}
 			corefixture.WaitWorkEvent(t, p, notice.ID, "sent")
 			call := peer.next(t, "turn/start")
-			require.Equal(t, binding.SessionID, call.session)
+			require.Equal(t, peer.nativeID(t, binding.SessionID), call.session)
 			events := decodeInternalBatch(t, call)
 			require.NotEmpty(t, events)
 			event := events[0]

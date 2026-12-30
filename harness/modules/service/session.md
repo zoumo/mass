@@ -4,8 +4,8 @@ title: 应用服务模块内的 Session 管理
 description: 展开 sessionManager 对全量会话目录、实例归属、路由和生命周期的管理职责。
 status: stable
 generated:
-  by: "codex"
-  at: "2026-12-25T19:25:00+00:00"
+  by: "codex/group/coder"
+  at: "2026-12-30T20:56:51+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -21,13 +21,13 @@ sources:
 
 本文是 [应用服务模块](design.md) 内部 sessionManager 的职责展开。它统一管理全部 Runtime 实例的持久 Session，负责会话目录、名称预留、Runtime 名称归属、命令路由、创建发布、close 和恢复编排。调用者使用独立的 SessionService 公共接口。SessionService 实现通过 RuntimeCore 与 RuntimeSession 协调原生控制与会话历史。[^direction]
 
-Agent 生成 sessionId，MASS 校验其合法性后原样保存；用户命名 sessionName 与它独立。sessionId 在本模块管理的全部 Runtime 和 namespace 中唯一；Runtime 名称归属仍用于路由与恢复验证。内部存储定位符不成为第二个公共会话 ID。
+MASS 分配全局唯一的 Session ID（S），`status.sessionId` 与 `metadata.uid` 等值。查询、输入、历史、订阅和控制均按 S 或名称寻址。Agent 分配的原生 ID 原样保存为 `status.nativeId`；它只用于原生操作，不是另一种 SessionRef。Runtime 名称用于路由，内部 Runtime UID 约束本机所知的原生绑定，但不证明原生账号或数据域相同。
 
 Session 的持久存在与连接状态独立。断线或 close 不删除身份和历史。恢复重新建立运行连接，同一持久会话不能同时具有两个相互竞争的有效运行控制者。
 
 ## Session ID 合法性
 
-sessionId 的完整原始值不得等于 `.` 或 `..`。这是身份合法性规则，适用于创建、恢复、持久身份和所有按 ID 的操作；不通过 URL 编码、裁剪、改名或生成替代 ID 绕过。包含点号的其他值（例如 `a.b`、`a..b`）不因本规则被拒绝。
+应用 SessionRef 的 ID 和原生 ID 的完整原始值都不得等于 `.` 或 `..`，不通过编码、裁剪或改名绕过。包含点号的其他值（例如 `a.b`、`a..b`）不因本规则被拒绝。
 
 客户端按原始 JSON 字符串传输 ID；Service 在资源查询或副作用之前校验，非法值返回 invalid_argument，reason=invalid_session_id。名称与 ID 使用互斥 SessionRef，不根据字符串形状或查询结果猜测引用类型。
 
@@ -60,20 +60,30 @@ SDK 自愈期间保留原对象、来源和订阅，不生成 recovering 状态�
 ## 创建与公开成功
 
 1. 校验名称（包括下述禁止 UUID 形式的规则）、实例、会话参数和已知能力；预留 namespace/name 唯一键及实例引用，固定 Runtime 名称、原 Runtime 与配置。
-2. 在产生副作用前分配本次操作关联。此时尚无 sessionId，也不伪造一个。所属 Runtime 尚未启动时，由 Service 按名称串行协调并按需启动；并发创建、恢复与显式 start 共用同一次启动，不要求调用者预先启动。
+2. 在产生副作用前分配 S；尚未确认原生 ID，也不公开未提交的 S。所属 Runtime 尚未启动时，由 Service 按名称串行协调并按需启动；并发创建、恢复与显式 start 共用同一次启动。
 3. 启动成功后通过 Service 模块的运行绑定取得 Runtime，重新确认停止栅栏及业务准入，再调用 RuntimeCore.newSession 绑定 namespace/name，开始消费该对象的事件流后调用 RuntimeSession.open。启动失败不调用原生打开；未知释放不能按需重建。原生打开期间不阻止所有其他名称的操作。
-4. 收到真实 sessionId 和能力后，先校验 [Session ID 合法性](#session-id-合法性)，再从 Service 侧运行绑定取得生效配置修订，原子检查并登记 sessionId 全局唯一索引，与 namespace/name、spec.runtimeRef 和会话配置一起持久保存。保存不能覆盖其他操作或实例的记录；冲突时不公开成功，并只清理本次取得的运行资源。
+4. 收到真实原生 ID 和能力后，校验 ID 并持久提交 S、原生 ID、Runtime UID 及资源配置。原子检查名称、S 及同库非空原生号唯一性。原生号跨 Runtime 排重，离线和归档记录仍占号。冲突只清理本次取得的资源，不覆盖原记录。
 5. 保存成功后接管早到事件，开放在线操作并公开会话成功。原生连接建立不等于已经完成这一步。
 
 会话创建不隐式发送输入。SessionCreate 可显式提供顶层 initialInput，使用既有 SessionInput 语义。输入内容与 provider 支持在原生打开或提交前校验并快照；显式空输入拒绝，省略则零提交。initialInput 不属于 SessionSpec 或持久资源，resume/load/restart 绝不重放。
 
 `SessionCreate.metadata.annotations` 随 Session 持久保存。若包含有效的 `session.title`，Service 在提交后用同一在线附着尝试设置标题。不保证标题写入先于 `initialInput`。原生标题写入失败不改变创建结果或输入回执，不触发创建补偿。
 
-SDK 打开 Session 后，原 create 所有者在同一 Session 上提交一次调用者的显式输入。早到事实在有界缓冲中保持原来源和顺序。未知来源的事件不能修改当前前台状态，有待回答的权限请求必须保留原生身份。[SDK 打开与身份确认](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#core-接口)
+SDK 空开且 S 提交后，原 create 所有者通过同一附着派发显式输入。早到事实在有界缓冲中保持原来源和顺序。未知来源的事件不能修改当前前台状态，有待回答的权限请求必须保留原生身份。[SDK 打开与身份确认](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#core-接口)
 
-创建成功返回 SessionCreated：既有 Session 字段和显式输入的 initialInputReceipt。MASS 原样映射 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，保留 result 和每阶段可证明的接受证据。回执不是持久资源字段。持久身份提交先于历史与实时订阅发布；资源和事件存储不是跨存储事务，创建成功不保证早到历史已全部落盘。已提交事实通过既有历史查询读取，实时订阅不补历史。
+创建成功返回 SessionCreated：Session 与显式输入的 `initialInputReceipt`，输入失败另带 `initialInputError`，已提交的 S 不撤销。回执采用 [SDK 输入证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，并携带 MASS 输入 ID。回执不属于公开资源的持久字段。持久身份提交先于历史与实时订阅发布；资源和事件存储不是跨存储事务，创建成功不保证早到历史已全部落盘。
 
-输入可能在资源提交前已产生业务副作用。提交失败、调用者断开和 Stop 只结算原所有者的资源与事实，不撤销业务副作用、不盲目重发、不停止健康共享 Runtime。未知结果保留预留与责任；查询持久身份和历史仅提供已有证据，不提供 create 幂等重试保证。名称预留、持久记录和运行资源必须始终能归属于具体操作。
+资源提交失败不派发显式输入。调用者断开和 Stop 只结算原所有者的资源与事实，不撤销已发生的业务副作用、不盲目重发、不停止健康共享 Runtime。查询持久身份和历史仅提供已有证据，不提供 create 本身的幂等重试保证。
+
+### 输入身份与证据
+
+调用者应在发送前确定并保留 `inputId`。每个真实输入使用不同 ID；同一 S 上已登记的 ID 先核对原生目标、配置代次、用途与原始有序内容。同参只读原结果（未决仍未知），异参报 `input_identity_conflict`，不会重新派发。resume 携带已有 ID 时在启动或附着前完成此检查，不借重试改变会话状态。
+
+每次派发前先刷盘私有意图，再在同一 Session 的元数据中固化本次意图的 WAL eventId。缺失或不匹配的私有尾锚阻止打开写入路径，不能把回退的 WAL 当作未发送。派发后先持久化实际回执与可能的 SDK 补录事实，再按原事件 ID 投影；未确认结果不能用原话伪造补录。只有 `session/inputEvidence` 提供按 ID 查询的请求证据；普通订阅与历史不公开私有记录。
+
+可能产生 SDK 补录的输入与原生事件共享同一 Session 的正常交付预算。无可保留的容量时，Service 在记录新意图和原生派发前返回 `resource_exhausted/session_delivery_backpressure`，输入明确未发送；已登记输入仍按原 ID 回读。已接纳输入使用保留容量交付补录，不占排空关闭的预留区。
+
+Core 严格按已绑定 S、原生目标、配置代次、内部尝试 ID 及实际接纳证据结算批次。摘要只验证原话一致性，外部同文、无主旧项、补录、注入或包装都不能确认该尝试或触发重发。
 
 | 结果 | 所有权与后续处理 |
 |---|---|
@@ -198,12 +208,12 @@ sendPrompt 与 inject 共用输入准入。派发返回后，即使结果未知�
 - `offline` 或无控制者且无未结算责任的 `unknown` 可按以下步骤恢复。旧记录缺少关闭证据仍可尝试。
 
 1. 在同一 Session 的操作串行区内重读持久元信息，校验持久身份、Runtime 名称归属及配置绑定。已归档会话按[归档规则](#session-归档)在恢复成功后解档。
-2. 先校验持久 sessionId 的合法性，再由会话历史验证全部已提交公共记录的格式、身份和连续顺序。
+2. 校验 S、内部 Runtime UID 和私有输入锚点，再验证已提交 WAL。WAL 的完整前缀不证明原生历史覆盖连续。
 3. 公共记录验证通过后才处理未提交尾部。恢复不读取 MASS 私有原生快照。
 4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过 Service 模块的运行绑定取得 Runtime，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 tools 按字段、mcpServers 按名称与 Session 显式值合并，连同持久 ID、目录和权限交给原对象打开。SDK 恢复成功且返回相同 ID 才可接管，失败不新建替代。
-5. 验证返回的 sessionId 合法且与保存身份相同，再启用本次会话运行，保留历史顺序与已存事件的 UUID，同步位置从完整文件恢复。
+5. 验证返回的原生 ID 合法且等于保存值，再启用本次运行，保留 S、历史顺序与已有事件 UUID。按[补读合同](history.md#校验与恢复协作)接收可证明的原生事实，未知交付边界仍保留缺口。
 
-失败不新建替代会话，不将旧输入、工具动作或处理器动作重新执行，不把原生旧内容自动导入为新历史。返回不同 ID 的运行资源要按原操作所有权清理，不能替换持久身份。
+失败不新建替代会话，不将旧输入、工具动作或处理器动作重新执行。返回不同原生 ID 的运行资源按原操作所有权清理，不能替换持久身份。
 
 从 `offline` 恢复且确认本次资源已释放时保持 `offline`；副作用或清理结果无法确认时进入 `unknown`。从重启后的 `unknown` 恢复时，失败保持 `unknown`，不能因本次 SDK 调用返回失败或被清理就伪称 `offline`。显式 resume 只恢复同一原生会话与执行连接，不重放旧输入、工具调用、待处理交互或其他历史工作。
 
@@ -251,7 +261,7 @@ Service 在原生打开前以给定资源版本条件写入新引用和 opening 
 
 Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。运行对象和操作目标的确定时点见[对外保证](#对外保证)。
 
-`ObjectMetadata` 为 Runtime 与 Session 共用，可选 `annotations` 和 `labels` 字符串映射。annotations 不参与身份、筛选或索引；labels 采用 Kubernetes label 字符规则，但本版没有 selector 或索引。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的工具值 effectiveTools。`spec.archived` 保存 MASS 的归档标记，创建输入须省略。运行配置和会话身份比较均排除该字段。离线与归档均保留原生 sessionId。
+`ObjectMetadata` 为 Runtime 与 Session 共用，可选 `annotations` 和 `labels` 字符串映射。annotations 不参与身份、筛选或索引；labels 采用 Kubernetes label 字符规则，但本版没有 selector 或索引。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存 MASS 的 `sessionId`（S）、Agent 的 `nativeId`、运行状态、能力和实际生效的工具值 effectiveTools。`spec.archived` 保存 MASS 的归档标记，创建输入须省略。运行配置和会话身份比较均排除该字段。离线与归档均保留并占用原生 `nativeId`。
 
 Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Core 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后，Service 保存这两个版本、SDK Session 的 `capabilities` 快照与 SDK 的 `effectiveTools` 结果。快照可以为空对象。确认关闭后清除快照和工具结果。未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。[工具选项合并规则](../runtime/session-defaults.md#tools)
 
@@ -277,7 +287,7 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
 ```
 
-该规则由 SessionService 在名称预留、持久写入与调用 RuntimeCore 之前执行，JSON-RPC、CLI 和进程内调用采用相同约束。拒绝时返回 code=invalid_argument、reason=session_name_is_uuid；远程入口保留业务错误分类。此限制仅针对 Session 创建名称，不改变 Runtime 名称约束，也不把原生 sessionId 限制为 UUID。
+该规则由 SessionService 在名称预留、持久写入与调用 RuntimeCore 之前执行，JSON-RPC、CLI 和进程内调用采用相同约束。拒绝时返回 code=invalid_argument、reason=session_name_is_uuid；远程入口保留业务错误分类。此限制仅针对 Session 创建名称，不限制原生 ID 的外形。
 
 创建名称限制保持独立于传输；原生 ID 仍可能是其他字符串。[显式 SessionRef](../../bindings/jsonrpc.md#方法与寻址) 区分名称与 ID，不使用 nameOrID 解析。查询、resume、close 和历史读取不重新应用创建名称校验，既有持久身份不因此失去可访问性。
 

@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -227,6 +228,14 @@ func TestPendingNativeRestorePeer(t *testing.T) {
 				os.Exit(10)
 			}
 			mark("input", "one explicit resume input")
+			if _, err := os.Stat(filepath.Join(dir, "hold-resume-answer")); err == nil {
+				for {
+					if _, err := os.Stat(filepath.Join(dir, "release-resume-answer")); err == nil {
+						break
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
 			send(map[string]any{"type": "assistant", "session_id": sessionID, "user_message_uuid": v["uuid"], "message": map[string]any{"id": "resume-answer", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "resume answer", "apiBlockIndex": 0}}}})
 			send(map[string]any{"type": "result", "subtype": "success", "session_id": sessionID, "user_message_uuid": v["uuid"], "uuid": "resume-result"})
 			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
@@ -325,9 +334,9 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	require.NotEqual(t, pendingRestoreSessionID, ref.SessionID)
 	projectDir := filepath.Join(configDir, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(dir, "-"))
 	require.NoError(t, os.MkdirAll(projectDir, 0o700))
-	transcript, err := json.Marshal(map[string]any{"type": "user", "sessionId": ref.SessionID, "cwd": dir, "message": map[string]any{"role": "user", "content": "saved original input"}})
+	transcript, err := json.Marshal(map[string]any{"type": "user", "sessionId": created.Status.NativeID, "cwd": dir, "message": map[string]any{"role": "user", "content": "saved original input"}})
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(projectDir, ref.SessionID+".jsonl"), append(transcript, '\n'), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, created.Status.NativeID+".jsonl"), append(transcript, '\n'), 0o600))
 	var before store.HistoryPage
 	require.Eventually(t, func() bool {
 		before, err = svc.ListHistoryEvents(ref, store.HistoryQuery{Types: []string{"agent.message"}})
@@ -379,15 +388,28 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	require.Equal(t, events.SessionState("opening"), r.Status.State)
 	_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch during opening")}})
 	require.Error(t, err)
+	var committedInput events.SessionEvent
 	if mode == "caller-abandon-only" {
+		releaseAnswer := filepath.Join(dir, "release-resume-answer")
+		defer func() { assert.NoError(t, os.WriteFile(releaseAnswer, nil, 0o600)) }()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "hold-resume-answer"), nil, 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "release-init"), nil, 0o600))
+		require.Eventually(t, func() bool {
+			page, e := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+			if e != nil || len(page.Events) != len(before.Events)+2 {
+				return false
+			}
+			committedInput = page.Events[len(before.Events)+1]
+			return committedInput.Type() == events.DialogueUserType
+		}, 5*time.Second, 10*time.Millisecond, "keep the native answer behind the committed input")
+		require.NoError(t, os.WriteFile(releaseAnswer, nil, 0o600))
 		require.Eventually(t, func() bool {
 			current, e := svc.GetSession(ref)
 			if e != nil || current.Status.AppliedGeneration == 0 || current.Status.State != events.Idle {
 				return false
 			}
 			history, e := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			return e == nil && len(history.Events) == len(before.Events)+1
+			return e == nil && len(history.Events) == len(before.Events)+3
 		}, 5*time.Second, 10*time.Millisecond, "original detached owner must send the one input after late identity and persist its answer")
 	}
 	stop, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -414,9 +436,22 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	after, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 	require.NoError(t, err)
 	if mode == "caller-abandon-only" {
-		require.Len(t, after.Events, len(before.Events)+1)
+		require.Len(t, after.Events, len(before.Events)+3)
 		require.Equal(t, before.Events, after.Events[:len(before.Events)], "history identity/order/content must survive canceled restore")
-		require.Equal(t, events.Text("resume answer"), after.Events[len(before.Events)].Payload().(events.AgentMessage).Content[0])
+		require.Equal(t, "corrupt", after.Events[len(before.Events)].Payload().(events.HistoryCoverage).Reason)
+		followup := after.Events[len(before.Events)+1:]
+		require.Equal(t, committedInput, followup[0])
+		for _, event := range followup {
+			switch payload := event.Payload().(type) {
+			case agent.DialogueUser:
+				require.Equal(t, []events.ContentBlock{events.Text("explicit resume input")}, payload.Content)
+			case events.AgentMessage:
+				require.Equal(t, []events.ContentBlock{events.Text("resume answer")}, payload.Content)
+			default:
+				t.Fatalf("unexpected resume event: %s", event.Type())
+			}
+		}
+		require.Equal(t, []string{events.DialogueUserType, "agent.message"}, []string{followup[0].Type(), followup[1].Type()})
 	} else {
 		require.Equal(t, before, after, "history identity/order/content must survive canceled restore")
 	}
@@ -479,8 +514,6 @@ func TestPendingRestoreCancellationIsNotReleaseProof(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
 	// Seed an offline catalog entry through the public store interface. There is
 	// no prior delivery lane or native process in this release-unknown fixture.
-	original, err := st.Meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "original"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}, Status: resource.SessionStatus{SessionID: "original", State: "offline"}})
-	require.NoError(t, err)
 	d := &pendingRestoreDriver{recoveryDriver: &recoveryDriver{pipe: runtimefixture.NewOutputs(16)}, entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{}), unknownOpening: true}
 	release := sync.OnceFunc(func() { close(d.release) })
 	svc := service.NewWithOptions(
@@ -504,7 +537,14 @@ func TestPendingRestoreCancellationIsNotReleaseProof(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fault", Config: runtime.Config{}}})
+	owner, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fault", Config: runtime.Config{}}})
+	require.NoError(t, err)
+	original, err := st.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+		Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "original", State: "offline"},
+		Recovery: resource.SessionRecovery{RuntimeUID: owner.Metadata.UID},
+	})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)

@@ -29,6 +29,7 @@ import (
 type sessionChatCommand struct {
 	Action      string          `json:"action" enum:"prompt,cancel,answer"`
 	Text        string          `json:"text,omitempty"`
+	InputID     string          `json:"inputId,omitempty"`
 	Interaction string          `json:"interaction,omitempty"`
 	Answer      json.RawMessage `json:"answer,omitempty"`
 }
@@ -62,7 +63,7 @@ type historyEventSchema struct {
 	events.EventBase
 	Native  struct{}       `json:"-"` // Omit the embedded live-only field from OpenAPI.
 	ItemID  string         `json:"itemId" minLength:"1"`
-	Type    string         `json:"type" enum:"user.message,agent.message,agent.thinking,agent.tool_call,agent.tool_result"`
+	Type    string         `json:"type" enum:"dialogue.user,agent.message,agent.thinking,agent.tool_call,agent.tool_result,session.history_coverage"`
 	Payload map[string]any `json:"payload"`
 }
 
@@ -426,11 +427,12 @@ func (chat chatSession) control(ctx context.Context, key any, call func(context.
 func (chat chatSession) apply(ctx context.Context, state events.SessionState, command sessionChatCommand) (any, error) {
 	switch command.Action {
 	case "prompt":
-		if strings.TrimSpace(command.Text) != "" && command.Interaction == "" && len(command.Answer) == 0 {
-			return chat.prompt(ctx, state, runtime.Input{Content: []events.ContentBlock{events.Text(command.Text)}})
+		if strings.TrimSpace(command.Text) != "" && command.Interaction == "" && len(command.Answer) == 0 &&
+			(command.InputID == "" || runtime.ValidInputID(command.InputID)) {
+			return chat.prompt(ctx, state, (runtime.Input{InputID: command.InputID, Content: []events.ContentBlock{events.Text(command.Text)}}).WithID())
 		}
 	case "cancel":
-		if command.Text != "" || command.Interaction != "" || len(command.Answer) != 0 {
+		if command.Text != "" || command.InputID != "" || command.Interaction != "" || len(command.Answer) != 0 {
 			break
 		}
 		if state != events.Running {
@@ -442,7 +444,7 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 		})
 		return receipt, err
 	case "answer":
-		if command.Text == "" && command.Interaction != "" && len(command.Answer) != 0 {
+		if command.Text == "" && command.InputID == "" && command.Interaction != "" && len(command.Answer) != 0 {
 			decoder := json.NewDecoder(bytes.NewReader(command.Answer))
 			decoder.UseNumber()
 			var answer any

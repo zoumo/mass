@@ -20,11 +20,9 @@ model OpenRequest {
   spec: RuntimeSessionSpec;
   resumeId?: string;
   loadId?: string;
-
-  /** 仅创建可用，与 resumeId 互斥。 */
-  initialInput?: SessionInput;
-
   overridePrompt?: boolean;
+  recoverHistory?: boolean;
+  historyAnchor?: AgentSDK.HistoryCoverageAnchor;
 }
 
 /** 启动后由 Service 观察终态，包括没有 Session 的运行。取消等待不停止对象。 */
@@ -43,7 +41,9 @@ interface RuntimeModelLister {
 
 /** 已启动 Core 的可选能力，按主会话 ID 操作持久记录。 */
 interface SessionArchiver {
-  setSessionArchived(sessionId: string, archived: boolean): void | OperationError;
+  setSessionArchived(sessionId: string, archived: boolean):
+    | void
+    | OperationError;
 }
 
 /** 强制归档时在关闭前尝试一次普通中断。 */
@@ -56,8 +56,8 @@ interface RuntimeSession {
   /** 读取当前附着的前台状态与明确报告的后台工作。不派发原生请求，可独立于事件流读取。 */
   status(): AgentSDK.SessionStatus;
   /** 同一次附着始终返回同一条流，只允许一个消费者。观察中断不证明资源已释放。 */
-  events(): EventStream<SessionEvent | LoadControl>;
-  /** 缺省创建，提供 resumeId 时只恢复原会话。loadId 要求 resumeId，不能同时提交输入；
+  events(): EventStream<RuntimeObservation | LoadControl>;
+  /** 缺省创建，提供原生 resumeId 时只恢复原会话。loadId 要求 resumeId；open 不提交输入。
    * 通过 events() 异步交付加载进度与历史事件，open 等待本次回放结算并返回 SessionInfo。
    * 按持久 ID、目录、权限与本次选项请求 SDK。成功返回相同 ID 才可接管，失败不创建替代。 */
   open(request: OpenRequest): SessionInfo | OperationError;
@@ -73,4 +73,11 @@ interface RuntimeSession {
   pendingInteractions(): SessionEvent[] | OperationError;
   setConfig(change: RuntimeConfigChange): ConfigReceipt | OperationError;
   setTitle(title: string): void | OperationError;
+}
+
+/** 可用时，Service 用 SDK 请求提交原话并取得可持久化的 SDK 事实。 */
+interface UserInputSession {
+  submitUserInput(input: AgentSDK.UserSubmitRequest):
+    | AgentSDK.UserSubmitResult
+    | OperationError;
 }

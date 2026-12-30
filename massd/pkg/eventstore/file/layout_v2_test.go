@@ -1,7 +1,6 @@
 package file_test
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -35,15 +34,15 @@ func TestSessionWALNamesAndIndependentReopen(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, meta.Close()) })
 
 	eventIDs := make(map[string]string)
-	for _, item := range []struct{ id, location string }{
-		{standard, standard},
-		{opaque, "id-" + base64.RawURLEncoding.EncodeToString([]byte(opaque))},
+	for _, item := range []struct{ id, native string }{
+		{standard, "upstream-session"},
+		{uuid.NewString(), opaque},
 	} {
 		id := item.id
 		session, err := meta.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: namespace, Name: name},
 			Spec:     resource.SessionSpec{RuntimeRef: "codex"},
-			Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+			Status:   resource.SessionStatus{SessionID: id, NativeID: item.native, State: "offline"},
 		})
 		require.NoError(t, err)
 		eventID := uuid.NewString()
@@ -54,7 +53,7 @@ func TestSessionWALNamesAndIndependentReopen(t *testing.T) {
 		_, err = st.Append(id, []events.SessionEvent{fact})
 		require.NoError(t, err)
 		eventIDs[id] = eventID
-		binding := filepath.Join(dir, "sessions", namespace, name, "eventlogs", item.location)
+		binding := filepath.Join(dir, "sessions", namespace, name, "eventlogs", id)
 		require.FileExists(t, filepath.Join(binding, "00000000000000000001"))
 		require.NoDirExists(t, filepath.Join(binding, "events.jsonl.wal"))
 		var identity struct {

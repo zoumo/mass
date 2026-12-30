@@ -12,31 +12,31 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
+var errOpeningOwnerChanged = errors.New("original opening responsibility changed")
+
 // ReconcileOpening explicitly settles an uncertain identity write against its
 // original native owner. It never opens another Agent or substitutes an ID.
 func (s *Service) ReconcileOpening(ctx context.Context, name string, address runtime.Address) error {
 	s.mu.Lock()
 	run := s.runs[name]
-	s.mu.Unlock()
 	if run == nil {
+		s.mu.Unlock()
 		return errors.New("original runtime owner unavailable")
 	}
-	if err := lockOperation(ctx, &run.op); err != nil {
-		return err
-	}
-	defer run.op.Unlock()
-	key := addressKey(address)
-	s.mu.Lock()
-	op := run.pending[key]
+	op := run.pending[addressKey(address)]
 	s.mu.Unlock()
 	if op == nil {
 		return errors.New("no original opening responsibility")
 	}
-	_, err := s.reconcileOpening(ctx, run, op)
+	_, err := s.reconcileOpening(ctx, run, op, false)
 	return err
 }
 
-func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *opening) (resource.Session, error) {
+func (s *Service) openingCurrentLocked(run *runBinding, op *opening) bool {
+	return s.runs[run.runtimeName] == run && run.pending[addressKey(op.address)] == op
+}
+
+func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *opening, stopOwnsSessions bool) (resource.Session, error) {
 	address := op.address
 	key := addressKey(address)
 	select {
@@ -45,49 +45,82 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		return resource.Session{}, ctx.Err()
 	}
 	s.mu.Lock()
-	if run.pending[key] != op {
+	if !s.openingCurrentLocked(run, op) {
 		s.mu.Unlock()
-		return resource.Session{}, errors.New("original opening responsibility changed")
+		return resource.Session{}, errOpeningOwnerChanged
 	}
 	native, released := op.native, op.released
 	s.mu.Unlock()
-	if native.SessionID == "" {
-		if op.restoring && released {
-			return s.restoreReleasedOpening(run, op, key)
-		}
+	if native.SessionID == "" && (!op.restoring || !released) {
 		return resource.Session{}, unknownOutcome("native_identity_unknown", "Native identity remains unknown; inspect state before further action")
 	}
+	invalidNative := resource.ValidateSessionID(native.SessionID) != nil || op.restoring && native.SessionID != op.requested.Status.NativeID
+	var r resource.Session
+	var lookupErr error
+	if !invalidNative {
+		r, lookupErr = s.meta.GetSession(resource.SessionRef{Namespace: address.Namespace, Name: address.SessionName})
+	}
+	if !stopOwnsSessions {
+		s.mu.Lock()
+		current := s.openingCurrentLocked(run, op)
+		s.mu.Unlock()
+		if !current {
+			return resource.Session{}, errOpeningOwnerChanged
+		}
+		unlock, err := s.sessionOperation(op.requested.Status.SessionID)
+		if err != nil {
+			return resource.Session{}, err
+		}
+		defer unlock()
+		if err := lockOperation(ctx, &run.op); err != nil {
+			return resource.Session{}, err
+		}
+		defer run.op.Unlock()
+	}
+	s.mu.Lock()
+	if !s.openingCurrentLocked(run, op) {
+		s.mu.Unlock()
+		return resource.Session{}, errOpeningOwnerChanged
+	}
+	released = op.released
+	s.mu.Unlock()
 	if !released {
 		if err := op.binding.release(ctx, false); err != nil {
 			return resource.Session{}, err
 		}
 		s.mu.Lock()
+		if !s.openingCurrentLocked(run, op) {
+			s.mu.Unlock()
+			return resource.Session{}, errOpeningOwnerChanged
+		}
 		op.released = true
 		s.mu.Unlock()
 	}
 	// An illegal native identity was never eligible for persistence. Once the
 	// original resource is released, discard its unpublished facts and reservation;
 	// an existing persistent Session (on restore) remains untouched.
-	if resource.ValidateSessionID(native.SessionID) != nil || op.restoring && native.SessionID != op.requested.Status.SessionID {
-		if op.restoring {
-			return s.restoreReleasedOpening(run, op, key)
+	if invalidNative && op.restoring {
+		return s.restoreReleasedOpening(run, op, key)
+	}
+	if invalidNative || errors.Is(lookupErr, store.ErrNotFound) {
+		s.mu.Lock()
+		if !s.openingCurrentLocked(run, op) {
+			s.mu.Unlock()
+			return resource.Session{}, errOpeningOwnerChanged
 		}
-		s.mu.Lock()
+		if op.restoring && op.hasPendingDelivery() {
+			s.mu.Unlock()
+			return resource.Session{}, unsettledRestoreDelivery()
+		}
 		delete(run.pending, key)
 		s.mu.Unlock()
 		return resource.Session{}, nil
 	}
-	r, err := s.meta.GetSession(resource.SessionRef{Namespace: address.Namespace, Name: address.SessionName})
-	if errors.Is(err, store.ErrNotFound) {
-		s.mu.Lock()
-		delete(run.pending, key)
-		s.mu.Unlock()
-		return resource.Session{}, nil
+	if lookupErr != nil {
+		return resource.Session{}, lookupErr
 	}
-	if err != nil {
-		return resource.Session{}, err
-	}
-	if r.Status.SessionID != native.SessionID || op.restoring && r.Metadata.UID != op.requested.Metadata.UID {
+	if r.Status.NativeID != native.SessionID || r.Status.SessionID != op.requested.Status.SessionID ||
+		op.restoring && r.Metadata.UID != op.requested.Metadata.UID {
 		return resource.Session{}, errors.New("identity write conflicts with original native owner")
 	}
 	a, err := json.Marshal(r.Spec)
@@ -105,7 +138,11 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		return resource.Session{}, errors.New("identity spec differs from original create")
 	}
 	s.mu.Lock()
-	l := run.lanes[native.SessionID]
+	if !s.openingCurrentLocked(run, op) {
+		s.mu.Unlock()
+		return resource.Session{}, errOpeningOwnerChanged
+	}
+	l := run.lanes[r.Status.SessionID]
 	if l == nil {
 		op.buffering = true
 		l = &lane{session: r, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
@@ -118,20 +155,20 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		l.closing = true
 		l.releasing = true
 		s.clearContextBindingLocked(l)
-		run.lanes[native.SessionID] = l
+		run.lanes[r.Status.SessionID] = l
 		go s.process(context.WithoutCancel(ctx), run, l)
-	} else if l.session.Metadata.UID != r.Metadata.UID || !l.source.SameRun(native.Source) {
+	} else if l.binding != op.binding || l.session.Metadata.UID != r.Metadata.UID || !l.source.SameRun(native.Source) {
 		s.mu.Unlock()
 		return resource.Session{}, errors.New("original lane replaced")
 	}
 	s.mu.Unlock()
-	if err := s.flushOpening(ctx, l, op); err != nil {
+	if err := s.flushOpening(ctx, run, l, op); err != nil {
 		return resource.Session{}, err
 	}
 	s.mu.Lock()
 	captured := l.captureWorkStateLocked(r)
 	s.mu.Unlock()
-	if _, err = s.sessionStatus(resource.SessionRef{SessionID: native.SessionID}, func(r *resource.Session) {
+	if _, err = s.sessionStatus(resource.SessionRef{SessionID: r.Status.SessionID}, func(r *resource.Session) {
 		r.Status.State = "closing"
 		r.Status.LastWorkState = captured
 	}); err != nil {
@@ -147,7 +184,9 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		reason:             reason,
 		requirePublication: true,
 		retirePendingLocked: func() {
-			delete(run.pending, key)
+			if s.openingCurrentLocked(run, op) {
+				delete(run.pending, key)
+			}
 		},
 	})
 }
@@ -175,7 +214,7 @@ func (s *Service) restoreReleasedOpening(run *runBinding, op *opening, key strin
 func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *opening) (resource.Session, error) {
 	key := addressKey(op.address)
 	s.mu.Lock()
-	current := run.pending[key] == op
+	current := s.openingCurrentLocked(run, op)
 	s.mu.Unlock()
 	if !current {
 		return resource.Session{}, nil
@@ -184,24 +223,28 @@ func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *
 		return resource.Session{}, err
 	}
 	s.mu.Lock()
+	if !s.openingCurrentLocked(run, op) {
+		s.mu.Unlock()
+		return resource.Session{}, nil
+	}
 	op.released = true
-	if !op.restoring && op.requested.Status.SessionID == "" {
+	if !op.restoring && op.requested.Status.NativeID == "" {
 		delete(run.pending, key)
 		s.mu.Unlock()
 		return resource.Session{}, nil
 	}
 	s.mu.Unlock()
-	return s.reconcileOpening(ctx, run, op)
+	return s.reconcileOpening(ctx, run, op, true)
 }
 
 // Stop owns the drained admission gate. Move a proven failed resume to its
 // closing delivery lane before releasing the native binding or draining stop.
 func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding, op *opening, runtimeExited bool) (bool, error) {
 	key := addressKey(op.address)
+	sessionID := op.requested.Status.SessionID
 	s.mu.Lock()
-	native := op.native
 	exited := runtimeExited || run.processExited || op.processExited || op.released
-	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && run.lanes[native.SessionID] == nil
+	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && run.lanes[sessionID] == nil
 	s.mu.Unlock()
 	if !eligible {
 		return false, nil
@@ -212,7 +255,7 @@ func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding,
 	s.mu.Lock()
 	op.processExited = true
 	s.mu.Unlock()
-	current, err := s.readSession(resource.SessionRef{SessionID: native.SessionID})
+	current, err := s.readSession(resource.SessionRef{SessionID: sessionID})
 	if err != nil {
 		return false, err
 	}
@@ -243,9 +286,48 @@ func (s *Service) releaseOpening(ctx context.Context, op *opening) error {
 }
 
 func (o *opening) hasFailedResumeBinding() bool {
+	return o.operationErr != nil && o.hasVerifiedRestore()
+}
+
+func (o *opening) hasVerifiedRestore() bool {
 	native := o.native
-	return o.restoring && o.operationErr != nil && native.SessionID == o.requested.Status.SessionID &&
+	return o.restoring && native.SessionID == o.requested.Status.NativeID &&
 		resource.ValidateSessionID(native.SessionID) == nil && native.Source.SameRun(native.Source)
+}
+
+func (o *opening) hasInterruptedRestore() bool {
+	return o.streamInterrupted && o.hasVerifiedRestore()
+}
+
+func (o *opening) retainedTail() *retainedDelivery {
+	if o.binding != nil && o.binding.blocked != nil && o.binding.blocked.opening == o {
+		return o.binding.blocked
+	}
+	return nil
+}
+
+func (o *opening) hasPendingDelivery() bool {
+	return len(o.events) != 0 || o.retainedTail() != nil || o.hasInterruptedRestore()
+}
+
+func (o *opening) failedRestoreDeliveryPending() bool {
+	if !o.hasPendingDelivery() {
+		return false
+	}
+	if o.native.SessionID == "" || o.native.SessionID == o.requested.Status.NativeID || o.retainedTail() != nil {
+		return true
+	}
+	for _, item := range o.events {
+		route := item.Route()
+		if !o.native.Source.SameRun(route.Source) || route.SessionID != o.native.SessionID {
+			return true
+		}
+	}
+	return false
+}
+
+func unsettledRestoreDelivery() error {
+	return unknownOutcome("restore_facts_unsettled", "Unpublished restore delivery remains with the original operation")
 }
 
 func (o *opening) closingFacts(r resource.Session, retained *retainedDelivery) ([]events.StreamItem, error) {
@@ -276,26 +358,37 @@ func (o *opening) closingFacts(r resource.Session, retained *retainedDelivery) (
 }
 
 func sessionRouteMatches(route events.StreamRoute, r resource.Session) bool {
-	return route.SessionID == r.Status.SessionID && route.Namespace == r.Metadata.Namespace && route.SessionName == r.Metadata.Name
+	return route.SessionID == r.Status.NativeID && route.Namespace == r.Metadata.Namespace && route.SessionName == r.Metadata.Name
 }
 
 // A restoring Session keeps all arriving sources in its original bounded buffer
 // until the buffered prefix has entered the one delivery queue. Never wait for
 // queue capacity while holding the Service mutex: its consumer also needs it.
-func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error {
+func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op *opening) error {
 	for {
 		s.mu.Lock()
-		retained := op.binding.blocked
-		if retained != nil && retained.opening != op {
-			retained = nil
+		if l.commitErr != nil {
+			err := l.commitErr
+			s.mu.Unlock()
+			return err
 		}
+		retained := op.retainedTail()
 		if len(op.events) == 0 && retained == nil {
+			interrupted := op.hasInterruptedRestore()
+			if interrupted {
+				s.queueObservationGapLocked(run, l)
+				op.streamInterrupted = false
+				s.invalidateIdleLocked(l)
+			}
 			op.buffering = false
 			err := op.err
 			if err != nil {
 				l.err = errors.Join(l.err, err)
 			}
 			s.mu.Unlock()
+			if interrupted {
+				go s.observationLost(run, l, runtime.SessionInfo{SessionID: l.session.Status.SessionID, Source: l.source})
+			}
 			return err
 		}
 		batch := op.events
@@ -305,26 +398,30 @@ func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error 
 		if retained != nil {
 			batch = append(batch, retained.entry.item)
 		}
+		if l.deliveryFailed == nil {
+			l.deliveryFailed = make(chan struct{})
+		}
+		failed := l.deliveryFailed
 		s.mu.Unlock()
 		for i, e := range batch {
 			s.mu.Lock()
 			route := e.Route()
 			valid := sessionRouteMatches(route, l.session) && l.source.SameRun(route.Source)
-			var entry delivery
-			if valid {
-				entry = s.admitDeliveryLocked(l, e)
+			if !valid {
+				op.err = errors.Join(op.err, errors.New("opening event source mismatch"))
+				s.mu.Unlock()
+				continue
 			}
+			entry := s.admitDeliveryLocked(l, e)
 			s.mu.Unlock()
 			var err error
-			if !valid {
-				err = errors.New("opening event source mismatch")
-			} else {
-				select {
-				case l.queue.items <- entry:
-					l.queue.wake()
-				case <-ctx.Done():
-					err = ctx.Err()
-				}
+			select {
+			case l.queue.items <- entry:
+				l.queue.wake()
+			case <-failed:
+				err = runtime.FailedPrecondition("original history commit requires explicit reconciliation")
+			case <-ctx.Done():
+				err = ctx.Err()
 			}
 			if err != nil {
 				s.mu.Lock()
@@ -344,12 +441,8 @@ func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error 
 		}
 		if retained != nil {
 			s.mu.Lock()
-			op.buffering = false
 			retained.resumeLocked()
-			err := op.err
-			l.err = errors.Join(l.err, err)
 			s.mu.Unlock()
-			return err
 		}
 	}
 }
@@ -357,17 +450,14 @@ func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error 
 func (s *Service) settleFailedRestore(run *runBinding, op *opening, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if run.pending[key] != op {
-		return errors.New("original opening responsibility changed")
+	if !s.openingCurrentLocked(run, op) {
+		return errOpeningOwnerChanged
 	}
 	if err := run.admissionError(); err != nil {
 		return err
 	}
-	for _, item := range op.events {
-		route := item.Route()
-		if op.native.SessionID == "" || op.native.SessionID == op.requested.Status.SessionID || !op.native.Source.SameRun(route.Source) || route.SessionID != op.native.SessionID {
-			return unknownOutcome("restore_facts_unsettled", "Unpublished restore facts remain with the original operation")
-		}
+	if !op.released || op.failedRestoreDeliveryPending() {
+		return unsettledRestoreDelivery()
 	}
 	delete(run.pending, key)
 	return nil

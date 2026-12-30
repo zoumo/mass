@@ -16,6 +16,7 @@ import (
 
 type sessionBinding struct {
 	runtime.Session
+	sessionID  string
 	readerDone chan struct{}
 	releasing  atomic.Bool
 	releaseMu  sync.Mutex
@@ -27,7 +28,7 @@ type sessionBinding struct {
 }
 
 func (s *Service) bindOpening(ctx context.Context, run *runBinding, op *opening) *sessionBinding {
-	binding := &sessionBinding{Session: run.core.NewSession(op.address), readerDone: make(chan struct{})}
+	binding := &sessionBinding{Session: run.core.NewSession(op.address), sessionID: op.requested.Status.SessionID, readerDone: make(chan struct{})}
 	s.mu.Lock()
 	op.binding = binding
 	s.mu.Unlock()
@@ -134,6 +135,11 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 	for _, op := range run.pending {
 		if op.binding == binding {
 			op.err = errors.Join(op.err, cause)
+			if op.restoring && (op.buffering || run.lanes[binding.sessionID] == nil) {
+				op.streamInterrupted = true
+				s.mu.Unlock()
+				return
+			}
 		}
 	}
 	for _, lane := range run.lanes {
@@ -143,14 +149,36 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 		lane.err = errors.Join(lane.err, cause)
 		s.invalidateIdleLocked(lane)
 		flushUsage := s.detachUsageLocked(lane)
+		retained := s.queueObservationGapLocked(run, lane)
 		native := runtime.SessionInfo{SessionID: lane.session.Status.SessionID, Source: lane.source}
 		s.mu.Unlock()
+		if retained != nil {
+			<-retained.routed
+		}
 		flushUsage()
 		s.failLoad(ctx, run, lane, "failed", cause)
 		go s.observationLost(run, lane, native)
 		return
 	}
 	s.mu.Unlock()
+}
+
+func (s *Service) queueObservationGapLocked(run *runBinding, l *lane) *retainedDelivery {
+	if s.runs[run.runtimeName] != run || run.drained || l.load != nil && !l.load.complete.Load() {
+		return nil
+	}
+	gap, err := coverageGap(l, "observation_interrupted")
+	if err != nil {
+		return nil
+	}
+	entry := delivery{item: events.StreamItem{Event: gap}}
+	if l.offerClosing(entry) {
+		return nil
+	}
+	retained := l.binding.pauseLocked(entry, l, nil)
+	retained.terminal = true
+	retained.backpressure = true
+	return retained
 }
 
 func (run *runBinding) retained() *retainedDelivery {

@@ -104,7 +104,7 @@ func TestHistoryLoadTelemetrySettlesOnce(t *testing.T) {
 				t.Fatal("driver did not receive accepted load")
 			}
 			require.NoError(t, driver.marker(ctx, binding, "started"))
-			ref := resource.SessionRef{SessionID: binding.id}
+			ref := resource.SessionRef{Namespace: binding.address.Namespace, Name: binding.address.SessionName}
 			require.Eventually(t, func() bool {
 				current, err := svc.GetSession(ref)
 				return err == nil && current.Status.HistoryLoad.NativeResumed
@@ -205,12 +205,12 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(ctx, "agent")
 			require.NoError(t, err)
-			_, err = svc.CreateSession(ctx, resource.Session{
+			created, err := svc.CreateSession(ctx, resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: "slow"},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
 			})
 			require.NoError(t, err)
-			ref := resource.SessionRef{SessionID: "slow"}
+			ref := resource.SessionRef{Namespace: "one", Name: "slow"}
 			headroom := make(chan struct{})
 			if scenario.name == "retained_delivery" {
 				broadcast, err := svc.EventBroadcast(ref)
@@ -242,7 +242,7 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 			}
 			failed := telemetry.spans(operation)[0]
 			require.Subset(t, failed.Attributes(), []attribute.KeyValue{
-				attribute.String("session_id", "slow"), attribute.String("provider", "other"), attribute.String("outcome", "outcome_unknown"),
+				attribute.String("session_id", created.Status.SessionID), attribute.String("provider", "other"), attribute.String("outcome", "outcome_unknown"),
 			})
 			current, err := svc.GetSession(ref)
 			require.NoError(t, err)
@@ -261,7 +261,7 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 				if evidence.Name == "close.delivery_retained" {
 					retained = true
 					require.ElementsMatch(t, []attribute.KeyValue{
-						attribute.String("reason", "queue_capacity"), attribute.String("retained_session_id", "slow"),
+						attribute.String("reason", "queue_capacity"), attribute.String("retained_session_id", created.Status.SessionID),
 					}, evidence.Attributes)
 				}
 				require.NotContains(t, evidence.Attributes, attribute.String("stage", "offline_commit"))
@@ -288,7 +288,7 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 			}
 			require.Equal(t, parent.SpanContext(), success.Parent())
 			require.Subset(t, success.Attributes(), []attribute.KeyValue{
-				attribute.String("session_id", "slow"), attribute.String("trigger", "explicit"),
+				attribute.String("session_id", created.Status.SessionID), attribute.String("trigger", "explicit"),
 				attribute.String("outcome", "success"), attribute.Bool("native_released", true),
 			})
 			for _, stage := range []string{"session_operation", "lane_seal", "service_drain", "offline_commit"} {
@@ -398,7 +398,7 @@ func TestEventFailureTelemetry(t *testing.T) {
 			}
 			svc, driver := ticket06FaultService(t, st.Meta, history, f.configure)
 			_, binding := ticket06FaultLoad(t, svc, driver)
-			ref := resource.SessionRef{SessionID: binding.id}
+			ref := resource.SessionRef{Namespace: binding.address.Namespace, Name: binding.address.SessionName}
 			require.Eventually(t, func() bool {
 				current, err := svc.GetSession(ref)
 				return err == nil && current.Status.HistoryLoad.NativeResumed

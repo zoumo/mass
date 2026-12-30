@@ -114,7 +114,7 @@ func TestIssueEvent1740ResumesAfterUnknownPromptRejection(t *testing.T) {
 					return db.QueryRowContext(t.Context(), `SELECT coalesce(attempts->>'$[0].errorReason','') FROM internal_events WHERE event_id=?`, eventID).Scan(&reason) == nil && reason == "fixture_conflict"
 				}, 5*time.Second, 20*time.Millisecond)
 				require.Zero(t, api.resumes.Load())
-				require.Zero(t, reconciliationDeliveryCount(boundary.Driver, original.SessionID, eventID))
+				require.Zero(t, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, original.SessionID), eventID))
 			} else {
 				waitInternalEvent(t, fixture, eventID, "sent")
 				if scenario == "capacity" {
@@ -129,7 +129,7 @@ func TestIssueEvent1740ResumesAfterUnknownPromptRejection(t *testing.T) {
 				require.Equal(t, want, api.resumeNeeded.Load())
 				require.Equal(t, want, api.resumes.Load())
 				require.Equal(t, want, api.withInput.Load())
-				require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, original.SessionID, eventID))
+				require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, original.SessionID), eventID))
 			}
 			var attempts int32
 			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts) FROM internal_events WHERE event_id=?`, eventID).Scan(&attempts))
@@ -148,7 +148,7 @@ func sendIssueRecoveryChat(t *testing.T, p *corefixture.Process, peer *nativeSub
 		done <- status
 	}()
 	call := peer.next(t, "turn/start")
-	require.Equal(t, binding.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, binding.SessionID), call.session)
 	require.Equal(t, text, call.text)
 	call.answer <- nativeSubmitAnswer{workID: workID, complete: true, final: history}
 	select {
@@ -182,7 +182,7 @@ func routeNextIssueTask(t *testing.T, f *corefixture.Fixture, p *corefixture.Pro
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("continue-after-recovery"))
 	call := peer.next(t, "turn/start")
-	require.Equal(t, router.SessionID, call.session)
+	require.Equal(t, peer.nativeID(t, router.SessionID), call.session)
 	decodeInternalBatch(t, call, source.EventID)
 	call.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
@@ -191,7 +191,7 @@ func routeNextIssueTask(t *testing.T, f *corefixture.Fixture, p *corefixture.Pro
 	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), route)
 	require.Equal(t, issue.OwnerID, decision.Targets[0].IssueID)
 	next := peer.next(t, "turn/start")
-	require.Equal(t, issue.SessionID, next.session)
+	require.Equal(t, peer.nativeID(t, issue.SessionID), next.session)
 	next.answer <- nativeSubmitAnswer{complete: true}
 	id := corefixture.WaitDelivered(t, p, source.MessageID, "issue", issue.OwnerID)
 	decodeInternalBatch(t, next, id)
@@ -212,7 +212,7 @@ func TestIssueMissingMaterialDoesNotIsolateUnknownOwner(t *testing.T) {
 	massToken := strings.Repeat("E", 48)
 	endpoint, mass, factory := startRecoveryMASS(t, massData, massToken, nil)
 	require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: routerBinding.SessionID}, nil))
-	factory.missing.Store(&original)
+	factory.markMissing(t, mass, original)
 	db := issueRecoveryDB(t, fixture)
 	const pending = "evt-wait-for-isolation"
 	_, err := db.ExecContext(t.Context(), `INSERT INTO internal_events
@@ -269,6 +269,7 @@ func TestIssueSessionOwnerRetry(t *testing.T) {
 			p.Stop(t, true)
 			require.NoError(t, stopMASS(syscall.SIGTERM))
 			endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
+			peer.mass = mass
 			require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: router.SessionID}, nil))
 			var calls, closes atomic.Int32
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
@@ -314,11 +315,11 @@ func TestIssueSessionOwnerRecoveryRejectsPendingCredential(t *testing.T) {
 	b, _ := nativeWorkIssue(t, f, p, peer, router, "retire-during-recovery")
 	p.Stop(t, true)
 	require.NoError(t, stopMASS(syscall.SIGTERM))
-	configureNativeMASS(t, f, config, massData)
+	peer.mass, _ = configureNativeMASS(t, f, config, massData)
 	gate := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
 	finishResume := sync.OnceFunc(func() { close(gate.release) })
 	defer finishResume()
-	peer.resumeGates.Store(b.SessionID, gate)
+	peer.resumeGates.Store(peer.nativeID(t, b.SessionID), gate)
 	p = f.Start()
 	select {
 	case <-gate.entered:
@@ -347,6 +348,7 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	p.Stop(t, true)
 	crashNativeMASS(t, peer, stopMASS)
 	endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
+	peer.mass = mass
 	requireUnconfirmedNativeSession(t, mass, b)
 	require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: router.SessionID}, nil))
 	var calls atomic.Int32
@@ -455,7 +457,7 @@ func testArchivedIssueChat(t *testing.T, scenario string) {
 	require.NoError(t, err)
 	require.False(t, stored.Spec.Archived)
 	boundary.Driver.Mu.Lock()
-	inputs := boundary.Driver.Inputs[original.SessionID]
+	inputs := boundary.Driver.Inputs[boundary.NativeID(t, original.SessionID)]
 	boundary.Driver.Mu.Unlock()
 	require.Len(t, inputs, 2)
 	require.Equal(t, "continue", inputs[1].Content[0].Text.Text)
@@ -504,8 +506,8 @@ func TestArchivedCompletedIssueFollowUp(t *testing.T) {
 	require.EqualValues(t, 2, archives.Load())
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
-	require.Len(t, boundary.Driver.Inputs[binding.SessionID], 2)
-	require.Contains(t, boundary.Driver.Inputs[binding.SessionID][1].Content[0].Text.Text, eventID)
+	require.Len(t, boundary.Driver.Inputs[boundary.NativeID(t, binding.SessionID)], 2)
+	require.Contains(t, boundary.Driver.Inputs[boundary.NativeID(t, binding.SessionID)][1].Content[0].Text.Text, eventID)
 }
 
 func TestSessionChatArchiveBeforePrompt(t *testing.T) {
@@ -566,8 +568,8 @@ func TestSessionChatArchiveBeforePrompt(t *testing.T) {
 			require.Equal(t, b.SessionUID, current.Metadata.UID)
 			boundary.Driver.Mu.Lock()
 			defer boundary.Driver.Mu.Unlock()
-			require.Len(t, boundary.Driver.Inputs[b.SessionID], 2)
-			require.Equal(t, "late archive", boundary.Driver.Inputs[b.SessionID][1].Content[0].Text.Text)
+			require.Len(t, boundary.Driver.Inputs[boundary.NativeID(t, b.SessionID)], 2)
+			require.Equal(t, "late archive", boundary.Driver.Inputs[boundary.NativeID(t, b.SessionID)][1].Content[0].Text.Text)
 		})
 	}
 }

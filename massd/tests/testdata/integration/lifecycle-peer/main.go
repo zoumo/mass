@@ -179,10 +179,17 @@ func main() {
 			}
 			if os.Getenv("PEER_CONTROL") == "overload" {
 				n := 1
+				mixed := os.Getenv("PEER_OVERLOAD_MIXED") == "1"
 				if id == "damaged" {
 					n = 160
+					if mixed {
+						n = 96
+					}
 				}
 				for i := range n {
+					if mixed {
+						notify("item/plan/delta", map[string]any{"threadId": id, "turnId": turnID, "itemId": "plan", "delta": "synthetic pressure"})
+					}
 					notify("item/completed", map[string]any{"threadId": id, "turnId": turnID, "item": map[string]any{"id": fmt.Sprintf("final-%d", i), "type": "agentMessage", "text": "complete synthetic fact"}, "completedAtMs": 1})
 				}
 				notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
@@ -300,10 +307,17 @@ func claude(send func(any)) {
 			}
 			if os.Getenv("PEER_CONTROL") == "overload" {
 				n := 1
+				mixed := os.Getenv("PEER_OVERLOAD_MIXED") == "1"
 				if filepath.Base(cwd) == "damaged" {
 					n = 160
+					if mixed {
+						n = 96
+					}
 				}
 				for i := range n {
+					if mixed {
+						send(map[string]any{"type": "stream_event", "session_id": sessionID, "event": map[string]any{"type": "message_delta", "delta": map[string]any{"syntheticPressure": i}}})
+					}
 					send(map[string]any{"type": "assistant", "session_id": sessionID, "message": map[string]any{"id": fmt.Sprintf("final-%d", i), "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "complete synthetic fact", "apiBlockIndex": 0}}}})
 				}
 				send(map[string]any{"type": "result", "subtype": "success", "session_id": sessionID, "is_error": false, "result": "settled"})

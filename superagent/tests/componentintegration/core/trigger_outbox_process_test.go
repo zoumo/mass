@@ -181,7 +181,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 		t.Helper()
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()
-		for _, input := range boundary.Driver.Inputs[issue.SessionID] {
+		for _, input := range boundary.Driver.Inputs[boundary.NativeID(t, issue.SessionID)] {
 			var batch struct {
 				Events []map[string]json.RawMessage
 			}

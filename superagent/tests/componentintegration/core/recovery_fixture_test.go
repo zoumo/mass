@@ -26,7 +26,17 @@ import (
 
 type recoveryFactory struct {
 	codex.Factory
-	missing atomic.Pointer[sessionpkg.SessionBinding]
+	missing atomic.Pointer[missingRecoveryTarget]
+}
+
+type missingRecoveryTarget struct {
+	sessionpkg.SessionBinding
+	nativeID string
+}
+
+func (factory *recoveryFactory) markMissing(t *testing.T, mass *client.Client, binding sessionpkg.SessionBinding) {
+	t.Helper()
+	factory.missing.Store(&missingRecoveryTarget{SessionBinding: binding, nativeID: massNativeID(t, mass, binding.SessionID)})
 }
 
 func (factory *recoveryFactory) New(name string, config runtime.Config) (runtime.Core, error) {
@@ -45,7 +55,7 @@ type recoveryCore struct {
 func (provider recoveryCore) NewSession(address runtime.Address) runtime.Session {
 	session := provider.Core.NewSession(address)
 	if target := provider.factory.missing.Load(); target != nil && target.Namespace == address.Namespace && target.Name == address.SessionName {
-		return missingSession{Session: session, id: target.SessionID, pipe: events.NewEventPipe(1)}
+		return missingSession{Session: session, id: target.nativeID, pipe: events.NewEventPipe(1)}
 	}
 	return session
 }

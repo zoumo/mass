@@ -507,7 +507,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	input := runtime.Input{Content: []events.ContentBlock{events.Text(c.prompt)}}
 	if c.initialInput {
 		var created resource.SessionCreated
-		require.NoError(t, api.CreateSessionWithInput(h.ctx, resource.SessionCreateInput{Metadata: resource.Metadata{Name: c.name, Namespace: "default"}, Spec: resource.SessionSpec{RuntimeRef: "recording", SessionSpec: runtime.SessionSpec{Cwd: c.project, Config: c.sessionConfig}}, InitialInput: &input}, &created))
+		require.NoError(t, api.CreateSessionWithInput(h.ctx, resource.SessionCreateInput{Metadata: resource.Metadata{Name: c.name, Namespace: "default"}, Spec: resource.SessionSpec{RuntimeRef: "recording", SessionSpec: runtime.SessionSpec{Cwd: c.project, Config: c.sessionConfig}}, InitialInput: new(input.WithID())}, &created))
 		session = created.Session
 		require.NotNil(t, created.InitialInputReceipt)
 		receipt = *created.InitialInputReceipt
@@ -532,7 +532,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		if h.diagnostic != nil {
 			h.diagnostic.phase("native-input")
 		}
-		require.NoError(t, api.SendPrompt(h.ctx, ref, input, &receipt))
+		require.NoError(t, api.SendPrompt(h.ctx, ref, input.WithID(), &receipt))
 	}
 	require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
 	if provider == "codex" {

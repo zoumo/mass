@@ -4,8 +4,8 @@ title: 异步加载原生历史
 description: 导入已知原生会话，沿既有校验、提交和分发链异步回放。
 status: draft
 generated:
-  by: "codex"
-  at: "2026-12-17T19:18:53+08:00"
+  by: "codex/group/coder"
+  at: "2026-12-30T19:21:30+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -16,7 +16,7 @@ sources:
 
 loadSession 给定 Runtime、绝对 cwd、已知原生 sessionId 和新的 namespace/name，
 恢复同一个原生会话，异步回放其全部保留主历史；本地提交和分发结算后，沿恢复的同一
-会话继续输入，无需再次 resume。普通 resume 只恢复执行连接，不做这次历史导入。
+会话继续输入，无需再次 resume。普通 resume 的补读不属于显式导入，不标 `replay`。
 load 不新建替代会话，不发送隐藏 prompt，不重跑历史工具。
 
 SessionLoad 还可在顶层携带可选的 `tools` 与 `mcpServers`，作为本次 load 对当前
@@ -33,8 +33,9 @@ Runtime 从返回时负责关闭该会话。Runtime 核对 SDK 返回的会话 I
 
 ## 接纳、身份与恢复
 
-首版只接受新的名称、全局 sessionId 及空公共历史；不合并、覆盖或自动续传。不同
-Runtime 指向同一数据源也不得重复导入同一 ID。名称、ID 与原子预留沿用
+只接受新名称与空目标，不合并、覆盖或自动续传。请求中的 `sessionId` 是待核验的
+原生 ID；接纳结果分配新的 S，`status.sessionId` 与 `metadata.uid` 等值。
+同一库内非空原生号全局唯一，不按 Runtime 或名称分区；离线及归档记录仍占号。名称、ID 与原子预留沿用
 [Session](session.md)。Runtime 须已启动并支持同一会话恢复与完整保留历史回放；
 不隐式启动已停止实例。
 
@@ -54,7 +55,7 @@ Service 在调用 Runtime 前固定原 Core 和 Session、Runtime 类型配置�
 
 SDK 在同一条 Events 流中先交付历史内容，再交付 `session.replay_completed`，最后交付实时事件。
 SDK 有界暂存提前到达的实时事件。SDK 读取失败时，流以错误结束，并保留已交付的历史前缀。
-Runtime 保留历史的 SDK eventId、条目 ID、时间、时间来源及原生证据，并补齐 MASS 事件寻址和
+Runtime 保留 SDK 事件身份、时间及可公开的来源证据；Service 将寻址改为 S 并投影用户观察。导入事件带
 `replay.loadId`。历史来源不授予当前执行或旧交互控制能力。
 
 Runtime 使用唯一的 `RuntimeSession.events()` 交付历史内容、内部加载信号和实时事件。Service
@@ -69,7 +70,7 @@ Broadcast。Service 在队列内结算开始与终止信号。公共订阅只收
 内容或分页未穷尽明确失败，保留部分事实，不静默跳过后称完整。
 
 历史 idle/running、配置、权限及旧交互不作为当前通知发布，不投影当前工作或待审批，
-不恢复旧 AnswerHandle。首版历史只投递五种既有持久内容类型，其他
+不恢复旧 AnswerHandle。用户观察只发布规范投影 `dialogue.user`，其他非持久
 记录作原生校验/范围证据。恢复期间的真实当前通知仍属于原恢复绑定，Service 在放开
 业务输入前按来源及顺序结算；不能用历史状态填补当前观察。Handler 不重跑历史动作。
 

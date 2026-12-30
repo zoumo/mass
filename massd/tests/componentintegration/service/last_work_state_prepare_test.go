@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -80,7 +81,8 @@ func TestPrepareLastWorkStateAcrossRestart(t *testing.T) {
 					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}},
 					Status: resource.SessionStatus{
 						HistoryLoad:   tc.historyLoad,
-						SessionID:     "native-" + tc.name,
+						SessionID:     uuid.NewString(),
+						NativeID:      "native-" + tc.name,
 						State:         tc.initialState,
 						LastWorkState: tc.initialLast,
 					},

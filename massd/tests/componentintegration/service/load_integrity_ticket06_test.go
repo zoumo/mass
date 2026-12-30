@@ -30,9 +30,13 @@ func (*ticket06FailingPublication) Close() error   { return nil }
 func (h *ticket06FailingPublication) Handle(e events.SessionEvent) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.seen = append(h.seen, e.ItemID)
+	message, ok := e.Payload().(events.AgentMessage)
 	h.ids = append(h.ids, e.EventID)
-	if e.ItemID == "failed" {
+	if !ok {
+		return nil
+	}
+	h.seen = append(h.seen, message.MessageID)
+	if message.MessageID == "failed" {
 		return errors.New("required delivery failed")
 	}
 	return nil
@@ -52,7 +56,7 @@ func TestLoadPublishesOnlyHistoryFactsAndLiveEvents(t *testing.T) {
 			svc, d := ticket06FaultService(t, st.Meta, st.Events)
 			receipt, b := acceptFaultLoad(t, svc, d)
 			ctx := ticket06FaultContext(t)
-			ref := resource.SessionRef{SessionID: b.id}
+			ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 			broadcast, err := svc.EventBroadcast(ref)
 			require.NoError(t, err)
 			required := &ticket06FailingPublication{}
@@ -106,7 +110,7 @@ func TestTicket06FailedPublicationCannotBeOvertaken(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	svc, d := ticket06FaultService(t, st.Meta, st.Events)
 	_, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.HistoryLoad.NativeResumed }, time.Second, time.Millisecond)
 	broadcast, err := svc.EventBroadcast(ref)
 	require.NoError(t, err)
@@ -134,7 +138,7 @@ func TestTicket06UnexpectedDriverEOFIsNotHistoryCompletion(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	svc, d := ticket06FaultService(t, st.Meta, st.Events)
 	_, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.NoError(t, d.emit(ticket06FaultContext(t), b, "saved", events.AgentMessage{MessageID: "saved", Content: []events.ContentBlock{events.Text("partial")}}, true))
 	ticket06FaultHistory(t, svc, ref, 1)
 	d.pipe.End(nil)
@@ -199,7 +203,7 @@ type ticket06AppendFailure struct {
 }
 
 func (h *ticket06AppendFailure) Append(id string, records []events.SessionEvent) (*string, error) {
-	if id == "native-import" && !h.failed.Swap(true) {
+	if len(records) != 0 && records[0].Replay != nil && records[0].SessionName == "imported" && !h.failed.Swap(true) {
 		return nil, errors.New("original append unavailable")
 	}
 	return h.EventStore.Append(id, records)
@@ -229,7 +233,7 @@ func TestTicket06AppendFailureRequiresExplicitOriginalUUIDSettlement(t *testing.
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	svc, d := ticket06FaultService(t, st.Meta, &ticket06AppendFailure{EventStore: st.Events})
 	_, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.NoError(t, d.emit(ticket06FaultContext(t), b, "saved", events.AgentMessage{MessageID: "saved", Content: []events.ContentBlock{events.Text("original fact")}}, true))
 	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.HistoryLoad.Phase == "failed" }, time.Second, time.Millisecond)
 	r, err := svc.GetSession(ref)
@@ -259,7 +263,7 @@ func TestTicket06AppendFailureExposesCommitBeforeFailedStatus(t *testing.T) {
 	}
 	svc, d := ticket06FaultService(t, hold, &ticket06AppendFailure{EventStore: st.Events})
 	_, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.NoError(t, d.emit(ticket06FaultContext(t), b, "saved", events.AgentMessage{MessageID: "saved", Content: []events.ContentBlock{events.Text("original fact")}}, true))
 
 	select {
@@ -301,7 +305,7 @@ func TestLoadCompletionWriteFailureKeepsInputFenced(t *testing.T) {
 	_, b := ticket06FaultLoad(t, svc, driver)
 	ctx := ticket06FaultContext(t)
 	require.NoError(t, driver.marker(ctx, b, "native_completed"))
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.Eventually(t, func() bool {
 		r, err := svc.GetSession(ref)
 		return err == nil && r.Status.HistoryLoad.CleanupCompleted
@@ -321,7 +325,7 @@ func TestCompletedLoadLivePublishFailureDoesNotSilenceLaterFacts(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	svc, d := ticket06FaultService(t, st.Meta, st.Events)
 	_, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.NoError(t, d.marker(ticket06FaultContext(t), b, "native_completed"))
 	// Completion resets state to unknown; the peer emits idle after its terminal
 	// marker. Observe that idle before registering the handler so its empty
@@ -339,7 +343,7 @@ func TestCompletedLoadLivePublishFailureDoesNotSilenceLaterFacts(t *testing.T) {
 	}
 	page := ticket06FaultHistory(t, svc, ref, 2)
 	require.NotEqual(t, page[0].EventID, page[1].EventID)
-	require.Equal(t, []string{"failed", "later"}, []string{page[0].ItemID, page[1].ItemID})
+	require.Equal(t, []string{"failed", "later"}, []string{page[0].Payload().(events.AgentMessage).MessageID, page[1].Payload().(events.AgentMessage).MessageID})
 	require.Eventually(t, func() bool { handler.mu.Lock(); defer handler.mu.Unlock(); return len(handler.seen) == 2 }, time.Second, time.Millisecond, "live required publish error must not permanently suppress later delivery")
 	handler.mu.Lock()
 	require.Equal(t, []string{"failed", "later"}, handler.seen)

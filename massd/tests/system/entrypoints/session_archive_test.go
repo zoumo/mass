@@ -32,8 +32,8 @@ func (s *entrypointSuite) TestArchiveWhileRunning() {
 	const turnID = "turn-archive"
 	turn := map[string]any{"id": turnID, "status": "inProgress", "items": []any{}}
 	call.Respond(map[string]any{"turn": turn})
-	call.Notify("thread/status/changed", map[string]any{"threadId": ref.SessionID, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
-	call.Notify("turn/started", map[string]any{"threadId": ref.SessionID, "turn": turn})
+	call.Notify("thread/status/changed", map[string]any{"threadId": created.Status.NativeID, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
+	call.Notify("turn/started", map[string]any{"threadId": created.Status.NativeID, "turn": turn})
 	s.Require().NoError(awaitDaemonPrompt(t, pending).err)
 
 	var running resource.Session
@@ -47,7 +47,7 @@ func (s *entrypointSuite) TestArchiveWhileRunning() {
 	s.Equal(events.Running, running.Status.State)
 	const messageID = "archive-final"
 	call.Notify("item/completed", map[string]any{
-		"threadId": ref.SessionID, "turnId": turnID, "completedAtMs": 1,
+		"threadId": created.Status.NativeID, "turnId": turnID, "completedAtMs": 1,
 		"item": map[string]any{"type": "agentMessage", "id": messageID, "text": "committed before archive"},
 	})
 	finalItem := fixture.MessageItemID("codex", messageID)

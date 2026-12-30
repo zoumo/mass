@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -308,7 +311,7 @@ func previewIdentity(e events.SessionEvent) sessionPreviewEvent {
 	for provider, keys := range map[string][]string{"codex": {"sourceThreadId", "parentThreadId"}, "claude": {"agentId", "parentToolUseId"}} {
 		meta, _ := e.Meta[provider].(map[string]any)
 		for _, key := range keys {
-			if value, ok := meta[key].(string); ok && value != "" {
+			if value, ok := meta[key].(string); ok && value != "" && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl) {
 				if record.Meta == nil {
 					record.Meta = make(map[string]map[string]string)
 				}
@@ -320,6 +323,8 @@ func previewIdentity(e events.SessionEvent) sessionPreviewEvent {
 		}
 	}
 	switch payload := e.Payload().(type) {
+	case agent.DialogueUser:
+		record.MessageID = e.ItemID
 	case events.UserMessage:
 		record.MessageID = payload.MessageID
 	case events.AgentMessage:
@@ -339,6 +344,15 @@ func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
 	// Select readable fields. Runtime metadata, raw tool values, errors and
 	// configuration payloads may contain material unrelated to observation.
 	switch payload := e.Payload().(type) {
+	case agent.DialogueUser:
+		record.Text = previewText(events.MessagePayload{Content: payload.Content})
+		if payload.Kind == agent.DialogueUserKindUnverified || payload.Conflict || payload.Ambiguous {
+			record.Text = "归属待核 · " + record.Text
+		}
+	case events.HistoryCoverage:
+		if payload.Status == agent.HistoryCoverageGap {
+			record.Text = "原生历史有缺口 · " + payload.Reason
+		}
 	case events.UserMessage:
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.AgentMessage:

@@ -20,26 +20,90 @@ model HistoryEventAddress extends SessionEventAddress {
   };
 }
 
-/** 公共事件类型采用 SDK 的普通事件集合。 */
-alias SessionEventType = AgentSDK.EventType;
+alias LiveAddress = {
+  ...SessionEventAddress;
+  replay?: never;
+};
 
-/** 实时订阅可收到 SDK 实时事件和显式加载的历史事实。
- * RuntimeSession 将 SDK 回放标记转换为内部加载进度，交由 Service 结算。 */
+alias SDKLiveEvent = AgentSDK.Event<LiveAddress>;
+
+/** Runtime 到 Service 的内部观察仍携带原生身份及待投影用户事实。 */
+alias RuntimeObservation = AgentSDK.Event<HistoryEventAddress>;
+
+/** 复用 SDK 事件分支。SDK user.message 仅作内部观察，不在线上发布。 */
+union LiveEvent {
+  SDKLiveEvent.agentMessage,
+  SDKLiveEvent.agentThinking,
+  SDKLiveEvent.messageChunk,
+  SDKLiveEvent.thinkingChunk,
+  SDKLiveEvent.toolCall,
+  SDKLiveEvent.toolResult,
+  SDKLiveEvent.toolCallChunk,
+  SDKLiveEvent.stateUpdate,
+  SDKLiveEvent.error,
+  SDKLiveEvent.nativeEvent,
+  SDKLiveEvent.infoUpdate,
+  SDKLiveEvent.configOptionUpdate,
+  SDKLiveEvent.availableCommandsUpdate,
+  SDKLiveEvent.usageUpdate,
+  SDKLiveEvent.interactionRequested,
+  SDKLiveEvent.interactionClosed,
+}
+
+/** 公共 sessionId 是 MASS Session UID，不是 SDK 信封中的原生 ID。 */
 union SessionEvent {
-  live: AgentSDK.Event<{
-    ...SessionEventAddress,
-    replay?: never,
-  }>,
+  live: LiveEvent,
   history: HistoryEvent,
 }
 
-/** 历史页只返回完整业务事实，保留显式加载来源。 */
+union SessionEventType {
+  "dialogue.user",
+  "session.history_coverage",
+  EventName.AgentMessage,
+  EventName.AgentThinking,
+  EventName.MessageChunk,
+  EventName.ThinkingChunk,
+  EventName.ToolCall,
+  EventName.ToolResult,
+  EventName.ToolCallChunk,
+  EventName.StateUpdate,
+  EventName.Error,
+  EventName.NativeEvent,
+  EventName.InfoUpdate,
+  EventName.ConfigOptionUpdate,
+  EventName.AvailableCommandsUpdate,
+  EventName.UsageUpdate,
+  EventName.InteractionRequested,
+  EventName.InteractionClosed,
+}
+
+/** 历史页只返回完整业务事实和覆盖状态，保留显式加载来源。 */
 union HistoryEvent {
-  userMessage: HistoryItemEvent<EventName.UserMessage, MessagePayload>,
+  dialogueUser: DialogueUserEvent,
+  historyCoverage: HistoryCoverageEvent,
   agentMessage: HistoryItemEvent<EventName.AgentMessage, MessagePayload>,
   agentThinking: HistoryItemEvent<EventName.AgentThinking, MessagePayload>,
   toolCall: HistoryItemEvent<EventName.ToolCall, ToolCallPayload>,
   toolResult: HistoryItemEvent<EventName.ToolResult, ToolResultPayload>,
+}
+
+model DialogueUserEvent extends HistoryItemEvent<
+  "dialogue.user",
+  AgentSDK.DialogueUser
+> {}
+
+model HistoryCoveragePayload {
+  /** 缺少可证的连续交付边界时只能报告 gap。 */
+  status: "gap" | "complete";
+
+  reason?: string;
+}
+
+model HistoryCoverageEvent extends HistoryItemEvent<
+  "session.history_coverage",
+  HistoryCoveragePayload
+> {
+  replay?: never;
 }
 
 model HistoryItemEvent<Type extends string, Payload> extends AgentSDK.ItemEvent<

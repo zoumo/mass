@@ -27,6 +27,7 @@ type projectionRow struct {
 	kind     string
 	item     string
 	payload  []byte
+	private  bool
 }
 
 // Only the projection loop tracks slots. A slot covers both an in-flight
@@ -219,7 +220,7 @@ func (s *Store) readProjectionBatch(session *historySession, rebuild *projection
 		if len(rows) > 0 && size+len(raw) > projectBatchBytes {
 			break
 		}
-		rows = append(rows, projectionRow{position: position, id: event.EventID, kind: event.Type(), item: event.ItemID, payload: raw})
+		rows = append(rows, projectionRow{position: position, id: event.EventID, kind: event.Type(), item: event.ItemID, payload: raw, private: event.Private()})
 		size += len(raw)
 	}
 	return start, session.generation, rows, nil
@@ -287,6 +288,9 @@ func (s *Store) commitProjection(session *historySession, generation, start uint
 		return 0, fmt.Errorf("%w: unexpected projection triggers", errProjectionMismatch)
 	}
 	for _, row := range rows {
+		if row.private {
+			continue
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO event VALUES(?,?,?,?,?,?,?)
 			ON CONFLICT(session_id,type,item_id) DO UPDATE SET
 			event_id=excluded.event_id,payload=excluded.payload,latest_position=excluded.latest_position`,
@@ -318,6 +322,9 @@ func verifyProjectedBatch(ctx context.Context, tx *sql.Tx, id string, rows []pro
 	type key struct{ kind, item string }
 	latest := make(map[key]projectionRow)
 	for _, row := range rows {
+		if row.private {
+			continue
+		}
 		latest[key{row.kind, row.item}] = row
 	}
 	for _, row := range latest {

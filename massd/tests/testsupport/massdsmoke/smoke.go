@@ -201,7 +201,7 @@ func (r *Report) runTurn(ctx context.Context, api *client.Client, workingDir, mo
 	r.set("session", passed, "")
 
 	var receipt runtime.InputReceipt
-	err = api.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text(prompt)}}, &receipt)
+	err = api.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text(prompt)}}).WithID(), &receipt)
 	if err != nil {
 		r.set("admission", failed, detail(err, "session.input failed"))
 		return

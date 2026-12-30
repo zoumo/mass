@@ -57,12 +57,14 @@ func stopIdleTimerLocked(l *lane) {
 }
 
 func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery {
+	nativeRoute := item.Route()
+	item = mapSessionIdentity(item, l.session.Status.SessionID)
 	e := item.Event
 	if item.Control == nil && e.Replay == nil && l.source.SameRun(e.Source()) {
 		s.captureContextUsageLocked(l, e)
 		switch payload := e.Payload().(type) {
 		case events.StateUpdate:
-			if e.Validate() == nil && sessionRouteMatches(item.Route(), l.session) {
+			if e.Validate() == nil && sessionRouteMatches(nativeRoute, l.session) {
 				l.observeStateLocked(payload.State)
 			}
 		case events.InteractionRequested:

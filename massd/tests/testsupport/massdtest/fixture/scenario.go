@@ -3,6 +3,7 @@ package fixture
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -30,6 +31,11 @@ func RequireClaudeForwardingGap(t *testing.T, event events.SessionEvent) {
 	require.True(t, ok)
 	require.Equal(t, "forwarding-not-confirmed", meta["observationReason"])
 	require.Equal(t, "initialize-forwardSubagentText-is-a-request", meta["evidence"])
+}
+
+func ScopedItemID(nativeID, itemID string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(nativeID)) + "." +
+		base64.RawURLEncoding.EncodeToString([]byte(itemID))
 }
 
 func MessageItemID(kind, responseID string) string {
@@ -74,6 +80,117 @@ func NativeScenario(t *testing.T, kind, mode string) (string, string) {
 	NormalizeClaudeVersion(scenario, kind)
 	EnsureReadyObservation(scenario, kind)
 	return WriteNativeScenario(t, scenario)
+}
+
+type CodexCatchUp int
+
+const (
+	CodexNoCatchUp CodexCatchUp = iota
+	CodexFullCatchUp
+	CodexMissingPage
+	CodexMissingInitialPage
+)
+
+func ExpectCodexUserAttempts(t *testing.T, path string, catchUp CodexCatchUp, systemPrompt *string) string {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var scenario map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	require.NoError(t, decoder.Decode(&scenario))
+	var expanded []any
+	var originalThread map[string]any
+	var resumeRequest any
+	userTurn := func(turn, item, text string) map[string]any {
+		return map[string]any{"id": turn, "status": "completed", "itemsView": "full", "items": []any{
+			map[string]any{"type": "userMessage", "id": item, "content": []any{map[string]any{"type": "text", "text": text}}},
+		}}
+	}
+	for _, raw := range scenario["frames"].([]any) {
+		frame := raw.(map[string]any)
+		wire, _ := frame["wire"].(map[string]any)
+		expanded = append(expanded, frame)
+		if frame["direction"] == "c2s" {
+			switch wire["method"] {
+			case "turn/start", "turn/steer":
+				wire["params"].(map[string]any)["clientUserMessageId"] = replay.GeneratedUserAttempt
+			case "thread/resume":
+				params := wire["params"].(map[string]any)
+				if catchUp != CodexNoCatchUp {
+					params["initialTurnsPage"] = map[string]any{"itemsView": "full", "sortDirection": "desc"}
+				}
+				if systemPrompt != nil {
+					params["developerInstructions"] = *systemPrompt
+				}
+				resumeRequest = wire["id"]
+			}
+		}
+		if catchUp == CodexNoCatchUp || wire["result"] == nil {
+			continue
+		}
+		result := wire["result"].(map[string]any)
+		if catchUp == CodexMissingInitialPage {
+			if wire["id"] == resumeRequest && resumeRequest != nil {
+				thread := result["thread"].(map[string]any)
+				expanded = append(expanded,
+					map[string]any{"channel": "protocol", "direction": "c2s", "epoch": 1, "wire": map[string]any{"id": 990, "method": "thread/read", "params": map[string]any{"threadId": thread["id"], "includeTurns": false}}},
+					map[string]any{"channel": "protocol", "direction": "s2c", "epoch": 1, "wire": map[string]any{"id": 990, "result": map[string]any{"thread": thread}}},
+				)
+				resumeRequest = nil
+			}
+			continue
+		}
+		if thread, ok := result["thread"].(map[string]any); ok {
+			thread["historyMode"] = "paginated"
+			if originalThread == nil {
+				originalThread = thread
+			}
+			if result["approvalPolicy"] != nil {
+				require.NotNil(t, originalThread)
+				thread["turns"] = []any{}
+				result["initialTurnsPage"] = map[string]any{
+					"data": []any{userTurn("turn-remote", "user-remote", "hello")}, "nextCursor": "older",
+				}
+				appendExchange := func(id int, method string, params, reply map[string]any) {
+					expanded = append(expanded,
+						map[string]any{"channel": "protocol", "direction": "c2s", "epoch": 1, "wire": map[string]any{"id": id, "method": method, "params": params}},
+						map[string]any{"channel": "protocol", "direction": "s2c", "epoch": 1, "wire": map[string]any{"id": id, "result": reply}})
+				}
+				id := originalThread["id"]
+				read := map[string]any{"threadId": id, "includeTurns": false}
+				reply := map[string]any{"thread": originalThread}
+				appendExchange(990, "thread/read", read, reply)
+				olderPage := map[string]any{"data": []any{userTurn("turn-1", "user-1", "hello")}, "nextCursor": nil}
+				if catchUp == CodexMissingPage {
+					olderPage = map[string]any{"data": []any{}}
+				}
+				appendExchange(991, "thread/turns/list", map[string]any{"threadId": id, "cursor": "older", "sortDirection": "desc", "itemsView": "full"},
+					olderPage)
+				if catchUp == CodexFullCatchUp {
+					appendExchange(992, "thread/read", read, reply)
+				}
+				if systemPrompt != nil && *systemPrompt != "" {
+					appendExchange(993, "thread/inject_items", map[string]any{
+						"threadId": id, "items": []any{map[string]any{
+							"type": "message", "role": "developer", "content": []any{map[string]any{
+								"type": "input_text", "text": *systemPrompt,
+							}},
+						}},
+					}, map[string]any{})
+				}
+			}
+		}
+	}
+	for index, frame := range expanded {
+		frame.(map[string]any)["ordinal"] = index + 1
+	}
+	scenario["frames"] = expanded
+	body, err = json.Marshal(scenario)
+	require.NoError(t, err)
+	result := filepath.Join(t.TempDir(), "codex-attempts.json")
+	require.NoError(t, os.WriteFile(result, body, 0o600))
+	return result
 }
 
 func NormalizeClaudeVersion(value any, kind string) {

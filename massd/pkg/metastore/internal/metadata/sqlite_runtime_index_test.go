@@ -21,7 +21,7 @@ func TestSQLiteRuntimeIndexInstallRetriesAfterCommitFailure(t *testing.T) {
 	session, err := s.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "saved"},
 		Spec:     resource.SessionSpec{RuntimeRef: "saved", Archived: true},
-		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("native"), NativeID: "native", State: "offline"},
 	})
 	require.NoError(t, err)
 	_, err = s.sql.conn.ExecContext(t.Context(), "DROP INDEX session_runtime_name")
@@ -85,15 +85,16 @@ func TestSQLiteRuntimeIndexSearchesLargeSessionDirectory(t *testing.T) {
 	_, err = s.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "session-1"},
 		Spec:     resource.SessionSpec{RuntimeRef: "unrelated"},
-		Status:   resource.SessionStatus{SessionID: "native-1", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("native-1"), NativeID: "native-1", State: "offline"},
 	})
 	require.NoError(t, err)
 	result, err := s.sql.conn.ExecContext(t.Context(), `
 		WITH RECURSIVE ids(n) AS (VALUES (2) UNION ALL SELECT n+1 FROM ids WHERE n < 100000)
 		INSERT INTO session (key, session_id, namespace, name, runtime_ref, state, archived, payload, resource_version)
-		SELECT 'demo/session-'||n, 'native-'||n, namespace, 'session-'||n, runtime_ref, state, archived,
+		SELECT 'demo/session-'||n, printf('00000000-0000-4000-8000-%012d', n), namespace, 'session-'||n, runtime_ref, state, archived,
 			CAST(json_set(CAST(payload AS TEXT), '$.metadata.name', 'session-'||n,
-				'$.metadata.uid', 'uid-'||n, '$.status.sessionId', 'native-'||n) AS BLOB), resource_version
+				'$.metadata.uid', printf('00000000-0000-4000-8000-%012d', n),
+				'$.status.sessionId', printf('00000000-0000-4000-8000-%012d', n), '$.status.nativeId', 'native-'||n) AS BLOB), resource_version
 		FROM ids CROSS JOIN session WHERE key = 'demo/session-1'`)
 	require.NoError(t, err)
 	inserted, err := result.RowsAffected()

@@ -52,6 +52,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 			"executable": relay, "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.listener.Addr().String()}),
 		}},
 	})
+	peer.mass = mass
 	var failRecovery, dropCreate atomic.Bool
 	var failed, createCalls, closeCalls, historyFailures atomic.Int32
 	createResponse, releaseResponse := make(chan struct{}), make(chan struct{})
@@ -117,7 +118,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 		require.NotNil(t, work.SessionBinding)
 		original = corefixture.WaitBinding(t, process, "ticket", work.SessionBinding.ID, "ready")
 		start := peer.next(t, "turn/start")
-		require.Equal(t, original.SessionID, start.session)
+		require.Equal(t, peer.nativeID(t, original.SessionID), start.session)
 		start.answer <- nativeSubmitAnswer{complete: true}
 		oldID, ticket = work.NotificationEventID, work.Ticket
 		waitInternalEvent(t, fixture, oldID, "sent")
@@ -263,7 +264,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	require.Equal(t, 1, replacements)
 
 	first := peer.next(t, "turn/start")
-	require.Equal(t, ready.SessionID, first.session)
+	require.Equal(t, peer.nativeID(t, ready.SessionID), first.session)
 	decodeInternalBatch(t, first, firstID, secondID)
 	for _, expected := range []string{
 		"你正在接替前一个 Session 继续处理", "revision", "已确认接收", oldID, "待核实副作用", unknownID,
@@ -321,7 +322,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
  FROM internal_events WHERE event_id=?`, followup, model.Now(), oldID)
 	require.NoError(t, err)
 	later := peer.next(t, "turn/start")
-	require.Equal(t, ready.SessionID, later.session)
+	require.Equal(t, peer.nativeID(t, ready.SessionID), later.session)
 	decodeInternalBatch(t, later, followup)
 	require.NotContains(t, later.text, "你正在接替前一个 Session")
 	require.NotContains(t, later.text, unknownID)

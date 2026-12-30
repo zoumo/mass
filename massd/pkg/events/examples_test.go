@@ -18,14 +18,14 @@ func TestHarnessEventExamplesRoundTrip(t *testing.T) {
 		Events []json.RawMessage `json:"events"`
 	}
 	require.NoError(t, json.Unmarshal(data, &examples))
-	require.Len(t, examples.Events, 17)
+	require.Len(t, examples.Events, 18)
 	for _, raw := range examples.Events {
 		var label struct {
 			Type string `json:"type"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &label))
 		t.Run(label.Type, func(t *testing.T) {
-			require.True(t, events.ValidType(label.Type), "contract event type must be accepted by public filters")
+			require.True(t, events.PublicType(label.Type), "contract event type must be accepted by public filters")
 			var event events.SessionEvent
 			require.NoError(t, json.Unmarshal(raw, &event))
 			out, err := json.Marshal(event)

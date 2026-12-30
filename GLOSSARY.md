@@ -59,15 +59,22 @@ _Avoid_: 将本地连接结束视为远端运行资源已经停止。
 **Session**：归属于一个稳定 Runtime 实例的持久会话对象，拥有原生会话身份、用户名称、配置与历史，是输入和交互的操作目标。
 _Avoid_: 将 Session 等同于当前连接，或将 close 等同于删除。
 
-**sessionId**：Agent 创建并返回、由 MASS 原样保存的全局唯一会话标识，在 close 和恢复间保持不变。
+**sessionId**：MASS 分配的全局唯一 Session 标识，与 `metadata.uid` 相等，用于寻址、订阅和历史查询。
 _Avoid_: 根据 ID 格式推断实例归属；归属由持久记录确定。
 
-**sessionName**：`metadata.name`，与 `namespace` 共同构成 Session 唯一键，独立于 Agent 返回的 `sessionId`。
+**nativeId**：Agent 分配并由 MASS 保存的原生会话标识。显式 load 通过该值导入原生会话，返回新的 MASS Session。同一库内非空原生号跨 Runtime 排重，离线和归档记录仍占号。
+_Avoid_: 用原生 ID 访问已登记的 MASS Session。
+
+**sessionName**：`metadata.name`，与 `namespace` 共同构成 Session 唯一键，和 `sessionId` 寻址同一 MASS Session。
 _Avoid_: 用名称相同证明实例归属或会话身份相同。
 
 **Runtime 名称归属**：Session 通过 `spec.runtimeRef` 按名称归属 Runtime，解析、路由和恢复均基于该名称。
 
-**显式恢复**：用持久会话 ID、目录、权限和本次选项请求 SDK 恢复。只有成功返回相同 ID 才能建立新绑定。详见 [ADR-0006](harness/adr/0006-runtime-core.md)。
+**显式恢复**：按 S 查询持久原生 ID，以原生 ID、目录、权限和本次选项请求 SDK 恢复。核对原生身份后建立新附着，S 不变。详见 [Session 恢复](harness/modules/service/session.md#恢复)。
+
+**inputId**：一次输入意图的调用方标识；同一 S 上的同一请求重试沿用原 ID。不同于 SDK 提交回执，也不同于 JSON-RPC 请求 ID。
+
+**原生历史覆盖**：由可核验的原生范围与持久交付共同证明的连续区间。多个事实已保存、SQL 已追平或原生响应成功，都不单独证明覆盖。
 
 **RuntimeState**：受管理实例拥有的运行资源的当前状态，包括停止、启动中、运行、停止中和未知。
 

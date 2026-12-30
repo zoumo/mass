@@ -63,7 +63,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)
-	_, err = svc.CreateSession(ctx, resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "demo"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}}})
+	created, err := svc.CreateSession(ctx, resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "demo"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}}})
 	require.NoError(t, err)
 
 	handler, err := transport.New(svc, withServiceTestWriteTimeout(transport.Options{Token: "fixture"}))
@@ -71,7 +71,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	defer handler.Shutdown()
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	ref := resource.SessionRef{SessionID: "original"}
+	ref := resource.SessionRef{SessionID: created.Status.SessionID}
 	c := newServiceTestClient(t, "ws"+strings.TrimPrefix(server.URL, "http")+"/jsonrpc", "fixture")
 	defer c.Close()
 	sub, err := c.Subscribe(ctx, ref)
@@ -79,7 +79,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	defer sub.Close()
 
 	fact := func(item string) events.SessionEvent {
-		e, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "demo", SessionID: ref.SessionID, ItemID: item, Time: time.Now().UTC()}, events.AgentMessage{MessageID: item, Content: []events.ContentBlock{events.Text(item)}}, d.Source)
+		e, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: item, Time: time.Now().UTC()}, events.AgentMessage{MessageID: item, Content: []events.ContentBlock{events.Text(item)}}, d.Source)
 		require.NoError(t, err)
 		return e
 	}

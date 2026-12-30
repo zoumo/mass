@@ -28,6 +28,17 @@ func TestClassifyAttemptMarksUnconfirmedTransport(t *testing.T) {
 	require.Equal(t, "massd_receipt_unconfirmed", result.ObservationGap)
 }
 
+func TestClassifyAttemptDistinguishesDeliveryBackpressureFromUnknownCapacityFailure(t *testing.T) {
+	rejected := ClassifyAttempt(Attempt{}, runtime.Acceptance{}, "", true, runtime.Exhausted("session_delivery_backpressure"))
+	require.Equal(t, "pending", rejected.Status)
+	require.Equal(t, "resource_exhausted", rejected.ErrorCode)
+	require.Empty(t, rejected.ObservationGap)
+
+	unconfirmed := ClassifyAttempt(Attempt{}, runtime.Acceptance{}, "", true, runtime.Exhausted("provider_capacity"))
+	require.Equal(t, "blocked_unknown", unconfirmed.Status)
+	require.Equal(t, "missing_submission_evidence", unconfirmed.ObservationGap)
+}
+
 func TestPermanentHandshakeRejection(t *testing.T) {
 	require.True(t, PermanentHandshakeRejection(errors.New("WebSocket handshake failed: 401 Unauthorized")))
 	require.False(t, PermanentHandshakeRejection(errors.New("WebSocket handshake failed: 429 Too Many Requests")))

@@ -143,7 +143,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
 type Client = ReturnType<typeof liveSession> | ReturnType<typeof readOnlySession>
 type Demo = ReturnType<typeof demoSession>
 type Action = 'prompt' | 'cancel' | 'answer'
-type Receipt = { action: Action; value: unknown; failed?: boolean; draft?: string }
+type Receipt = { action: Action; value: unknown; failed?: boolean; draft?: string; inputId?: string }
 type HistoryRow = { id: string; kind: 'event' | 'activity' | 'tool-result' }
 type PrependView = { expanded: HistoryRow[]; anchor?: { row: HistoryRow; offset: number } }
 const emptyLive: { events: SessionEvent[]; tail: SessionEvent[] } = { events: [], tail: [] }
@@ -191,6 +191,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [prependView, setPrependView] = useState<PrependView>()
   const [draft, setDraft] = useState('')
+  const pendingInput = useRef<{ value: string; id: string } | undefined>(undefined)
   const [raw, setRaw] = useState(false)
   const [receipt, setReceipt] = useState<Receipt>()
   const [pending, setPending] = useState<Record<string, boolean>>({})
@@ -562,17 +563,24 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     if (!current || !('prompt' in current) || readOnly || !ready || locks.current.has(key) || (action === 'cancel' && !canCancel)) return
     locks.current.add(key)
     setPending(previous => ({ ...previous, [key]: true }))
+    const question = text(value)
+    if (action === 'prompt' && pendingInput.current?.value !== question) {
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+      pendingInput.current = { value: question, id }
+    }
+    const input = action === 'prompt' ? pendingInput.current : undefined
     try {
-      const result = action === 'prompt' ? await current.prompt(text(value))
+      const result = input ? await current.prompt(question, input.id)
         : action === 'cancel' ? await current.cancel()
         : await current.answer(interaction!, value)
       if (client.current !== current) return
-      setReceipt({ action, value: result, draft: action === 'prompt' ? text(value) : undefined })
+      if (input) pendingInput.current = undefined
+      setReceipt({ action, value: result, draft: input?.value, inputId: input?.id })
       if (action === 'cancel' && record(result).result === 'controlAcknowledged') setCancelAcknowledgedAt(workStateKey)
       if (action === 'prompt' && record(result).result !== 'not_applied') setDraft(previous => previous === value ? '' : previous)
       if (interaction) setAnswered(previous => ({ ...previous, [interaction]: true }))
     } catch (error) {
-      if (client.current === current) setReceipt({ action, value: (error as Error).message, failed: true })
+      if (client.current === current) setReceipt({ action, value: (error as Error).message, failed: true, inputId: input?.id })
     } finally {
       if (client.current === current) {
         locks.current.delete(key)
@@ -616,6 +624,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   </>
   const lastReceipt = receipt && <details><summary>最近回执 · {actionLabels[receipt.action]}</summary>
     <p>{receiptText}</p>
+    {receipt.inputId && <p>输入 ID：<code>{receipt.inputId}</code></p>}
     {!receipt.failed && <>{receipt.draft && <pre>{receipt.draft}</pre>}<pre>{json(receipt.value)}</pre></>}
   </details>
 

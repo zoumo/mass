@@ -155,12 +155,17 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 			http.Error(w, "unknown test interaction", http.StatusBadRequest)
 			return
 		}
+		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
+		if err != nil {
+			http.Error(w, "could not resolve the fixture Session", http.StatusInternalServerError)
+			return
+		}
 		boundary.Driver.Mu.Lock()
-		source := boundary.Driver.Sources[binding.SessionID]
+		source := boundary.Driver.Sources[session.Status.NativeID]
 		boundary.Driver.Mu.Unlock()
 		event, err := events.NewEvent(events.EventBase{
 			EventID: uuid.NewString(), Time: time.Now().UTC(),
-			SessionID: binding.SessionID, Namespace: binding.Namespace, SessionName: binding.Name,
+			SessionID: session.Status.NativeID, Namespace: binding.Namespace, SessionName: binding.Name,
 		}, events.InteractionRequested{Interaction: "fixture-" + events.InteractionRef(kind), Request: request}, source)
 		if err == nil {
 			err = boundary.Driver.RequestInteraction(r.Context(), event)
@@ -361,9 +366,9 @@ func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, bi
 	}
 	driver := boundary.Driver
 	driver.Mu.Lock()
-	source := driver.Sources[binding.SessionID]
+	source := driver.Sources[session.Status.NativeID]
 	driver.Mu.Unlock()
-	base := events.EventBase{SessionID: binding.SessionID, Namespace: binding.Namespace, SessionName: binding.Name}
+	base := events.EventBase{SessionID: session.Status.NativeID, Namespace: binding.Namespace, SessionName: binding.Name}
 	send := func(payload events.Payload) error {
 		base.EventID, base.Time = uuid.NewString(), time.Now().UTC()
 		event, err := events.NewEvent(base, payload, source)

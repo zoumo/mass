@@ -142,7 +142,7 @@ func TestMCPRoleProcessReplay(t *testing.T) {
 		require.Equal(t, old.SessionID, attempt.SessionID, "dispatch Session ID diverged from the session binding")
 		require.Equal(t, old.SessionUID, attempt.SessionUID, "dispatch Session UID diverged from the session binding")
 	}
-	oldInputs := replaySessionInputs(boundary, old.SessionID)
+	oldInputs := replaySessionInputs(boundary, boundary.NativeID(t, old.SessionID))
 	require.Len(t, oldInputs, 1, "initial Ticket work was not delivered to its bound Session")
 	require.Contains(t, replayInputTexts(oldInputs)[0], work.SessionBinding.StartEventID, "initial Ticket work omitted its dispatch event")
 	require.Contains(t, replayInputTexts(oldInputs)[0], source.MessageID, "initial Ticket work did not preserve the granted thread source")

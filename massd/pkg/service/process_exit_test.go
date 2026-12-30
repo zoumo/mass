@@ -127,7 +127,7 @@ func TestExitedRuntimeRetainsPartialSettlementAcrossStopAndStart(t *testing.T) {
 	}
 	offline, err := stores.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "unbound"},
-		Spec:     resource.SessionSpec{RuntimeRef: "agent"}, Status: resource.SessionStatus{SessionID: "unbound", State: "offline"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent"}, Status: resource.SessionStatus{SessionID: serviceTestSessionID("unbound"), NativeID: "unbound", State: "offline"},
 	})
 	require.NoError(t, err)
 	svc.mu.Lock()
@@ -194,11 +194,11 @@ func TestExitedSessionRetainsHistoryFailureUntilExplicitClose(t *testing.T) {
 		return history.Append(id, batch)
 	}}
 	fact, err := events.NewEvent(events.EventBase{
-		EventID: uuid.NewString(), SessionID: native.SessionID, Namespace: "one", SessionName: "original",
+		EventID: uuid.NewString(), SessionID: lane.session.Status.NativeID, Namespace: "one", SessionName: "original",
 		ItemID: uuid.NewString(), Time: time.Now().UTC(),
 	}, events.AgentMessage{MessageID: "accepted", Content: []events.ContentBlock{events.Text("already accepted")}}, native.Source)
 	require.NoError(t, err)
-	lane.queue.push(delivery{item: events.StreamItem{Event: fact}})
+	lane.queue.push(svc.admitDeliveryLocked(lane, events.StreamItem{Event: fact}))
 	t.Cleanup(func() {
 		fault.Store(false)
 		svc.mu.Lock()
@@ -409,7 +409,17 @@ func newProcessService(t *testing.T, driver runtimefixture.Scenario, wrapHistory
 
 func newProcessServiceWithMeta(t *testing.T, driver runtimefixture.Scenario, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
 	t.Helper()
-	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
+	return newProcessServiceIn(t, t.TempDir(), driver, wrapHistory, wrapMeta)
+}
+
+func newProcessServiceIn(t *testing.T, dir string, driver runtimefixture.Scenario, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
+	t.Helper()
+	return newProcessServiceWithFactory(t, dir, processTestFactory{driver: driver}, wrapHistory, wrapMeta)
+}
+
+func newProcessServiceWithFactory(t *testing.T, dir string, factory runtime.CoreFactory, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
+	t.Helper()
+	stores, err := massdtest.OpenFileStores(dir, false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, stores.Close()) })
 	var history EventStore = stores.Events
@@ -421,7 +431,7 @@ func newProcessServiceWithMeta(t *testing.T, driver runtimefixture.Scenario, wra
 		meta = wrapMeta(meta)
 	}
 	svc := NewWithOptions(meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
-		"test-provider": processTestFactory{driver: driver},
+		"test-provider": factory,
 	}), Options{})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
@@ -482,7 +492,7 @@ func TestLateRuntimeExitPreservesRequiredPublicationFailure(t *testing.T) {
 		l.publicationErr = nil
 		svc.mu.Unlock()
 	})
-	fact := acceptedExitFact(t, ref.SessionID, "original", source)
+	fact := acceptedExitFact(t, created.Status.NativeID, "original", source)
 	require.NoError(t, driver.pipe.Send(ctx, fact))
 	stopped := make(chan error, 1)
 	go func() {
@@ -550,7 +560,7 @@ func TestExitedRuntimeRetriesHistoryThroughPublicStop(t *testing.T) {
 			require.NoError(t, svc.ReconcileHistory(cleanup, ref))
 		}
 	})
-	fact := acceptedExitFact(t, ref.SessionID, "original", source)
+	fact := acceptedExitFact(t, created.Status.NativeID, "original", source)
 	require.NoError(t, driver.pipe.Send(ctx, fact))
 	require.Eventually(t, func() bool {
 		svc.mu.Lock()
@@ -716,7 +726,7 @@ func testStopRuntimeSettlesExitedFailedResume(t *testing.T, watcherOnly bool) {
 	exit := sync.OnceFunc(func() { close(driver.exit) })
 	allowWatcher := sync.OnceFunc(func() { close(driver.watcherReady) })
 	defer allowWatcher()
-	ref := resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 	t.Cleanup(func() {
 		exit()
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -726,7 +736,8 @@ func testStopRuntimeSettlesExitedFailedResume(t *testing.T, watcherOnly bool) {
 	original, err := svc.meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID(id), NativeID: id, State: "offline"},
+		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
 	subscription, err := svc.SubscribeEvents(ref)
@@ -762,7 +773,8 @@ func testStopRuntimeSettlesExitedFailedResume(t *testing.T, watcherOnly bool) {
 	current, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, original.Metadata.UID, current.Metadata.UID)
-	require.Equal(t, id, current.Status.SessionID)
+	require.Equal(t, ref.SessionID, current.Status.SessionID)
+	require.Equal(t, id, current.Status.NativeID)
 	require.Equal(t, events.SessionState("offline"), current.Status.State)
 	require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
 	require.EqualValues(t, 1, driver.releases.Load())
@@ -823,7 +835,7 @@ func testStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t *testing.T, 
 		l.publicationErr = nil
 		svc.mu.Unlock()
 	})
-	fact := acceptedExitFact(t, ref.SessionID, "original", driver.native.Source)
+	fact := acceptedExitFact(t, created.Status.NativeID, "original", driver.native.Source)
 	require.NoError(t, driver.pipe.Send(ctx, fact))
 	if !exitDuringClose {
 		exit()
@@ -876,7 +888,7 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 	exit := sync.OnceFunc(func() { close(driver.exit) })
 	defer exit()
 	defer close(driver.watcherReady)
-	ref := resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -885,7 +897,8 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 	_, err := svc.meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+		Status:   resource.SessionStatus{SessionID: serviceTestSessionID(id), NativeID: id, State: "offline"},
+		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
 	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
@@ -904,7 +917,7 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 	svc.releaseFailedResumeProcess(ctx, run, op, driver.native)
 
 	svc.mu.Lock()
-	successor := run.lanes[id]
+	successor := run.lanes[ref.SessionID]
 	source := successor.source
 	fenced := successor.processExited || successor.closing || successor.releasing
 	svc.mu.Unlock()
@@ -955,10 +968,11 @@ func TestFailedResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 			_, err := svc.meta.CreateSession(resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-				Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+				Status:   resource.SessionStatus{SessionID: serviceTestSessionID(id), NativeID: id, State: "offline"},
+				Recovery: serviceTestRecovery(t, svc),
 			})
 			require.NoError(t, err)
-			ref := resource.SessionRef{SessionID: id}
+			ref := resource.SessionRef{SessionID: serviceTestSessionID(id)}
 			exit := sync.OnceFunc(func() { close(driver.exit) })
 			t.Cleanup(func() {
 				exit()
@@ -992,7 +1006,8 @@ func TestFailedResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 			}
 			restored, err := svc.ResumeSession(ctx, ref)
 			require.NoError(t, err)
-			require.Equal(t, id, restored.Status.SessionID)
+			require.Equal(t, ref.SessionID, restored.Status.SessionID)
+			require.Equal(t, id, restored.Status.NativeID)
 			require.EqualValues(t, 1, driver.restores.Load())
 			require.EqualValues(t, 1, driver.releases.Load())
 		})

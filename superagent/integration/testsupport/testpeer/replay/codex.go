@@ -4,12 +4,16 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/rawjson"
 )
 
-const GeneratedTraceparent = "$generated-sampled-traceparent"
+const (
+	GeneratedTraceparent = "$generated-sampled-traceparent"
+	GeneratedUserAttempt = "$generated-user-attempt"
+)
 
 type codexAdapter struct {
 	requests
@@ -51,6 +55,18 @@ func (a *codexAdapter) client(expected, actual rawjson.Value) (bool, error) {
 		}
 		var err error
 		expected, err = expected.Replace([]string{"trace", "traceparent"}, member(carrier, "traceparent"))
+		if err != nil {
+			return false, err
+		}
+	}
+	if stringMember(member(expected, "params"), "clientUserMessageId") == GeneratedUserAttempt {
+		value := member(member(actual, "params"), "clientUserMessageId")
+		userAttempt, _ := value.String()
+		parsed, err := uuid.Parse(userAttempt)
+		if err != nil || parsed.Version() != 4 || parsed.Variant() != uuid.RFC4122 || parsed.String() != userAttempt {
+			return false, errors.New("expected a generated v4 user attempt ID")
+		}
+		expected, err = expected.Replace([]string{"params", "clientUserMessageId"}, value)
 		if err != nil {
 			return false, err
 		}

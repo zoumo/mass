@@ -51,9 +51,9 @@ func (s *RecoverySuite) TestStopCallerLeavesButOriginalOwnerCompletes() {
 		r, err := s.svc.GetRuntime("agent")
 		return err == nil && r.Status.State == "stopped"
 	}, time.Second, time.Millisecond)
-	r, err := s.svc.GetSession(resource.SessionRef{SessionID: "slow"})
+	r, err := s.svc.GetSession(resource.SessionRef{Namespace: "one", Name: "slow"})
 	s.Require().NoError(err)
-	s.Equal("slow", r.Status.SessionID)
+	s.Equal("slow", r.Status.NativeID)
 	s.EqualValues("offline", r.Status.State)
 	s.Zero(r.Status.AppliedGeneration)
 }
@@ -396,7 +396,7 @@ func (s *RuntimeStopSuite) TestCloseDoesNotCancelOriginalWorkBeforeFinalFactSett
 	var closed atomic.Bool
 	s.d.onClose = func(ctx context.Context) error {
 		closed.Store(true)
-		final, err := events.NewEvent(events.EventBase{EventID: finalEventID, Namespace: "one", SessionName: "demo", SessionID: s.ref.SessionID, ItemID: "final", Time: time.Now()}, events.AgentMessage{MessageID: "final", Content: []events.ContentBlock{events.Text("final close fact")}}, s.d.Source)
+		final, err := events.NewEvent(events.EventBase{EventID: finalEventID, Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "final", Time: time.Now()}, events.AgentMessage{MessageID: "final", Content: []events.ContentBlock{events.Text("final close fact")}}, s.d.Source)
 		if err != nil {
 			return err
 		}
@@ -417,7 +417,7 @@ func (s *RuntimeStopSuite) TestCloseDoesNotCancelOriginalWorkBeforeFinalFactSett
 	})
 	s.Require().Len(page.Events, 1)
 	s.Equal(finalEventID, page.Events[0].EventID)
-	s.Equal("final", page.Events[0].ItemID)
+	s.Equal(fixture.ScopedItemID("original", "final"), page.Events[0].ItemID)
 }
 
 type unavailableFinalHistory struct {
@@ -475,7 +475,7 @@ func (s *RuntimeStopSuite) TestCloseStorageFailureRetainsOriginalOwner() {
 	})
 	s.Require().Len(page.Events, 1)
 	s.Equal(finalEventID, page.Events[0].EventID)
-	s.Equal("final", page.Events[0].ItemID)
+	s.Equal(fixture.ScopedItemID("original", "final"), page.Events[0].ItemID)
 	s.EqualValues(1, s.d.closes.Load())
 }
 

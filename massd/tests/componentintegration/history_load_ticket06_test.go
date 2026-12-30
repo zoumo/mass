@@ -85,7 +85,7 @@ func TestTicket06CodexPagedLoadAndSameConnectionInput(t *testing.T) {
 	svc, cwd := ticket06Service(t, "")
 	receipt, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"})
 	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: "native-thread"}
+	ref := resource.SessionRef{SessionID: receipt.Session.Status.SessionID}
 	var loaded resource.Session
 	require.Eventually(t, func() bool {
 		var err error
@@ -155,9 +155,9 @@ func TestTicket06CodexLoadPassesEffectiveMCPToSDK(t *testing.T) {
 
 func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 	svc, cwd := ticket06Service(t, "rich")
-	ref := resource.SessionRef{SessionID: "native-thread"}
-	_, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rich"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID})
+	accepted, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rich"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"})
 	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	var loaded resource.Session
 	require.Eventually(t, func() bool {
 		var err error
@@ -239,10 +239,10 @@ func TestTicket06HistoryFaultsNeverAuthorizeInputOrRetry(t *testing.T) {
 	}{{"identity", 0}, {"resume-drift", 0}, {"summary", 0}, {"valid-unsupported", 2}, {"unsupported", 2}, {"parent", 2}, {"drift", 3}, {"omitted", 3}, {"loop", 3}, {"cursor-missing-boundary", 1}} {
 		t.Run(tc.mode, func(t *testing.T) {
 			svc, cwd := ticket06Service(t, tc.mode)
-			ref := resource.SessionRef{SessionID: "native-thread"}
-			input := resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "failed"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID}
-			_, err := svc.LoadSession(fixture.Context(t), input)
+			input := resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "failed"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"}
+			accepted, err := svc.LoadSession(fixture.Context(t), input)
 			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 			require.Eventually(t, func() bool {
 				r, e := svc.GetSession(ref)
 				return e == nil && r.Status.HistoryLoad.Phase == "failed" && r.Status.HistoryLoad.CleanupCompleted
@@ -263,9 +263,9 @@ func TestTicket06HistoryFaultsNeverAuthorizeInputOrRetry(t *testing.T) {
 
 func TestTicket06PreservesRepeatedNativeIDsInSourceOrder(t *testing.T) {
 	svc, cwd := ticket06Service(t, "repeat")
-	ref := resource.SessionRef{SessionID: "native-thread"}
-	_, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "repeated"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID})
+	accepted, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "repeated"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"})
 	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	var loaded resource.Session
 	require.Eventually(t, func() bool {
 		var err error
@@ -284,11 +284,11 @@ func TestTicket06CodexResumeCursorBoundsHistory(t *testing.T) {
 	for _, mode := range []string{"cursor-bounded", "cursor-empty"} {
 		t.Run(mode, func(t *testing.T) {
 			svc, cwd := ticket06Service(t, mode)
-			ref := resource.SessionRef{SessionID: "native-thread"}
 			receipt, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{
-				Metadata: resource.Metadata{Namespace: "one", Name: mode}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID,
+				Metadata: resource.Metadata{Namespace: "one", Name: mode}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread",
 			})
 			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: receipt.Session.Status.SessionID}
 			var loaded resource.Session
 			require.Eventually(t, func() bool {
 				var err error
@@ -331,11 +331,11 @@ func TestCodexLoadOrdersEarlyNativeLiveAfterReplay(t *testing.T) {
 			var once sync.Once
 			release := func() { once.Do(func() { assert.NoError(t, os.WriteFile(gate, nil, 0o600)) }) }
 			t.Cleanup(release)
-			ref := resource.SessionRef{SessionID: "native-thread"}
 			accepted, err := svc.LoadSession(ctx, resource.SessionLoad{
-				Metadata: resource.Metadata{Namespace: "one", Name: "ordered"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID,
+				Metadata: resource.Metadata{Namespace: "one", Name: "ordered"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread",
 			})
 			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 			public, err := svc.SubscribeEvents(ref)
 			require.NoError(t, err)
 			defer public.Close()

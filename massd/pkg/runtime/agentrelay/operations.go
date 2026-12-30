@@ -66,8 +66,24 @@ func (session *Session) submit(ctx context.Context, input runtime.Input) (runtim
 	if err := session.checkRelay(); err != nil {
 		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
 	}
-	native, err := session.native.StartOrSteer(ctx, input)
+	native, err := session.native.StartOrSteer(ctx, input.SDK())
 	return MapInputReceipt(native), MapError(err)
+}
+
+func (session *Session) SubmitUserInput(ctx context.Context, request agent.UserSubmitRequest) (agent.UserSubmitResult, error) {
+	session.submitMu.Lock()
+	defer session.submitMu.Unlock()
+	result := agent.UserSubmitResult{Receipt: agent.InputReceipt{Acceptance: agent.Acceptance{Sent: new(false)}}}
+	if err := session.available(); err != nil {
+		return result, err
+	}
+	if submitter, ok := session.native.(agent.UserInputSubmitter); ok {
+		submission, err := submitter.SubmitUserInput(ctx, request)
+		return submission, MapError(err)
+	}
+	receipt, err := session.native.StartOrSteer(ctx, agent.Input{Content: request.Original})
+	result.Receipt = receipt
+	return result, MapError(err)
 }
 
 // Force archive makes one best-effort interrupt even when observation failed.
@@ -139,7 +155,7 @@ func (session *Session) Inject(ctx context.Context, input runtime.Input) (runtim
 	if !ok {
 		return notSent, runtime.UnsupportedOption("inject_unsupported", "Session does not support context injection")
 	}
-	receipt, err := injector.Inject(ctx, input)
+	receipt, err := injector.Inject(ctx, input.SDK())
 	return runtime.InjectReceipt{Acceptance: MapAcceptance(receipt.Acceptance)}, MapError(err)
 }
 

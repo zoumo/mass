@@ -244,7 +244,7 @@ func TestTicket06CompletedLoadCancelCannotTouchLiveWork(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	svc, d := ticket06FaultService(t, st.Meta, st.Events)
 	receipt, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.NoError(t, d.emit(ticket06FaultContext(t), b, "saved-first", events.UserMessage{MessageID: "saved-first", Content: []events.ContentBlock{events.Text("retained first page")}}, true))
 	require.NoError(t, d.marker(ticket06FaultContext(t), b, "native_completed"))
 	require.Eventually(t, func() bool {
@@ -297,7 +297,7 @@ func TestCompletedLoadAcceptsWorkWhenCompletionWriteSettles(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("completion write did not reach the acknowledgement gate")
 	}
-	ref := resource.SessionRef{SessionID: binding.id}
+	ref := resource.SessionRef{Namespace: binding.address.Namespace, Name: binding.address.SessionName}
 	session, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.True(t, session.Status.HistoryLoad.DeliveryCompleted)
@@ -332,7 +332,7 @@ func TestTicket06FreshServiceRetainsUnresolvedLoadFence(t *testing.T) {
 	d.cleanupUnknown = true
 	d.mu.Unlock()
 	receipt, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.NoError(t, d.emit(ticket06FaultContext(t), b, "saved-first", events.UserMessage{MessageID: "saved-first", Content: []events.ContentBlock{events.Text("retained first page")}}, true))
 	before := ticket06FaultHistory(t, svc, ref, 1)
 	_, err = svc.CancelHistoryLoad(ticket06FaultContext(t), ref, receipt.LoadID)
@@ -408,7 +408,7 @@ func TestTicket06StopDuringPagingRetainsUnknownCleanup(t *testing.T) {
 	d.cleanupUnknown = true
 	d.mu.Unlock()
 	receipt, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.NoError(t, d.emit(ticket06FaultContext(t), b, "saved-first", events.UserMessage{MessageID: "saved-first", Content: []events.ContentBlock{events.Text("retained first page")}}, true))
 	ticket06FaultHistory(t, svc, ref, 1)
 	_, err = svc.StopRuntime(ticket06FaultContext(t), "agent")
@@ -428,7 +428,7 @@ func TestTicket06CancelPagingRetainsPartialHistoryAndHealthyPeer(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	svc, d := ticket06FaultService(t, st.Meta, st.Events)
 	receipt, b := ticket06FaultLoad(t, svc, d)
-	ref := resource.SessionRef{SessionID: b.id}
+	ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 	require.NoError(t, d.emit(ticket06FaultContext(t), b, "saved-first", events.UserMessage{MessageID: "saved-first", Content: []events.ContentBlock{events.Text("retained first page")}}, true))
 	before := ticket06FaultHistory(t, svc, ref, 1)
 	_, err = svc.CancelHistoryLoad(ticket06FaultContext(t), ref, receipt.LoadID)
@@ -439,12 +439,12 @@ func TestTicket06CancelPagingRetainsPartialHistoryAndHealthyPeer(t *testing.T) {
 	}, 3*time.Second, 10*time.Millisecond)
 	after := ticket06FaultHistory(t, svc, ref, 1)
 	require.Equal(t, before[0].EventID, after[0].EventID)
-	require.Equal(t, events.Text("retained first page"), after[0].Payload().(events.UserMessage).Content[0])
+	require.Equal(t, events.Text("retained first page"), after[0].Payload().(agent.DialogueUser).Content[0])
 	_, err = svc.SendPrompt(ticket06FaultContext(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("not a complete import")}})
 	require.Error(t, err)
 	_, err = svc.CreateSession(ticket06FaultContext(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "healthy"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}})
 	require.NoError(t, err)
-	peer := resource.SessionRef{SessionID: "healthy"}
+	peer := resource.SessionRef{Namespace: "one", Name: "healthy"}
 	_, err = svc.SendPrompt(ticket06FaultContext(t), peer, runtime.Input{Content: []events.ContentBlock{events.Text("continue healthy peer")}})
 	require.NoError(t, err)
 	records := ticket06FaultHistory(t, svc, peer, 1)
@@ -468,7 +468,7 @@ type ticket06GatedHistory struct {
 }
 
 func (h *ticket06GatedHistory) Append(id string, records []events.SessionEvent) (*string, error) {
-	if id == "native-import" && len(records) > 0 && records[0].ItemID == "saved-second" {
+	if len(records) > 0 && records[0].Replay != nil && records[0].Replay.NativeRecordID == "saved-second" {
 		h.gate.wait()
 	}
 	return h.EventStore.Append(id, records)
@@ -479,7 +479,7 @@ type ticket06GatedPublication struct{ gate *ticket06DrainGate }
 func (*ticket06GatedPublication) Required() bool { return true }
 func (*ticket06GatedPublication) Close() error   { return nil }
 func (h *ticket06GatedPublication) Handle(e events.SessionEvent) error {
-	if e.ItemID == "saved-second" {
+	if e.Replay != nil && e.Replay.NativeRecordID == "saved-second" {
 		h.gate.wait()
 		return errors.New("required publication unavailable after partial delivery")
 	}
@@ -503,7 +503,7 @@ func TestTicket06CancelDuringLocalDrainPreservesAdmittedHistory(t *testing.T) {
 			release := func() { once.Do(func() { close(gate.release) }) }
 			t.Cleanup(release)
 			receipt, b := ticket06FaultLoad(t, svc, d)
-			ref := resource.SessionRef{SessionID: b.id}
+			ref := resource.SessionRef{Namespace: b.address.Namespace, Name: b.address.SessionName}
 			if boundary == "required-publish" {
 				broadcast, e := svc.EventBroadcast(ref)
 				require.NoError(t, e)

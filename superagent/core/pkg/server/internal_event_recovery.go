@@ -576,7 +576,10 @@ func (s *Store) completeRecovery(ctx context.Context, b sessionpkg.SessionBindin
  SET attempts=json_set(json_remove(attempts,'$[#-1].deferredBy'),'$[#-1].retryApproved',json('true'))
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching'
  AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
- AND (receiver_kind NOT IN ('issue','ticket') OR kind=?)`, b.Role, b.EventRecipientID(), b.ID, b.SessionID, b.SessionUID, contextSupplement)
+ AND attempts->>'$[#-1].bindingGeneration'=? AND attempts->>'$[#-1].bindingGeneration'>0
+ AND coalesce(attempts->>'$[#-1].startEventId','')=?
+ AND (receiver_kind NOT IN ('issue','ticket') OR kind=?)`, b.Role, b.EventRecipientID(), b.ID, b.SessionID, b.SessionUID,
+			b.Generation, b.StartEventID, contextSupplement)
 		if err != nil {
 			return r, err
 		}

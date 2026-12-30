@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -46,30 +48,41 @@ func (s *SessionIdentitySuite) TestUUIDCreateNameRejectedBeforeRuntimeAccess() {
 }
 func TestSessionIdentitySuite(t *testing.T) { suite.Run(t, new(SessionIdentitySuite)) }
 
+func serviceTestSessionID(nativeID string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(nativeID)).String()
+}
+
+func serviceTestRecovery(t *testing.T, svc *service.Service) resource.SessionRecovery {
+	t.Helper()
+	owner, err := svc.GetRuntime("agent")
+	require.NoError(t, err)
+	return resource.SessionRecovery{RuntimeUID: owner.Metadata.UID}
+}
+
 func (s *SessionIdentitySuite) seed(ns, name, id string) resource.Session {
-	r, err := s.st.Meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: ns, Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent"}, Status: resource.SessionStatus{SessionID: id, State: "offline"}})
+	r, err := s.st.Meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: ns, Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent"}, Status: resource.SessionStatus{SessionID: serviceTestSessionID(id), NativeID: id, State: "offline"}})
 	s.Require().NoError(err)
 	return r
 }
 
 func (s *SessionIdentitySuite) TestNameOrIDResolvesNamespaceAndDetectsAmbiguity() {
 	first := s.seed("one", "alpha", "beta")
-	s.seed("two", "beta", "elsewhere")
-	for _, target := range []string{"alpha", "beta"} {
+	s.seed("two", first.Status.SessionID, "elsewhere")
+	for _, target := range []string{"alpha", first.Status.SessionID} {
 		ref, err := s.svc.ResolveSession("one", target)
 		s.Require().NoError(err)
-		s.Equal(resource.SessionRef{SessionID: "beta"}, ref)
+		s.Equal(resource.SessionRef{SessionID: first.Status.SessionID}, ref)
 		got, err := s.svc.GetSession(ref)
 		s.Require().NoError(err)
 		s.Equal(first, got)
 	}
 	_, err := s.svc.ResolveSession("two", "alpha")
 	s.Require().ErrorIs(err, store.ErrNotFound)
-	s.seed("one", "beta", "other")
-	_, err = s.svc.ResolveSession("one", "beta")
+	s.seed("one", first.Status.SessionID, "other")
+	_, err = s.svc.ResolveSession("one", first.Status.SessionID)
 	s.Require().ErrorIs(err, store.ErrConflict)
-	same := s.seed("one", "same", "same")
-	ref, err := s.svc.ResolveSession("one", "same")
+	same := s.seed("one", serviceTestSessionID("same"), "same")
+	ref, err := s.svc.ResolveSession("one", same.Status.SessionID)
 	s.Require().NoError(err)
 	got, err := s.svc.GetSession(ref)
 	s.Require().NoError(err)
@@ -111,7 +124,7 @@ func (s *SessionIdentitySuite) TestDirectoryFiltersAndPaginationWorkOffline() {
 	s.seed("one", "a", "a/b")
 	s.seed("one", "b", "a%2Fb")
 	s.seed("two", "a", "unicode 空间")
-	_, err := s.svc.CloseSession(context.Background(), resource.SessionRef{SessionID: "a/b"})
+	_, err := s.svc.CloseSession(context.Background(), resource.SessionRef{SessionID: serviceTestSessionID("a/b")})
 	s.Require().NoError(err)
 	page, err := s.svc.ListSessions(resource.SessionQuery{Limit: 1})
 	s.Require().NoError(err)
@@ -127,7 +140,7 @@ func (s *SessionIdentitySuite) TestDirectoryFiltersAndPaginationWorkOffline() {
 	filtered, err := s.svc.ListSessions(resource.SessionQuery{Namespace: "one", RuntimeRef: "agent", State: "offline"})
 	s.Require().NoError(err)
 	s.Require().Len(filtered.Items, 2)
-	s.Equal([]string{"a/b", "a%2Fb"}, []string{filtered.Items[0].Status.SessionID, filtered.Items[1].Status.SessionID})
+	s.Equal([]string{serviceTestSessionID("a/b"), serviceTestSessionID("a%2Fb")}, []string{filtered.Items[0].Status.SessionID, filtered.Items[1].Status.SessionID})
 	for _, q := range []resource.SessionQuery{{Namespace: "../bad"}, {RuntimeRef: "/bad"}, {State: "invented"}, {Limit: -1}} {
 		_, err := s.svc.ListSessions(q)
 		s.Require().ErrorIs(err, runtime.ErrInvalidArgument)

@@ -10,7 +10,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -18,15 +21,13 @@ import (
 func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
-	endpoint, _ := startEventTestMassd(t, peer)
-	var drop atomic.Bool
+	endpoint, mass := startEventTestMassd(t, peer)
 	var lifecycle atomic.Int32
-	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
+	proxy := corefixture.ControlRPC(t, endpoint, nil, func(method string) {
 		if method == "session/close" || method == "session/resume" {
 			lifecycle.Add(1)
 		}
-		return method == "session/prompt" && drop.Swap(false)
-	}, func() {})
+	})
 	f, operatorFile := corefixture.EventFixture(t, proxy)
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -62,15 +63,24 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	}
 	deferInput := func(name string) string {
 		t.Helper()
-		drop.Store(true)
 		lost := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput(name))
 		call := peer.next(t, "turn/start")
 		decodeInternalBatch(t, call, lost.EventID)
 		next := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput(name+"-next"))
-		call.answer <- nativeSubmitAnswer{complete: true}
+		call.answer <- nativeSubmitAnswer{unknown: true}
 		accept(next.EventID)
 		corefixture.WaitRouteStatus(t, p, next.EventID, "sent")
 		corefixture.WaitRouteStatus(t, p, lost.EventID, "dispatching")
+		var attemptID string
+		var generation int
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT attempts->>'$[0].id',attempts->>'$[0].bindingGeneration'
+ FROM internal_events WHERE event_id=?`, lost.EventID).Scan(&attemptID, &generation))
+		require.Equal(t, router.Generation, generation)
+		require.Positive(t, generation)
+		var evidence runtime.InputEvidence
+		require.NoError(t, mass.InputEvidence(t.Context(), resource.SessionRef{SessionID: router.SessionID}, attemptID, &evidence))
+		require.Equal(t, attemptID, evidence.Receipt.InputID)
+		require.NotEqual(t, agent.InputApplied, evidence.Receipt.Result)
 		return lost.EventID
 	}
 	// Keep the first receipt only as the test oracle. The retry sends just
@@ -129,7 +139,7 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	ready := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, replacement.ReplacementSessionBindingID, ready.ID)
 	notice := peer.next(t, "turn/start")
-	require.Equal(t, ready.SessionID, notice.session)
+	require.Equal(t, peer.nativeID(t, ready.SessionID), notice.session)
 	require.Equal(t, "binding_recovered", decodeInternalBatch(t, notice)[0].Kind)
 	notice.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, second, "superseded")

@@ -9,7 +9,7 @@ import {
 import { Button } from '../../components/ui/button'
 import { MarkdownBody, MarkdownText, markdownElements } from '../StructuredContent'
 import { streamingOptions } from '../markdownPreview'
-import { eventLabels, eventSource, list, record, recordKey, text, workLabels, type indexEvents, type SessionEvent } from './protocol'
+import { eventLabels, eventSource, isUserEvent, list, record, recordKey, text, userEventLabel, workLabels, type indexEvents, type SessionEvent } from './protocol'
 import { appendReplyChunks, renderReplyChunks, transcript, type Turn } from './transcript'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
@@ -21,6 +21,8 @@ const toolLabels: Record<string, string> = { pending: '待执行', in_progress: 
 
 const eventStyles: Record<string, { icon: LucideIcon; tone: string }> = {
   'user.message': { icon: UserRound, tone: 'user' },
+  'dialogue.user': { icon: UserRound, tone: 'user' },
+  'session.history_coverage': { icon: Info, tone: 'info' },
   'agent.message': { icon: Bot, tone: 'reply' },
   'agent.message_chunk': { icon: MessageSquareDashed, tone: 'reply-stream' },
   'agent.thinking': { icon: Brain, tone: 'thinking' },
@@ -277,8 +279,8 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
       const { icon: Icon, tone } = eventStyles[type] || { icon: Info, tone: 'info' }
       let body
       let status = ''
-      if (type === 'user.message' || type.startsWith('agent.message') || type.startsWith('agent.thinking')) {
-        body = <Content value={payload.content}/>
+      if (isUserEvent(item) || type.startsWith('agent.message') || type.startsWith('agent.thinking')) {
+        body = <>{isUserEvent(item) && <small>{userEventLabel(item)}</small>}<Content value={payload.content}/></>
       } else if (type.startsWith('agent.tool_')) {
         const activity = toolActivity([item])
         const { tool, title, details } = activity
@@ -318,6 +320,9 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
             break
           case 'session.error':
             body = <><p className="sc-event-title">{text(payload.message)}</p>{!!payload.reason && <code>{text(payload.reason)}</code>}</>
+            break
+          case 'session.history_coverage':
+            body = payload.status === 'gap' ? <>原生历史有缺口 · {text(payload.reason)}</> : <>已核实原生历史覆盖</>
             break
           case 'session.native_event':
             break
@@ -415,7 +420,7 @@ const ConversationTurn = memo(function ConversationTurn({ turn }: { turn: Turn }
   return <li className="sc-turn">
     {turn.threadPath && <small className="sc-thread">子线程 {turn.threadPath}</small>}
     {turn.prompt && <div className="sc-prompt" data-event-id={turn.prompt.eventId}>
-      <span className="sr-only">用户</span>
+      <small>{userEventLabel(turn.prompt)}</small>
       <Content value={turn.prompt.payload.content} textMode="message"/>
     </div>}
     {turn.parts.length > 0 && <div className="sc-reply">
@@ -432,7 +437,7 @@ const ConversationTurn = memo(function ConversationTurn({ turn }: { turn: Turn }
         </div>
         const error = event.type === 'session.error' ? text(event.payload.message) : text(record(event.payload.error).message)
         return <p className={error ? 'sc-error' : 'sc-subtle'} key={part.key} data-event-id={event.eventId}>
-          {error || label(stopLabels, event.payload.stopReason)}
+          {event.type === 'session.history_coverage' ? `原生历史有缺口 · ${text(event.payload.reason)}` : error || label(stopLabels, event.payload.stopReason)}
         </p>
       })}
     </div>}

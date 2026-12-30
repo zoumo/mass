@@ -46,6 +46,7 @@ type waitSession struct {
 	runtime.Session
 	pipe        *events.EventPipe
 	first, tail events.SessionEvent
+	ref         resource.SessionRef
 	done        chan struct{}
 	finish      func()
 	fail        atomic.Bool
@@ -133,8 +134,9 @@ func queueWaitSession(t *testing.T, core *waitCore, name string) *waitSession {
 func openWaitSession(t *testing.T, svc *Service, core *waitCore, name string) *waitSession {
 	t.Helper()
 	session := queueWaitSession(t, core, name)
-	_, err := svc.CreateSession(t.Context(), stopCloseSession(t, name))
+	created, err := svc.CreateSession(t.Context(), stopCloseSession(t, name))
 	require.NoError(t, err)
+	session.ref = resource.SessionRef{SessionID: created.Status.SessionID}
 	return session
 }
 
@@ -160,7 +162,7 @@ func TestSessionWaitRetainsUnreleasedOwnerAndDrainsTail(t *testing.T) {
 	peer := openWaitSession(t, svc, core, "peer")
 	first.fail.Store(true)
 	first.finish()
-	ref := resource.SessionRef{SessionID: "first"}
+	ref := first.ref
 	require.Eventually(t, func() bool {
 		current, err := svc.GetSession(ref)
 		return err == nil && current.Status.State == "closing" && current.Status.Reason == sessionCloseFailed
@@ -179,7 +181,7 @@ func TestSessionWaitRetainsUnreleasedOwnerAndDrainsTail(t *testing.T) {
 	}, 2*time.Second, time.Millisecond)
 	require.EqualValues(t, 2, first.closes.Load())
 	require.EqualValues(t, 1, peer.closes.Load())
-	awaitServiceHistory(t, svc, resource.SessionRef{SessionID: "peer"}, peer.first, peer.tail)
+	awaitServiceHistory(t, svc, peer.ref, peer.first, peer.tail)
 }
 
 type blockedFlushStore struct {
@@ -200,7 +202,7 @@ func TestSessionCloseRetriesTailFlushWithoutNativeClose(t *testing.T) {
 	history := &blockedFlushStore{EventStore: svc.history, liveHistoryStore: svc.history.(liveHistoryStore)}
 	svc.history = history
 	session := openWaitSession(t, svc, core, "tail")
-	ref := resource.SessionRef{SessionID: "tail"}
+	ref := session.ref
 	history.fail.Store(true)
 	_, err := svc.CloseSession(t.Context(), ref)
 	require.Error(t, err)
@@ -218,7 +220,7 @@ func TestSessionCloseRetriesTailFlushWithoutNativeClose(t *testing.T) {
 func TestSessionLateWaitCannotReleaseReplacement(t *testing.T) {
 	svc, core := newWaitService(t)
 	original := openWaitSession(t, svc, core, "stable")
-	ref := resource.SessionRef{SessionID: "stable"}
+	ref := original.ref
 	svc.mu.Lock()
 	run := svc.runs["agent"]
 	previous := run.lanes[ref.SessionID]
@@ -257,7 +259,7 @@ func TestCloseRetryAfterCommittedCloseFailureDoesNotJoinDyingAttempt(t *testing.
 		return store
 	})
 	first := openWaitSession(t, svc, core, "first")
-	ref := resource.SessionRef{SessionID: "first"}
+	ref := first.ref
 	first.fail.Store(true)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -274,7 +276,7 @@ func TestCloseRetryAfterCommittedCloseFailureDoesNotJoinDyingAttempt(t *testing.
 		run := svc.runs["agent"]
 		var l *lane
 		if run != nil {
-			l = run.lanes["first"]
+			l = run.lanes[ref.SessionID]
 		}
 		cleared := l != nil && l.closeAttempt == nil
 		svc.mu.Unlock()

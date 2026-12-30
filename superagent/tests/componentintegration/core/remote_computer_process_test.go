@@ -43,7 +43,7 @@ func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeS
 	}
 	require.Equal(t, tools, session.Spec.Tools)
 	require.Equal(t, &agent.EffectiveTools{RestrictLocal: true}, session.Status.EffectiveTools)
-	config, ok := peer.nativeConfigs.Load(binding.SessionID)
+	config, ok := peer.nativeConfigs.Load(session.Status.NativeID)
 	require.True(t, ok)
 	expected := nativeSubmitConfig{
 		Effort: binding.Config.Effort, Elicitation: new(false),
@@ -109,7 +109,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 		readRemoteComputerSession(t, massd, peer, binding, f, p.Endpoint)
 		call := peer.next(t, "turn/start")
-		require.Equal(t, binding.SessionID, call.session)
+		require.Equal(t, peer.nativeID(t, binding.SessionID), call.session)
 		call.accept()
 		corefixture.WaitWorkEvent(t, p, binding.StartEventID, "sent")
 	}
@@ -123,7 +123,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.Nil(t, direct.Spec.MCPServers)
 	require.NotNil(t, direct.Status.EffectiveTools)
 	require.False(t, direct.Status.EffectiveTools.RestrictLocal)
-	configSent, ok := peer.nativeConfigs.Load(direct.Status.SessionID)
+	configSent, ok := peer.nativeConfigs.Load(direct.Status.NativeID)
 	require.True(t, ok)
 	native := configSent.(nativeSubmitConfig)
 	require.Nil(t, native.ShellTool)
@@ -140,7 +140,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.Equal(t, issueBinding.SessionUID, restarted.SessionUID)
 	resumedIssue := readRemoteComputerSession(t, massd, peer, restarted, f, p.Endpoint)
 	require.Equal(t, originalIssueSession.Spec, resumedIssue.Spec)
-	_, resumedByPeer := peer.resumeConfigs.Load(restarted.SessionID)
+	_, resumedByPeer := peer.resumeConfigs.Load(peer.nativeID(t, restarted.SessionID))
 	require.True(t, resumedByPeer)
 	p.Stop(t, false)
 
@@ -164,7 +164,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	message.Message.ThreadID, message.ReplyTarget = corefixture.FixtureThreadID("held-for-remote-replacement"), nil
 	source := corefixture.SubmitTriggerInput(t, p, f, message)
 	notice := peer.next(t, "turn/start")
-	require.Equal(t, routerBinding.SessionID, notice.session)
+	require.Equal(t, peer.nativeID(t, routerBinding.SessionID), notice.session)
 	notice.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	route := corefixture.NewRoute("hold-for-remote-replacement", f.Dir, source)
@@ -194,7 +194,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.NotEqual(t, issueBinding.SessionID, fresh.SessionID)
 	readRemoteComputerSession(t, massd, peer, fresh, f, p.Endpoint)
 	resumed := peer.next(t, "turn/start")
-	require.Equal(t, fresh.SessionID, resumed.session)
+	require.Equal(t, peer.nativeID(t, fresh.SessionID), resumed.session)
 	batch := decodeInternalBatch(t, resumed)
 	require.True(t, slices.ContainsFunc(batch, func(event corefixture.InternalEvent) bool { return event.ID == heldEvent }))
 	resumed.answer <- nativeSubmitAnswer{complete: true}
@@ -204,7 +204,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	recoveryID := recoveryEvents[0].ID
 	if !slices.ContainsFunc(batch, func(event corefixture.InternalEvent) bool { return event.ID == recoveryID }) {
 		next := peer.next(t, "turn/start")
-		require.Equal(t, fresh.SessionID, next.session)
+		require.Equal(t, peer.nativeID(t, fresh.SessionID), next.session)
 		decodeInternalBatch(t, next, recoveryID)
 		next.answer <- nativeSubmitAnswer{complete: true}
 	}
@@ -283,7 +283,7 @@ func settleRouterReplacementBatch(t *testing.T, p *corefixture.Process, peer *na
 	recovered := corefixture.WorkEvents(t, p, "binding_recovered")
 	require.Len(t, recovered, 1)
 	call := peer.next(t, "turn/start")
-	require.Equal(t, sessionID, call.session)
+	require.Equal(t, peer.nativeID(t, sessionID), call.session)
 	decodeInternalBatch(t, call, routeID, recovered[0].ID)
 	for _, id := range []string{routeID, recovered[0].ID} {
 		require.Empty(t, corefixture.WaitWorkEvent(t, p, id, "dispatching").SentAt)

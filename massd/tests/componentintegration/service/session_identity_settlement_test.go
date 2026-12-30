@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -67,8 +68,6 @@ func TestInvalidRestoreIdentityRetainsRetryableCleanup(t *testing.T) {
 			st, err := massdtest.OpenFileStores(t.TempDir(), false)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, st.Close()) })
-			original, err := st.Meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "demo"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}, Status: resource.SessionStatus{SessionID: "original", State: "offline"}})
-			require.NoError(t, err)
 			driver := &invalidRestoreDriver{pipe: runtimefixture.NewOutputs(1), id: id}
 			svc := service.NewWithOptions(
 				st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fault": invalidRestoreFactory{driver}}),
@@ -81,16 +80,23 @@ func TestInvalidRestoreIdentityRetainsRetryableCleanup(t *testing.T) {
 				driver.pipe.End(nil)
 				require.NoError(t, err)
 			})
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fault", Config: runtime.Config{}}})
+			owner, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fault", Config: runtime.Config{}}})
+			require.NoError(t, err)
+			original, err := st.Meta.CreateSession(resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+				Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "original", State: "offline"},
+				Recovery: resource.SessionRecovery{RuntimeUID: owner.Metadata.UID},
+			})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(c, "agent")
 			require.NoError(t, err)
-			_, err = svc.ResumeSession(c, resource.SessionRef{SessionID: "original"})
+			_, err = svc.ResumeSession(c, resource.SessionRef{SessionID: original.Status.SessionID})
 			var public *runtime.OperationError
 			require.ErrorAs(t, err, &public)
 			require.Equal(t, "outcome_unknown", public.Code)
 			require.NoError(t, svc.ReconcileOpening(c, "agent", runtime.Address{Namespace: "one", SessionName: "demo"}))
-			unchanged, err := svc.GetSession(resource.SessionRef{SessionID: "original"})
+			unchanged, err := svc.GetSession(resource.SessionRef{SessionID: original.Status.SessionID})
 			require.NoError(t, err)
 			require.Equal(t, original.Status, unchanged.Status)
 			require.Equal(t, original.Spec, unchanged.Spec)

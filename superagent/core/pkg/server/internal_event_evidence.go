@@ -11,10 +11,9 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
@@ -46,7 +45,8 @@ func (a eventAttempt) belongsTo(b sessionpkg.SessionBinding) bool {
 }
 
 func (a eventAttempt) approvedRetry(b sessionpkg.SessionBinding) bool {
-	return a.RetryApproved && a.DeferredBy == "" && a.belongsTo(b) && a.StartEventID == b.StartEventID
+	return a.RetryApproved && a.DeferredBy == "" && a.BindingGeneration > 0 &&
+		a.belongsTo(b) && a.StartEventID == b.StartEventID
 }
 
 func (a eventAttempt) approvedContextRetry(b sessionpkg.SessionBinding, item internalEvent) bool {
@@ -65,11 +65,28 @@ func routerHistoryOnly(b sessionpkg.SessionBinding, attempts []eventAttempt) boo
 	})
 }
 
+func hasUnapprovedDispatch(b sessionpkg.SessionBinding, batch internalEventBatch) bool {
+	for _, item := range batch.items {
+		if item.deliveryStatus != "dispatching" {
+			continue
+		}
+		var attempts []eventAttempt
+		if json.Unmarshal([]byte(item.attempts), &attempts) != nil || len(attempts) == 0 {
+			return true
+		}
+		last := attempts[len(attempts)-1]
+		if !runtime.ValidInputID(last.ID) || last.InputHash == "" || !last.approvedRetry(b) {
+			return true
+		}
+	}
+	return false
+}
+
 func settleParticipantEvents(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 	_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=coalesce(sent_at,?3)
  WHERE receiver_kind=?1 AND receiver_id=?2 AND delivery_status IN ('pending','dispatching')
  AND EXISTS (SELECT 1 FROM json_each(attempts)
- WHERE value->>'$.outcome'='delivered' OR value->>'$.confirmedBy'='history')`, b.Role, b.EventRecipientID(), model.Now())
+ WHERE value->>'$.outcome'='delivered' OR value->>'$.confirmedBy' IN ('history','input_evidence'))`, b.Role, b.EventRecipientID(), model.Now())
 	if err != nil {
 		return err
 	}
@@ -114,13 +131,14 @@ func deliveryStatus(outcome, gap string) string {
 }
 
 type unresolvedInput struct {
-	event *internalEvent
-	index int
+	event   *internalEvent
+	index   int
+	attempt eventAttempt
 }
 
-// Only a matching committed user input on the verified Session can settle
-// a lost response. A failed history read leaves the attempt unresolved.
-func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, batch internalEventBatch) (bool, error) {
+type inputEvidenceReader func(context.Context, resource.SessionRef, string, *runtime.InputEvidence) error
+
+func (s *Store) reconcileEventInput(ctx context.Context, read inputEvidenceReader, b sessionpkg.SessionBinding, session resource.Session, batch internalEventBatch) (bool, error) {
 	pending := make(map[string][]unresolvedInput)
 	for i := range batch.items {
 		item := &batch.items[i]
@@ -132,48 +150,39 @@ func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b ses
 			return false, storageError()
 		}
 		for index, prev := range attempts {
-			if prev.ConfirmedBy == "history" || deliveryStatus(prev.Outcome, prev.ObservationGap) != "dispatching" {
+			if prev.ConfirmedBy != "" || deliveryStatus(prev.Outcome, prev.ObservationGap) != "dispatching" {
 				continue
 			}
-			if prev.ID == "" || prev.InputHash == "" || !prev.belongsTo(b) {
+			if !runtime.ValidInputID(prev.ID) || prev.InputHash == "" || prev.Method != "start_or_steer" || !prev.belongsTo(b) {
 				continue
 			}
-			// Identical retries share one piece of evidence. Attribute it
-			// once, to the earliest unresolved attempt for this event.
-			matches := pending[prev.InputHash]
-			if len(matches) > 0 && matches[len(matches)-1].event == item {
-				continue
-			}
-			pending[prev.InputHash] = append(matches, unresolvedInput{item, index})
+			pending[prev.ID] = append(pending[prev.ID], unresolvedInput{item, index, prev})
 		}
 	}
-	if len(pending) == 0 {
-		return false, nil
-	}
-	q := store.HistoryQuery{Types: []string{string(agent.EventUserMessage)}, Order: store.HistoryOrderDesc, Limit: 100}
-	for {
-		page, err := readSessionHistoryPage(ctx, c, resource.SessionRef{SessionID: b.SessionID}, q)
+	for id, matches := range pending {
+		var evidence runtime.InputEvidence
+		err := read(ctx, resource.SessionRef{SessionID: b.SessionID}, id, &evidence)
+		if errorCode(err) == "not_found" {
+			continue
+		}
 		if err != nil {
 			return false, err
 		}
-		for _, e := range page.Events {
-			msg, ok := e.Payload().(events.UserMessage)
-			if !ok {
-				continue
-			}
-			hash := inputHash(msg.Content)
-			if matches := pending[hash]; len(matches) > 0 {
-				return true, s.confirmHistoryInput(ctx, b, matches)
-			}
+		if !evidence.Applied || evidence.Purpose != agent.UserInputPurposeInternal ||
+			evidence.NativeID == "" || evidence.NativeID != session.Status.NativeID || evidence.Generation != session.Metadata.Generation ||
+			evidence.Receipt.InputID != id || evidence.Receipt.Result != agent.InputApplied ||
+			evidence.Receipt.Acceptance.Sent == nil || !*evidence.Receipt.Acceptance.Sent {
+			continue
 		}
-		if page.Next == "" {
-			return false, nil
+		if slices.ContainsFunc(matches, func(match unresolvedInput) bool { return match.attempt.InputHash != evidence.InputHash }) {
+			continue
 		}
-		q.After = page.Next
+		return true, s.confirmInputEvidence(ctx, b, matches)
 	}
+	return false, nil
 }
 
-func (s *Store) confirmHistoryInput(ctx context.Context, b sessionpkg.SessionBinding, matches []unresolvedInput) error {
+func (s *Store) confirmInputEvidence(ctx context.Context, b sessionpkg.SessionBinding, matches []unresolvedInput) error {
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -187,7 +196,7 @@ func (s *Store) confirmHistoryInput(ctx context.Context, b sessionpkg.SessionBin
 		item := match.event
 		path := "$[" + strconv.Itoa(match.index) + "].confirmedBy"
 		// Fence receipts and retries that changed the ledger during History.
-		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'history')
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'input_evidence')
  WHERE event_id=? AND delivery_status='dispatching' AND attempts=?`, model.Now(), path, item.ID, item.attempts)
 		if err != nil {
 			return err

@@ -69,11 +69,11 @@ func (s *Service) watchFailedResumeProcess(ctx context.Context, run *runBinding,
 }
 
 func (s *Service) releaseFailedResumeProcess(ctx context.Context, run *runBinding, op *opening, native runtime.SessionInfo) {
-	id := native.SessionID
+	id := op.requested.Status.SessionID
 	key := addressKey(op.address)
 	currentLocked := func() bool {
 		return s.runs[run.runtimeName] == run && run.pending[key] == op && run.lanes[id] == nil &&
-			op.native.SessionID == id && op.native.Source.SameRun(native.Source)
+			op.native.SessionID == native.SessionID && op.native.Source.SameRun(native.Source)
 	}
 	s.mu.Lock()
 	current := currentLocked()

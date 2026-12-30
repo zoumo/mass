@@ -66,7 +66,7 @@ union SessionRef {
     sessionId?: never,
   },
   byId: {
-    /** 原始 ID 不得为 . 或 ..；由 Service 在查询或副作用前校验。 */
+    /** MASS Session UID（S）；不是原生 ID。 */
     sessionId: string,
 
     `namespace`?: never,
@@ -152,7 +152,7 @@ model SessionSpec extends Execution.RuntimeSessionSpec {
   @visibility(Lifecycle.Read)
   archived: boolean;
 
-  /** 持久 Runtime 名称归属；不绑定或比较该 Runtime 的 metadata.uid。 */
+  /** 对外 Runtime 名称归属。Service 另外记录内部 Runtime UID，约束本机原生身份。 */
   runtimeRef: string;
 }
 
@@ -168,6 +168,9 @@ model SessionCreate {
 /** 持久 Session 身份与可选的本次输入证据；receipt 不属于资源。 */
 model SessionCreated extends Session {
   initialInputReceipt?: InputReceipt;
+
+  /** Session 提交后发生的输入错误不撤销创建。 */
+  initialInputError?: OperationError;
 }
 
 model CredentialBinding {
@@ -201,10 +204,7 @@ model SessionResume {
 /** 实际原生 ID/cwd 验证及绑定提交之后才公开；回执不是持久字段。 */
 model SessionResumed extends Session {
   /** 显式输入的本次证据。未知字段省略，失败时也保留已知关联。 */
-  initialInputReceipt?:
-    | InputReceipt
-    | (AgentSDK.FailedInputReceipt & {
-      });
+  initialInputReceipt?: InputReceipt;
 
   /** 已恢复后输入失败或结果未知。恢复本身失败走外层错误。 */
   initialInputError?: OperationError;
@@ -222,7 +222,7 @@ model SessionLoad {
   runtimeRef: string;
   cwd: string;
 
-  /** 待原生验证的已知 ID，不由 MASS 分配。 */
+  /** 待原生验证的已知原生 ID。结果中的 session.status.sessionId 是新分配的 S。 */
   sessionId: string;
 
   /** 本次 load 对 Runtime 工具默认值的显式覆盖；作为新 Session 的显式值持久保存，
@@ -316,8 +316,11 @@ model SessionTokenUsage {
 model SessionStatus {
   historyLoad?: HistoryLoadStatus;
 
-  /** 跨 Runtime 全局唯一的会话标识；原始值不得为 . 或 ..；close、离线与恢复均保留。 */
+  /** MASS 分配的全局唯一 S，与 metadata.uid 相等；close、离线与恢复均保留。 */
   sessionId: string;
+
+  /** SDK 确认的原生会话标识；不得为 . 或 ..；不是 SessionRef 的 ID。 */
+  nativeId: AgentSDK.NonEmptyString;
 
   /** 当前可证明的状态。重启时将缺少结算证明的旧在线状态校正为 unknown。 */
   state: SessionState;
@@ -337,8 +340,8 @@ model SessionStatus {
   /** 只保存主 Session 的上下文快照。
    * 没有观测时省略，不从其他用量推导，也不显示为零。 */
   contextUsage?: SessionContextUsage;
-  tokenUsage?: SessionTokenUsage;
 
+  tokenUsage?: SessionTokenUsage;
   reason?: Reason;
 }
 

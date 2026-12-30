@@ -103,7 +103,7 @@ func newBlockingMutationClient(t *testing.T) (*client.Client, *blockingMutationA
 
 func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 	ref := resource.SessionRef{SessionID: "native"}
-	input := runtime.Input{Content: []events.ContentBlock{events.Text("mutate")}}
+	input := (runtime.Input{Content: []events.ContentBlock{events.Text("mutate")}}).WithID()
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "mutate"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
@@ -137,7 +137,7 @@ func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 			return c.ResumeSession(ctx, ref, nil)
 		}},
 		{name: "resume session with input", method: "session/resume", call: func(ctx context.Context, c *client.Client) error {
-			return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input}, &resource.SessionResumed{})
+			return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: new(input.WithID())}, &resource.SessionResumed{})
 		}},
 		{name: "close session", method: "session/close", call: func(ctx context.Context, c *client.Client) error {
 			return c.CloseSession(ctx, ref, nil)

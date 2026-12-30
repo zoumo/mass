@@ -10,12 +10,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
+
+func sqliteTestSessionID(nativeID string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(nativeID)).String()
+}
 
 func TestSQLiteWriteReservesBeforeVersionRead(t *testing.T) {
 	dir := t.TempDir()
@@ -78,13 +83,13 @@ func TestSQLiteCommitUnknownRequiresReopen(t *testing.T) {
 	require.ErrorContains(t, writer.DeleteRuntime("saved", original.Metadata.ResourceVersion), "outcome_unknown: reopen Store")
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "one"},
-		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("native"), NativeID: "native", State: "offline"},
 	}
 	_, err = writer.CreateSession(session)
 	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
 	_, err = writer.UpdateSession(session)
 	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
-	require.ErrorContains(t, writer.DeleteSession(resource.SessionRef{SessionID: "native"}, "version"), "outcome_unknown: reopen Store")
+	require.ErrorContains(t, writer.DeleteSession(resource.SessionRef{SessionID: sqliteTestSessionID("native")}, "version"), "outcome_unknown: reopen Store")
 	require.ErrorContains(t, writer.Reconcile(), "SQLite authority requires reopen")
 	require.NoError(t, tx.Rollback())
 	require.NoError(t, writer.Close())
@@ -135,7 +140,7 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 		_, err := s.CreateSession(resource.Session{
 			Metadata: resource.Metadata{Namespace: "one", Name: name},
 			Spec:     resource.SessionSpec{RuntimeRef: ref},
-			Status:   resource.SessionStatus{SessionID: "native/" + name, State: "offline"},
+			Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("native/" + name), NativeID: "native/" + name, State: "offline"},
 		})
 		require.NoError(t, err)
 	}
@@ -158,14 +163,14 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 	_, err = s.GetRuntime("other")
 	require.ErrorContains(t, err, "invalid character")
 
-	saved, err := s.GetSession(resource.SessionRef{SessionID: "native/a"})
+	saved, err := s.GetSession(resource.SessionRef{SessionID: sqliteTestSessionID("native/a")})
 	require.NoError(t, err)
 	byName, err := s.GetSession(resource.SessionRef{Namespace: "one", Name: "a"})
 	require.NoError(t, err)
 	require.Equal(t, saved, byName)
-	_, err = s.GetSession(resource.SessionRef{SessionID: "native/missing"})
+	_, err = s.GetSession(resource.SessionRef{SessionID: sqliteTestSessionID("native/missing")})
 	require.ErrorIs(t, err, store.ErrNotFound)
-	_, err = s.GetSession(resource.SessionRef{SessionID: "native/a", Namespace: "one"})
+	_, err = s.GetSession(resource.SessionRef{SessionID: sqliteTestSessionID("native/a"), Namespace: "one"})
 	require.ErrorIs(t, err, runtime.ErrInvalidArgument)
 
 	query := resource.SessionQuery{Namespace: "one", RuntimeRef: "saved", State: "offline", Limit: 1}
@@ -196,21 +201,22 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 
 	freshSession := resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "fresh"},
-		Status:   resource.SessionStatus{SessionID: "native/fresh", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("native/fresh"), NativeID: "native/fresh", State: "offline"},
 	}
-	created, err := s.CreateSession(freshSession)
-	require.NoError(t, err)
+	_, err = s.CreateSession(freshSession)
+	require.ErrorContains(t, err, "invalid character", "a corrupt row cannot rule out a native reservation")
+	_, err = s.GetSession(resource.SessionRef{SessionID: freshSession.Status.SessionID})
+	require.ErrorIs(t, err, store.ErrNotFound)
 	saved.Spec.Archived = true
 	archived, err := s.UpdateSession(saved)
 	require.NoError(t, err)
 	require.True(t, archived.Spec.Archived)
 	require.NotEqual(t, saved.Metadata.ResourceVersion, archived.Metadata.ResourceVersion)
-	require.NoError(t, s.DeleteSession(resource.SessionRef{SessionID: "native/fresh"}, created.Metadata.ResourceVersion))
 
 	saved.Metadata.Name = "b"
 	_, err = s.UpdateSession(saved)
 	require.ErrorContains(t, err, "invalid character")
-	require.ErrorContains(t, s.DeleteSession(resource.SessionRef{SessionID: "native/b"}, saved.Metadata.ResourceVersion), "invalid character")
+	require.ErrorContains(t, s.DeleteSession(resource.SessionRef{SessionID: sqliteTestSessionID("native/b")}, saved.Metadata.ResourceVersion), "invalid character")
 	require.NoError(t, s.Close())
 	requireMetadataReadsFail(t, s, "store closed")
 
@@ -322,7 +328,7 @@ func TestSQLiteRejectsNonBooleanArchiveColumn(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	_, err = s.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "one"},
-		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+		Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("native"), NativeID: "native", State: "offline"},
 	})
 	require.NoError(t, err)
 	_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET archived = 2")
@@ -348,7 +354,7 @@ func TestSQLiteSessionWritesRejectInconsistentTarget(t *testing.T) {
 			saved, err := s.CreateSession(resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: "saved"},
 				Spec:     resource.SessionSpec{RuntimeRef: "codex"},
-				Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+				Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("native"), NativeID: "native", State: "offline"},
 			})
 			require.NoError(t, err)
 			_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET "+test.damage+" WHERE name = 'saved'")
@@ -357,12 +363,34 @@ func TestSQLiteSessionWritesRejectInconsistentTarget(t *testing.T) {
 			_, err = s.UpdateSession(saved)
 			require.ErrorContains(t, err, test.diagnostic)
 			require.ErrorContains(t, s.DeleteSession(resource.SessionRef{Namespace: "one", Name: "saved"}, saved.Metadata.ResourceVersion), test.diagnostic)
-			require.ErrorContains(t, s.DeleteSession(resource.SessionRef{SessionID: "native"}, saved.Metadata.ResourceVersion), test.diagnostic)
+			require.ErrorContains(t, s.DeleteSession(resource.SessionRef{SessionID: sqliteTestSessionID("native")}, saved.Metadata.ResourceVersion), test.diagnostic)
 			require.NoError(t, s.Close())
 			_, err = OpenSQLite(dir, true)
 			require.ErrorContains(t, err, test.diagnostic)
 		})
 	}
+}
+
+func TestSQLiteCreateRejectsUnverifiableNativeReservation(t *testing.T) {
+	s, err := OpenSQLite(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+	original, err := s.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("original"), NativeID: "native", State: "offline"},
+	})
+	require.NoError(t, err)
+	_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET payload = json_remove(payload, '$.status.nativeId') WHERE key = 'one/original'")
+	require.NoError(t, err)
+
+	candidate := resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "candidate"},
+		Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("candidate"), NativeID: original.Status.NativeID, State: "offline"},
+	}
+	_, err = s.CreateSession(candidate)
+	require.ErrorContains(t, err, "invalid session record")
+	_, err = s.GetSession(resource.SessionRef{SessionID: candidate.Status.SessionID})
+	require.ErrorIs(t, err, store.ErrNotFound)
 }
 
 func TestSQLiteRejectsOldAuthorityWithoutChangingIt(t *testing.T) {

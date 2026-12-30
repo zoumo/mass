@@ -170,9 +170,9 @@ func TestAssemblyLastWorkStateShutdownRestartAndResume(t *testing.T) {
 				}, &s))
 				sessions[name] = s
 				var receipt runtime.InputReceipt
-				require.NoError(t, rpc1.SendPrompt(t.Context(), resource.SessionRef{SessionID: s.Status.SessionID}, runtime.Input{
+				require.NoError(t, rpc1.SendPrompt(t.Context(), resource.SessionRef{SessionID: s.Status.SessionID}, (runtime.Input{
 					Content: []events.ContentBlock{events.Text("start")},
-				}, &receipt))
+				}).WithID(), &receipt))
 			}
 
 			want := map[string]struct {

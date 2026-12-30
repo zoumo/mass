@@ -169,7 +169,7 @@ func (d *behaviorDriver) create(spec resource.SessionSpec, initial string) resou
 	if initial != "" {
 		var result resource.SessionCreated
 		input := behaviorInput(initial)
-		require.NoError(t, d.api.CreateSessionWithInput(d.ctx, resource.SessionCreateInput{Metadata: metadata, Spec: spec, InitialInput: &input}, &result))
+		require.NoError(t, d.api.CreateSessionWithInput(d.ctx, resource.SessionCreateInput{Metadata: metadata, Spec: spec, InitialInput: new(input.WithID())}, &result))
 		require.NotNil(t, result.InitialInputReceipt)
 		d.sent(*result.InitialInputReceipt)
 		session = result.Session
@@ -191,7 +191,7 @@ func (d *behaviorDriver) sent(receipt runtime.InputReceipt) {
 func (d *behaviorDriver) send(ref resource.SessionRef, prompt string) {
 	d.t.Helper()
 	var receipt runtime.InputReceipt
-	require.NoError(d.t, d.api.SendPrompt(d.ctx, ref, behaviorInput(prompt), &receipt))
+	require.NoError(d.t, d.api.SendPrompt(d.ctx, ref, behaviorInput(prompt).WithID(), &receipt))
 	d.sent(receipt)
 }
 
@@ -287,6 +287,9 @@ func (d *behaviorDriver) setConfig(ref resource.SessionRef, id agent.ConfigID, v
 
 func (d *behaviorDriver) resume(ref resource.SessionRef, spec resource.SessionSpec, options resource.SessionResume) {
 	d.t.Helper()
+	if options.InitialInput != nil {
+		options.InitialInput = new(options.InitialInput.WithID())
+	}
 	var resumed resource.SessionResumed
 	require.NoError(d.t, d.api.ResumeSessionWithOptions(d.ctx, ref, options, &resumed))
 	require.Equal(d.t, ref.SessionID, resumed.Status.SessionID)
@@ -521,7 +524,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 		d.close(ref)
 	}
 	if key == "session.stop-core" || key == "session.close-and-release" {
-		require.Error(t, d.api.SendPrompt(d.ctx, ref, behaviorInput("This input must be rejected."), nil))
+		require.Error(t, d.api.SendPrompt(d.ctx, ref, behaviorInput("This input must be rejected.").WithID(), nil))
 	}
 	d.facts.Messages = recordedMessages(history)
 	d.stop()

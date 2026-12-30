@@ -265,7 +265,7 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			observer, err := c.Subscribe(fixture.Context(t), ref)
 			require.NoError(t, err)
 			defer observer.Close()
-			require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, nil))
+			require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
 			current := ticket08Request(t, requests)
 			ticket08Wait(t, gate.entered)
 			for {
@@ -344,7 +344,7 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			healthyObserver, err := c.Subscribe(fixture.Context(t), healthy)
 			require.NoError(t, err)
 			defer healthyObserver.Close()
-			require.NoError(t, c.SendPrompt(fixture.Context(t), healthy, runtime.Input{Content: []events.ContentBlock{events.Text("still healthy")}}, nil))
+			require.NoError(t, c.SendPrompt(fixture.Context(t), healthy, (runtime.Input{Content: []events.ContentBlock{events.Text("still healthy")}}).WithID(), nil))
 			healthyID := fixture.MessageItemID(kind, "healthy-fact")
 			for {
 				e, nextErr := healthyObserver.Next(fixture.Context(t))
@@ -368,9 +368,9 @@ func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing
 					core.cancelEntered = entered
 					core.loseCleanupAck = unknown
 				})
-				ref := resource.SessionRef{SessionID: "11111111-1111-4111-8111-111111111111"}
 				var accepted resource.SessionLoadAccepted
-				require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: ref.SessionID}, &accepted))
+				require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: "11111111-1111-4111-8111-111111111111"}, &accepted))
+				ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 				ticket08Wait(t, gate.entered)
 				var before store.HistoryPage
 				require.Eventually(t, func() bool {
@@ -381,7 +381,7 @@ func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing
 				stopped := make(chan error, 1)
 				go func() { stopped <- c.StopRuntime(fixture.Context(t), "agent", nil) }()
 				ticket08Wait(t, entered)
-				require.Error(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}}, nil))
+				require.Error(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}}).WithID(), nil))
 				close(gate.release)
 				select {
 				case err := <-stopped:
