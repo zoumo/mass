@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T01:41:19+08:00"
+  at: "2026-12-31T01:57:39+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -34,7 +34,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 - 每条传输消息只承载一个 JSON 对象，不支持 batch；数组整体返回 Invalid Request，不执行其中任何元素。
 - 客户端业务调用必须带 `id`；接受字符串或 0 至 9007199254740991 的整数，拒绝 null、负数和小数。SDK 生成不重复的非空字符串 ID。同一连接内调用者不复用 ID；服务端发现同一在途 ID 被重复提交时关闭该连接，避免关联歧义。ID 不是幂等键。
 - `params` 为对象；零参数方法允许省略或 `{}`，不接受位置数组或 `null`。
-- 成功在 `result` 内直接放业务值；无返回值使用 `null`。失败只带 `error`，不把 OperationError 放进成功结果。
+- 成功在 `result` 内直接放业务值；无返回值使用 `null`。顶层操作失败用 `error`，不返回业务结果；操作已成但子操作失败时，按方法的结果类型携带子操作错误。
 - 字段使用 camelCase。日期、内容块、开放值、缺失与 null 的语义沿用业务类型。
 - 拒绝重复 JSON 键、非法 UTF-8、转义的孤立 UTF-16 代理项、非有限数值、固定结构的未知字段和只读字段写入。明确开放的 config、answer、`_meta` 仍允许合同规定的 JSON 值。
 - 服务端发送 `session/event` 前可归一化原生 JSON 对象中的重复键和孤立 UTF-16 代理项。业务事件附带的原文与独立原生事件均保留未知字段、显式 null、数组顺序、大整数精度和有效 Unicode，不保证对象成员顺序或转义拼写。每次收到的原生事件都按序交付，归一化不得丢弃事件或中断订阅。整条通知遵守同一套校验规则。
@@ -136,6 +136,8 @@ runtime/update 仍完整替换 spec；create/resume/load 使用 Runtime Session 
 `session/create` 的 `input.spec.disableNativeEvents` 和 `session/load` 的 `input.disableNativeEvents` 均可省略。提供时须使用该字段名和布尔值。其他大小写写法（包括与正名同时出现）和 `null` 返回 `-32602`。重复 JSON 键按[基础规则](#基础规则)返回 `-32600`。
 
 `session/resume` 的 `credentialRotation` 仅适用于按 sessionId 发起的[离线凭据轮换](../modules/service/session.md#离线凭据轮换)，与 `systemPrompt` 和 `prompt` 互斥。恢复成功按[归档规则](../modules/service/session.md#session-归档)恢复可见性。
+
+`session/resume` 和 `session/handoff` 的 `prompt.inputId` 可省略，由服务端分配。显式提供时必须符合 [InputId](../shared/models.tsp)；`null`、空串等不合法值返回 `-32602`，不恢复、不切换、不派发。
 
 ```json
 {"jsonrpc":"2.0","id":"restore","method":"session/resume","params":{"session":{"namespace":"demo","name":"review"},"prompt":{"content":[{"type":"text","text":"继续"}]}}}

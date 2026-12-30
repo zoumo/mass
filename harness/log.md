@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+- [JSON-RPC 绑定](bindings/jsonrpc.md#基础规则)区分顶层操作错误与结果中的子操作错误；明确恢复和交接拒绝显式非法的 `prompt.inputId`。沿用 v6 和既有 TypeSpec 输入声明。
+
 - [TypeSpec v0.3.55](typespec/README.md)：应用 RPC 升至 v6。`session/resume` 与 `session/handoff` 统一采用显式 Session 引用、可选 prompt 以及包含完整 Session 的结果；handoff 使用 target，不再要求调用方提供 generation。旧应用版本拒绝握手，不降级，存储格式不变。
 
 - [TypeSpec v0.3.54](typespec/README.md)：[Session handoff](modules/service/session.md#session-handoff)可选目标模型、effort 和一次显式首问。切换与输入结果分别结算；拒绝明确不支持的 effort，不因空档位列表拒绝，并在不能确认目标配置时明确首问未发送。交接快照不证明返回时的当前路由。沿用应用信封版本 5 和原存储格式。

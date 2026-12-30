@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -547,6 +548,77 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Len(t, fixture.driver.resumeInputs, 2)
 	require.Equal(t, 2, fixture.driver.plainResumes)
 	fixture.driver.mu.Unlock()
+
+	fixedParams := fmt.Sprintf(`{"session":{"sessionId":%q},"prompt":{"content":[{"type":"text","text":"fixed resume"}],"inputId":"resume-fixed"}}`, created.Status.SessionID)
+	var firstReceipt *runtime.InputReceipt
+	for _, requestID := range []string{"fixed-resume", "retry-resume"} {
+		sendCall(t, conn, requestID, "session/resume", fixedParams)
+		response := readRPC(t, conn)
+		require.Nil(t, response.Error)
+		var transition resource.SessionTransition
+		require.NoError(t, json.Unmarshal(response.Result, &transition))
+		require.Nil(t, transition.PromptError)
+		require.NotNil(t, transition.PromptReceipt)
+		require.Equal(t, "resume-fixed", transition.PromptReceipt.InputID)
+		if firstReceipt == nil {
+			firstReceipt = transition.PromptReceipt
+		}
+		require.Equal(t, firstReceipt, transition.PromptReceipt)
+	}
+	fixture.driver.mu.Lock()
+	defer fixture.driver.mu.Unlock()
+	require.Len(t, fixture.driver.resumeInputs, 3)
+	require.Equal(t, "resume-fixed", fixture.driver.resumeInputs[2].InputID)
+	t.Log("resume fixed inputId: identical receipts; one additional driver send")
+}
+
+func TestRPCSessionResumeRejectsExplicitInvalidPromptID(t *testing.T) {
+	for _, example := range []struct {
+		name string
+		id   string
+	}{
+		{"null", "null"},
+		{"empty", `""`},
+		{"number", "42"},
+		{"invalid-character", `"bad id"`},
+		{"too-long", strconv.Quote(strings.Repeat("a", 129))},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			fixture := newSessionRPCFixture(t, false)
+			conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+			require.Nil(t, readRPC(t, conn).Error)
+			sendCall(t, conn, "create", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"one"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+			require.Nil(t, readRPC(t, conn).Error)
+			const ref = `{"session":{"namespace":"demo","name":"one"}}`
+			sendCall(t, conn, "archive", "session/archive", ref)
+			require.Nil(t, readRPC(t, conn).Error)
+			sendCall(t, conn, "before", "session/get", ref)
+			before := readRPC(t, conn)
+			require.Nil(t, before.Error)
+			require.Contains(t, string(before.Result), `"archived":true`)
+			require.Contains(t, string(before.Result), `"state":"offline"`)
+
+			params := fmt.Sprintf(`{"session":{"namespace":"demo","name":"one"},"prompt":{"content":[{"type":"text","text":"must not send"}],"inputId":%s}}`, example.id)
+			sendCall(t, conn, "invalid", "session/resume", params)
+			response := readRPC(t, conn)
+			sendCall(t, conn, "after", "session/get", ref)
+			after := readRPC(t, conn)
+			require.Nil(t, after.Error)
+			fixture.driver.mu.Lock()
+			resumes, prompts := fixture.driver.plainResumes, fixture.driver.prompts
+			fixture.driver.mu.Unlock()
+			encodedError, err := json.Marshal(response.Error)
+			require.NoError(t, err)
+			t.Logf("resume params=%s error=%s result=%s resumes=%d sends=%d snapshotUnchanged=%t", params, encodedError, response.Result, resumes, prompts, string(before.Result) == string(after.Result))
+			require.NotNil(t, response.Error)
+			require.EqualValues(t, -32602, response.Error.Code)
+			require.Contains(t, []string{"", "null"}, string(response.Result))
+			require.JSONEq(t, string(before.Result), string(after.Result))
+			require.Zero(t, resumes)
+			require.Zero(t, prompts)
+		})
+	}
 }
 
 func rpcTestSessionID(nativeID string) string {

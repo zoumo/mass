@@ -636,6 +636,48 @@ func TestSessionHandoffNamedRPCGeneratesPromptID(t *testing.T) {
 	require.Equal(t, 1, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
 }
 
+func TestSessionHandoffRPCRejectsExplicitInvalidPromptID(t *testing.T) {
+	for _, example := range []struct {
+		name string
+		id   string
+	}{
+		{"null", "null"},
+		{"empty", `""`},
+		{"number", "42"},
+		{"invalid-character", `"bad id"`},
+		{"too-long", fmt.Sprintf("%q", strings.Repeat("a", 129))},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			peerBinary := fixtureBinary(t, "live-config-peer")
+			source := fixture.NewConfigNativePeer(t, peerBinary, "codex")
+			target := fixture.NewConfigNativePeerAt(t, peerBinary, "claude", source.CWD)
+			daemon := ticket08Daemon(t)
+			endpoint := fixture.RPCEndpoint(daemon.url)
+			rpc := fixture.NewRPCClient(t, endpoint, "")
+			ref := openConfigDaemonSession(t, rpc, source)
+			registerHandoffPeer(t, rpc, "next", target)
+			var before, after resource.Session
+			require.NoError(t, rpc.GetSession(fixture.Context(t), ref, &before))
+			sourceTrace := source.Trace()
+			require.Empty(t, target.Trace())
+
+			params := fmt.Sprintf(`{"session":{"namespace":"one","name":"context"},"target":{"runtimeRef":"next"},"prompt":{"content":[{"type":"text","text":"must not send"}],"inputId":%s}}`, example.id)
+			response := fixture.CallRawRPC(t, endpoint, "", "session/handoff", json.RawMessage(params))
+			require.NoError(t, rpc.GetSession(fixture.Context(t), ref, &after))
+			afterSourceTrace, targetTrace := source.Trace(), target.Trace()
+			encodedError, err := json.Marshal(response.Error)
+			require.NoError(t, err)
+			t.Logf("handoff params=%s error=%s result=%s sourceCalls=%d targetCalls=%d targetSends=%d route=%s->%s resourceVersionUnchanged=%t", params, encodedError, response.Result, len(afterSourceTrace)-len(sourceTrace), len(targetTrace), strings.Count(strings.Join(targetTrace, "\n"), `"type":"user"`), before.Spec.RuntimeRef, after.Spec.RuntimeRef, before.Metadata.ResourceVersion == after.Metadata.ResourceVersion)
+			require.NotNil(t, response.Error)
+			require.EqualValues(t, -32602, response.Error.Code)
+			require.Contains(t, []string{"", "null"}, string(response.Result))
+			require.Equal(t, before, after)
+			require.Equal(t, sourceTrace, afterSourceTrace)
+			require.Empty(t, targetTrace)
+		})
+	}
+}
+
 func registerHandoffPeer(t *testing.T, rpc *client.Client, name string, peer *fixture.ConfigNativePeer) string {
 	t.Helper()
 	config := t.TempDir()

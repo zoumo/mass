@@ -30,7 +30,7 @@ type sessionPromptRPCParams struct {
 }
 type sessionPromptRPCInput struct {
 	Content json.RawMessage        `json:"content"`
-	InputID string                 `json:"inputId,omitempty"`
+	InputID json.RawMessage        `json:"inputId,omitempty"`
 	Purpose agent.UserInputPurpose `json:"purpose,omitempty"`
 }
 
@@ -204,7 +204,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		if err != nil {
 			return nil, true, err
 		}
-		prompt, err := decodeOptionalSessionInput(params.Prompt)
+		prompt, err := decodeOptionalSessionInput(params.Prompt, true)
 		if err != nil {
 			return nil, true, err
 		}
@@ -340,17 +340,23 @@ func decodeSessionPrompt(raw *json.RawMessage) (resource.SessionRef, runtime.Inp
 	if err != nil {
 		return resource.SessionRef{}, runtime.Input{}, err
 	}
-	input, err := decodeSessionInput(params.Input)
+	input, err := decodeSessionInput(params.Input, false)
 	if err != nil {
 		return resource.SessionRef{}, runtime.Input{}, err
 	}
 	return ref, input, nil
 }
 
-func decodeSessionInput(raw json.RawMessage) (runtime.Input, error) {
+func decodeSessionInput(raw json.RawMessage, validateExplicitID bool) (runtime.Input, error) {
 	var wire sessionPromptRPCInput
 	if decodeFixedObject(&raw, &wire) != nil {
 		return runtime.Input{}, errInvalidRPCParams
+	}
+	var inputID string
+	if len(wire.InputID) != 0 {
+		if json.Unmarshal(wire.InputID, &inputID) != nil || validateExplicitID && !runtime.ValidInputID(inputID) {
+			return runtime.Input{}, errInvalidRPCParams
+		}
 	}
 	content := bytes.TrimSpace(wire.Content)
 	if len(content) == 0 || content[0] != '[' {
@@ -360,14 +366,14 @@ func decodeSessionInput(raw json.RawMessage) (runtime.Input, error) {
 	if json.Unmarshal(content, &blocks) != nil {
 		return runtime.Input{}, errInvalidRPCParams
 	}
-	return runtime.Input{Content: blocks, InputID: wire.InputID, Purpose: wire.Purpose}, nil
+	return runtime.Input{Content: blocks, InputID: inputID, Purpose: wire.Purpose}, nil
 }
 
-func decodeOptionalSessionInput(raw json.RawMessage) (*runtime.Input, error) {
+func decodeOptionalSessionInput(raw json.RawMessage, validateExplicitID bool) (*runtime.Input, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	input, err := decodeSessionInput(raw)
+	input, err := decodeSessionInput(raw, validateExplicitID)
 	if err != nil || input.Validate() != nil {
 		return nil, errInvalidRPCParams
 	}
@@ -456,7 +462,7 @@ func decodeSessionCreate(raw *json.RawMessage) (resource.SessionCreateInput, err
 	if err != nil {
 		return resource.SessionCreateInput{}, err
 	}
-	initial, err := decodeOptionalSessionInput(wire.InitialInput)
+	initial, err := decodeOptionalSessionInput(wire.InitialInput, false)
 	if err != nil {
 		return resource.SessionCreateInput{}, err
 	}
@@ -624,7 +630,7 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, resource.Se
 	if err != nil {
 		return resource.SessionRef{}, resource.SessionResume{}, err
 	}
-	initial, err := decodeOptionalSessionInput(params.Prompt)
+	initial, err := decodeOptionalSessionInput(params.Prompt, true)
 	if err != nil {
 		return resource.SessionRef{}, resource.SessionResume{}, err
 	}
