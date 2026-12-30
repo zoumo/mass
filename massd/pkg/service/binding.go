@@ -213,7 +213,10 @@ func (s *Service) watchSession(ctx context.Context, run *runBinding, l *lane, id
 	binding := l.binding
 	go func() {
 		_ = binding.Wait(ctx)
-		if ctx.Err() == nil && !binding.releasing.Load() {
+		s.mu.Lock()
+		parked := l.parked
+		s.mu.Unlock()
+		if ctx.Err() == nil && (parked || !binding.releasing.Load()) {
 			s.releaseExitedSession(ctx, run, l, id, source)
 		}
 	}()

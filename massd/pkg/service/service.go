@@ -181,6 +181,7 @@ func (failure *historyCommitFailure) Unwrap() error { return failure.cause }
 type lane struct {
 	ledger              *dialogueState
 	parked              bool
+	handoffCleaning     bool
 	route               uint64
 	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding

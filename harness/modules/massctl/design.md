@@ -100,7 +100,7 @@ Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建�
 
 `session resume --system-prompt` 仅在新建附着时覆盖追加指令，显式空字符串清空本次追加值。复用在线连接时沿用现有配置。服务端按[恢复合同](../service/session.md#恢复)处理保存的配置。
 
-`session handoff TARGET --to RUNTIME` 先读取当前 Session 代次，再请求[切换](../service/session.md#session-handoff)。成功后正常使用 `session prompt`；缺少可用历史不阻止切换或后续输入。`--without-history` 不向目标附带源方历史。
+`session handoff TARGET --to RUNTIME` 先读取当前 Session 代次，再请求[切换](../service/session.md#session-handoff)。成功后正常使用 `session prompt`；缺少历史或旧端中断与退出未确认不阻止后续输入。未确认时人类输出警告，JSON 保留 `sourceCleanup: "unconfirmed"`。`--without-history` 不向目标附带源方历史。
 
 session prompt 的首版输入范围已确认：仅提供 --text TEXT，将文本构造为 SessionInput 中的一个 text ContentBlock；不提供 --input-file、--input-json、多模态内容输入或隐式 stdin 读取。此限制属于 CLI 首版范围，不缩减 Service/JSON-RPC 的 SessionInput 合同。answer 延后讨论，首版不暴露命令，不将先前建议的参数作为已确认合同。
 

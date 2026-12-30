@@ -182,8 +182,18 @@ func (s *Store) DeleteRuntime(name, version string) error {
 	if version != r.Metadata.ResourceVersion {
 		return store.ErrConflict
 	}
+	for _, session := range n.Sessions {
+		if sessionReferencesRuntime(session, name) {
+			return runtime.FailedPrecondition("runtime has persistent session references")
+		}
+	}
 	delete(n.Runtimes, name)
 	return s.commit(n)
+}
+
+func sessionReferencesRuntime(session resource.Session, name string) bool {
+	_, saved := session.Recovery.Previous[name]
+	return session.Spec.RuntimeRef == name || saved
 }
 
 func (s *Store) DeleteSession(ref resource.SessionRef, version string) error {

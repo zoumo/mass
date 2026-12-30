@@ -46,6 +46,15 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 }
 
 func checkNativeReservationSQL(ctx context.Context, tx *sql.Tx, candidate resource.Session) error {
+	return checkSessionRecordsSQL(ctx, tx, func(session resource.Session) error {
+		if nativeReservationConflict(candidate, session) {
+			return store.ErrConflict
+		}
+		return nil
+	})
+}
+
+func checkSessionRecordsSQL(ctx context.Context, tx *sql.Tx, check func(resource.Session) error) error {
 	rows, err := tx.QueryContext(ctx, "SELECT "+sessionSQLColumns+", resource_version FROM session")
 	if err != nil {
 		return err
@@ -59,8 +68,8 @@ func checkNativeReservationSQL(ctx context.Context, tx *sql.Tx, candidate resour
 		if err := validateSessionRecord(key, session); err != nil {
 			return err
 		}
-		if nativeReservationConflict(candidate, session) {
-			return store.ErrConflict
+		if err := check(session); err != nil {
+			return err
 		}
 	}
 	return rows.Err()

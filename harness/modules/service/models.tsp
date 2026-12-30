@@ -224,6 +224,7 @@ model SessionHandoff {
 model SessionHandedOff extends Session {
   history: "pending" | "unavailable" | "skipped" | "unchanged";
   resumed: boolean;
+  sourceCleanup: "notNeeded" | "released" | "unconfirmed";
 }
 
 /** 恢复已知原生会话并加载历史到新空目标；不发送业务输入。 */

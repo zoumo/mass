@@ -213,8 +213,9 @@ type SessionHandoff struct {
 
 type SessionHandedOff struct {
 	Session
-	History string `json:"history" enum:"pending,unavailable,skipped,unchanged"`
-	Resumed bool   `json:"resumed"`
+	History       string `json:"history" enum:"pending,unavailable,skipped,unchanged"`
+	Resumed       bool   `json:"resumed"`
+	SourceCleanup string `json:"sourceCleanup" enum:"notNeeded,released,unconfirmed"`
 }
 
 const ManagedBindingAnnotation = "superagent.mass/binding-id"

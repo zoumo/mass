@@ -94,18 +94,24 @@ func TestSessionHandoffReservesCurrentAndPreviousNativeIDs(t *testing.T) {
 	for _, storeKind := range []string{"file", "sqlite"} {
 		t.Run(storeKind, func(t *testing.T) {
 			meta, dir := open(t, storeKind)
-			first := session("demo", "one", "first-native")
-			first.Recovery.RuntimeUID = "first-runtime-uid"
-			first, err := meta.CreateSession(first)
+			sourceRuntime, err := meta.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "codex"}, Spec: resource.RuntimeSpec{Type: "codex"}})
 			require.NoError(t, err)
-			other, err := meta.CreateSession(session("demo", "two", "occupied-native"))
+			targetRuntime, err := meta.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "claude"}, Spec: resource.RuntimeSpec{Type: "claude"}})
+			require.NoError(t, err)
+			first := session("demo", "one", "first-native")
+			first.Recovery.RuntimeUID = sourceRuntime.Metadata.UID
+			first, err = meta.CreateSession(first)
+			require.NoError(t, err)
+			other := session("demo", "two", "occupied-native")
+			other.Spec.RuntimeRef = "unrelated"
+			other, err = meta.CreateSession(other)
 			require.NoError(t, err)
 
 			next := first
 			next.Spec.RuntimeRef = "claude"
 			next.Status.NativeID = other.Status.NativeID
 			next.Recovery.Route = 1
-			next.Recovery.RuntimeUID = "second-runtime-uid"
+			next.Recovery.RuntimeUID = targetRuntime.Metadata.UID
 			next.Recovery.Previous = map[string]resource.SessionTarget{
 				"codex": {NativeID: first.Status.NativeID, RuntimeUID: first.Recovery.RuntimeUID, RuntimeGeneration: 1, Spec: first.Spec.SessionSpec},
 			}
@@ -134,6 +140,13 @@ func TestSessionHandoffReservesCurrentAndPreviousNativeIDs(t *testing.T) {
 			current, err = reopened.GetSession(ref)
 			require.NoError(t, err)
 			require.Equal(t, saved, current)
+			require.ErrorIs(t, reopened.DeleteRuntime("codex", sourceRuntime.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
+			current.Spec.Archived = true
+			current, err = reopened.UpdateSession(current)
+			require.NoError(t, err)
+			require.True(t, current.Spec.Archived)
+			require.ErrorIs(t, reopened.DeleteRuntime("codex", sourceRuntime.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
+			require.ErrorIs(t, reopened.DeleteRuntime("claude", targetRuntime.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
 		})
 	}
 }

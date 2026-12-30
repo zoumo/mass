@@ -41,9 +41,15 @@ func (s *Service) HandoffSession(ctx context.Context, ref resource.SessionRef, o
 	})
 }
 
-func (s *Service) handoffSession(ctx context.Context, original resource.Session, options resource.SessionHandoff) (_ resource.SessionHandedOff, resultErr error) {
+func (s *Service) handoffSession(ctx context.Context, original resource.Session, options resource.SessionHandoff) (result resource.SessionHandedOff, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.handoff")
 	defer func() { finishOperation(span, resultErr, "") }()
+	var retired handoffSource
+	defer func() {
+		if resultErr == nil {
+			result.SourceCleanup = s.stopHandoffSource(ctx, retired)
+		}
+	}()
 	id := original.Status.SessionID
 	unlock, err := s.sessionOperation(id)
 	if err != nil {
@@ -91,6 +97,16 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	}
 	if run == nil || run.runtimeUID != target.Metadata.UID || run.generation != target.Metadata.Generation {
 		return resource.SessionHandedOff{}, handoffConflict()
+	}
+
+	if returning {
+		s.mu.Lock()
+		var exited handoffSource
+		if old := run.lanes[id]; old != nil && old.parked && old.processExited && old.session.Status.NativeID == saved.NativeID {
+			exited = handoffSource{run: run, lane: old, route: old.route}
+		}
+		s.mu.Unlock()
+		s.stopHandoffSource(ctx, exited)
 	}
 
 	run.admission.RLock()
@@ -178,6 +194,11 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	s.mu.Lock()
 	savedSession, activated, failure := s.commitHandoff(ref, current, options, run, existing, op, native, spec, state, window, tail)
 	if failure == nil {
+		if source := s.runs[current.Spec.RuntimeRef]; source != nil {
+			if old := source.lanes[id]; old != nil {
+				retired = handoffSource{run: source, lane: old, route: old.route}
+			}
+		}
 		s.scheduleIdleLocked(ctx, run, activated)
 	}
 	s.mu.Unlock()
