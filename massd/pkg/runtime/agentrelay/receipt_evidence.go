@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/zoumo/agent-sdk-go/agent"
+	codexagent "github.com/zoumo/agent-sdk-go/agent/codex"
 	"github.com/zoumo/agent-sdk-go/client/claude"
 )
 
@@ -31,9 +32,25 @@ func answerDispatchEvidence(evidence agent.Acceptance, err error) agent.Acceptan
 	if err == nil || evidence.Sent != nil {
 		return evidence
 	}
-	if failure, ok := errors.AsType[*agent.Error](err); ok && failure.Reason == agent.ErrorReasonInteractionNotPending {
-		evidence.Sent = new(false)
-		return evidence
+	if failure, ok := errors.AsType[*agent.Error](err); ok {
+		if failure.Reason == agent.ErrorReasonInteractionNotPending {
+			evidence.Sent = new(false)
+			return evidence
+		}
+		if evidence == (agent.Acceptance{}) {
+			switch failure.Code {
+			case agent.ErrorInvalidArgument:
+				switch failure.Reason {
+				case agent.ErrorReasonPermissionOptionNotOffered, agent.ErrorReasonInvalidFormAnswer, agent.ErrorReasonUnknownFormQuestion:
+					return agent.Acceptance{Sent: new(false)}
+				}
+			case agent.ErrorUnsupported:
+				switch failure.Reason {
+				case codexagent.ErrorReasonPermissionCancelUnsupported, codexagent.ErrorReasonFormOutcomeUnsupported:
+					return agent.Acceptance{Sent: new(false)}
+				}
+			}
+		}
 	}
 	if permission, ok := errors.AsType[*claude.PermissionError](err); ok {
 		if failure, ok := errors.AsType[*claude.Error](permission.Err); ok && failure.Op == "write" && failure.Written {

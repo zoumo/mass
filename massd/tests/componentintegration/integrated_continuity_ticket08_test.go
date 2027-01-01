@@ -13,7 +13,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -32,7 +34,7 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 			binary, err := os.ReadFile(bin)
 			require.NoError(t, err)
 			t.Logf("owned authored peer sha256=%x", sha256.Sum256(binary))
-			evidence := filepath.Join(t.TempDir(), "inputs.jsonl")
+			evidence := filepath.Join(t.TempDir(), "native.jsonl")
 			// Registered before Service cleanup so failure paths also read release back.
 			t.Cleanup(func() {
 				snapshot, readErr := exec.CommandContext(fixture.Context(t), "ps", "-axo", "pid=,args=").Output()
@@ -82,7 +84,14 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 					if p, ok := e.Payload().(events.InteractionRequested); ok {
 						require.Equal(t, 2, n, "only the middle input needs approval")
 						var answer rpcwire.AnswerReceipt
-						require.Error(t, c.AnswerV7(fixture.Context(t), fixture.RefV7(ref), string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "not-offered"}, &answer))
+						err = c.AnswerV7(fixture.Context(t), fixture.RefV7(ref), string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "not-offered"}, &answer)
+						var rejection *client.ReceiptError
+						require.ErrorAs(t, err, &rejection)
+						require.Equal(t, agent.ErrorReasonPermissionOptionNotOffered, rejection.Operation.Reason)
+						require.Equal(t, &rpcwire.AnswerReceipt{
+							Interaction: string(p.Interaction),
+							Evidence:    rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown},
+						}, rejection.Receipt)
 						valid := map[string]any{"outcome": "selected", "optionId": "allow-once"}
 						require.NoError(t, c.AnswerV7(fixture.Context(t), fixture.RefV7(ref), string(p.Interaction), valid, &answer))
 						require.Equal(t, rpcwire.EvidenceYes, answer.Evidence.Sent)
@@ -112,16 +121,24 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 			data, err := os.ReadFile(evidence)
 			require.NoError(t, err)
 			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-			require.Len(t, lines, 3)
+			require.Len(t, lines, 4)
 			var pid int
 			for i, line := range lines {
-				var entry struct{ PID, Input int }
+				var entry struct {
+					PID, Input int
+					Approval   string
+				}
 				require.NoError(t, json.Unmarshal([]byte(line), &entry))
-				require.Equal(t, i+1, entry.Input)
+				require.Equal(t, []int{1, 2, 0, 3}[i], entry.Input)
+				if i == 2 {
+					require.Equal(t, "permission-2", entry.Approval, "only one answer reaches the original native approval")
+				} else {
+					require.Empty(t, entry.Approval)
+				}
 				if i == 0 {
 					pid = entry.PID
 				}
-				require.Equal(t, pid, entry.PID, "all three inputs use one owned native process")
+				require.Equal(t, pid, entry.PID, "all three inputs and the approval use one owned native process")
 			}
 			out, err := exec.CommandContext(fixture.Context(t), "ps", "-p", strconv.Itoa(pid), "-o", "pid=").Output()
 			require.Error(t, err)
