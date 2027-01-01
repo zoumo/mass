@@ -107,7 +107,8 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		Override: func(ctx context.Context, options agent.ResumeOptions) (agent.Session, error) {
 			return provider.ResumeWithSystemPromptSnapshot(ctx, options, false)
 		},
-		KeepNativeRaw: true,
+		KeepNativeRaw:  true,
+		ClaudeReceipts: true,
 	})
 	return &effortCatalogCore{Core: core, modelProbe: nativeclaude.Options{
 		CLIPath: launch.Executable, Args: launch.Args, WorkDir: launch.Dir, Env: launch.Env,

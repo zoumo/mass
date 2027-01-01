@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:59:14+08:00"
+  at: "2027-01-01T21:01:30+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -205,6 +205,23 @@ Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当�
 `evidence.sent` 表示完整写出，`evidence.accepted` 表示明确接纳，均必填，各自为 `yes`、`no` 或 `unknown`。已知未完整写出或明确不接纳用对应的 `no`；不能以写出证据推断接纳，也不能把未知当拒绝。断线、超时或没有响应不证明未派发。
 
 v7 不提供 `session/inputEvidence`、`session/promptEvidence` 或等价查询。恢复方可用原 ID 再调用 prompt，遵守[去重与恢复规则](../modules/service/session.md#v7-prompt-去重与恢复)；没有记录时允许产生额外输入。此声明不改变 v6 握手或 v6 方法。
+
+## v7 Session 操作回执
+
+[SessionReceiptMethods](jsonrpc-session-v7.tsp) 复用上节的三态 `DispatchEvidence`。四个方法均使用 `sessionRef`，固定字段拒绝重复、未知键及大小写变体，不接受旧 `session` 包装。
+
+| 方法 | params | 成功 result |
+|---|---|---|
+| `session/inject` | `{sessionRef, content}` | `{evidence}` |
+| `session/answer` | `{sessionRef, interaction, answer}` | `{interaction, evidence}` |
+| `session/cancel` | `{sessionRef}` | `{result, evidence}` |
+| `session/setConfig` | `{sessionRef, change}` | `{session, receipt: {change, evidence, persistence, skipped?}}` |
+
+Inject 仅在当前附着上追加上下文，不允许用 prompt 回退，也不接受提交 ID、purpose 或输入包装。Answer 的 `answer` 必须提供，可以是 JSON null；只允许回答原附着的有效待决交互。原生协议若只有单向写入，完整写出足以返回提交成功，但 `accepted` 仍为 `unknown`，不保证原生应用或完成。
+
+Cancel 的 `noActiveWork` 表示当次未选到活动工作；`controlAcknowledged` 只确认中断控制，不确认工作结束。未获得这两种结论时不得报告无活动工作。配置按[在线配置合同](../modules/runtime/session-config.md)将原生接纳与持久化分开；失败仅返回配置回执，不返回 Session 快照。明确不支持标题时仍可跳过且不持久化。
+
+业务错误使用 `error.data.code`，未确认的结果用 `outcome_unknown`。同一操作已取得的回执随 `error.data.receipt` 返回，回执无 `outcome`、内嵌 `error` 或 `nativeRecorded`。原生端已接纳但持久化失败时保留原证据。缺失或不能归属到本次操作的证据用 `unknown`，不得从成功分支、相邻控制帧或错误类别推断写出。没有可信响应不得补造回执或自动重试。此合同不改变 v6 握手或当前分发。
 
 ## v6 可选扩展
 

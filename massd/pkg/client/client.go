@@ -231,14 +231,14 @@ func (c *Client) ensureInitialized(ctx context.Context) (*rpc2.Conn, *rpcStream,
 }
 
 func (c *Client) call(ctx context.Context, method string, params, out any) error {
-	return c.callWith(ctx, method, params, out, false)
+	return c.callWith(ctx, method, params, out, false, nil)
 }
 
 func (c *Client) callWork(ctx context.Context, method string, params, out any) error {
-	return c.callWith(ctx, method, params, out, true)
+	return c.callWith(ctx, method, params, out, true, nil)
 }
 
-func (c *Client) callWith(ctx context.Context, method string, params, out any, work bool) error {
+func (c *Client) callWith(ctx context.Context, method string, params, out any, work bool, receiptOut *json.RawMessage) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -262,16 +262,20 @@ func (c *Client) callWith(ctx context.Context, method string, params, out any, w
 			}
 			if json.Unmarshal(*rpcErr.Data, &data) == nil && len(data.Receipt) > 0 {
 				var target any
-				switch method {
-				case "session/inject", "session/cancel":
-					target = out
-				case "session/prompt":
-					if receipt, ok := out.(*rpcwire.PromptReceipt); ok {
-						target = receipt
-					}
-				case "session/setConfig":
-					if updated, ok := out.(*resource.ConfigUpdated); ok {
-						target = &updated.Receipt
+				if receiptOut != nil {
+					target = receiptOut
+				} else {
+					switch method {
+					case "session/inject", "session/cancel":
+						target = out
+					case "session/prompt":
+						if receipt, ok := out.(*rpcwire.PromptReceipt); ok {
+							target = receipt
+						}
+					case "session/setConfig":
+						if updated, ok := out.(*resource.ConfigUpdated); ok {
+							target = &updated.Receipt
+						}
 					}
 				}
 				if target != nil {
@@ -424,9 +428,6 @@ func (c *Client) openStream(ctx context.Context) (*rpcStream, error) {
 }
 
 func (c *Client) callError(ctx context.Context, stream *rpcStream, err error) error {
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return ctxErr
-	}
 	if rpcErr, ok := errors.AsType[*rpc2.Error](err); ok {
 		if rpcErr.Code == rpcwire.CodeServiceError && rpcErr.Data != nil && len(*rpcErr.Data) > 0 {
 			var operation runtime.OperationError
@@ -439,6 +440,9 @@ func (c *Client) callError(ctx context.Context, stream *rpcStream, err error) er
 			response.Data = append(response.Data, (*rpcErr.Data)...)
 		}
 		return response
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
 	}
 	if errors.Is(err, rpc2.ErrClosed) {
 		if profileErr := stream.ProtocolError(); profileErr != nil {

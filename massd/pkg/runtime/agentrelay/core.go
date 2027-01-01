@@ -19,6 +19,7 @@ type Options struct {
 	LocalWorkspace    *LocalWorkspace
 	Override          func(context.Context, agent.ResumeOptions) (agent.Session, error)
 	KeepNativeRaw     bool
+	ClaudeReceipts    bool
 }
 
 type Core struct {

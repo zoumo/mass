@@ -170,23 +170,17 @@ func (c *rpcConnection) dispatchCall(ctx context.Context, conn *rpc2.Conn, req *
 	result, err := call(context.WithoutCancel(ctx))
 	if err != nil {
 		var receipt any
-		switch req.Method {
-		case "session/prompt":
-			if value, ok := result.(rpcwire.PromptReceipt); ok && value.PromptID != "" {
+		switch value := result.(type) {
+		case rpcwire.PromptReceipt:
+			if value.PromptID != "" {
 				receipt = value
 			}
-		case "session/cancel":
-			if value, ok := result.(runtime.CancelReceipt); ok {
-				receipt = value
-			}
-		case "session/inject":
-			if value, ok := result.(runtime.InjectReceipt); ok {
-				receipt = value
-			}
-		case "session/setConfig":
-			if value, ok := result.(resource.ConfigUpdated); ok {
-				receipt = value.Receipt
-			}
+		case rpcwire.InjectReceipt, rpcwire.AnswerReceipt, rpcwire.CancelReceipt, runtime.CancelReceipt, runtime.InjectReceipt:
+			receipt = value
+		case rpcwire.ConfigUpdatedV7:
+			receipt = value.Receipt
+		case resource.ConfigUpdated:
+			receipt = value.Receipt
 		}
 		if receipt != nil {
 			replyServiceError(ctx, conn, req.ID, err, receipt)

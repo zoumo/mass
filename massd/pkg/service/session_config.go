@@ -164,10 +164,10 @@ func (s *Service) setSessionTitle(ctx context.Context, run *runBinding, lane *la
 			receipt.Skipped = "unsupported"
 			return resource.ConfigUpdated{Session: session, Receipt: receipt}, nil
 		case "native_rejected":
-			receipt.Acceptance.Sent = runtime.Bool(true)
+			receipt.Acceptance.Sent = nil
 			receipt.Acceptance.NativeAccepted = runtime.Bool(false)
 		case "outcome_unknown":
-			receipt.Acceptance.Sent = runtime.Bool(true)
+			receipt.Acceptance.Sent = nil
 		case "invalid_argument", "conflict", "deadline_exceeded":
 		default:
 			receipt.Acceptance.Sent = nil

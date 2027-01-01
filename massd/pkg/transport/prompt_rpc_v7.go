@@ -56,9 +56,7 @@ func (c *rpcConnection) preparePromptV7Call(raw *json.RawMessage) (rpcCall, erro
 		receipt, err := c.api.SendPromptV7(ctx, ref, input, expected)
 		return rpcwire.PromptReceipt{
 			PromptID: receipt.InputID, Submission: receipt.Submission,
-			Evidence: rpcwire.DispatchEvidence{
-				Sent: evidenceValue(receipt.Acceptance.Sent), Accepted: evidenceValue(receipt.Acceptance.NativeAccepted),
-			},
+			Evidence: rpcwire.NewDispatchEvidence(receipt.Acceptance),
 		}, promptV7Error(receipt, err)
 	}, nil
 }
@@ -81,17 +79,6 @@ func decodePromptV7Precondition(raw *json.RawMessage) (*resource.SessionPromptPr
 	return &resource.SessionPromptPrecondition{
 		Namespace: fields.Namespace, Name: fields.Name, RuntimeRef: target.RuntimeRef.Name, NativeID: target.SessionID,
 	}, nil
-}
-
-func evidenceValue(value *bool) rpcwire.EvidenceValue {
-	switch {
-	case value == nil:
-		return rpcwire.EvidenceUnknown
-	case *value:
-		return rpcwire.EvidenceYes
-	default:
-		return rpcwire.EvidenceNo
-	}
 }
 
 func promptV7Error(receipt runtime.InputReceipt, err error) error {
