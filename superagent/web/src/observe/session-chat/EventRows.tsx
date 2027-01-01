@@ -3,7 +3,7 @@ import { cjk } from '@streamdown/cjk'
 import { defaultUrlTransform } from 'react-markdown'
 import { Streamdown, type Components } from 'streamdown/core'
 import {
-  Activity, ArrowRight, ArrowUpRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
+  Activity, ArrowRight, ArrowUpRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
@@ -236,7 +236,7 @@ function InteractionEvent({ event, allowAnswer, answers, answer }: ReplyProps & 
   const interaction = text(event.payload.interaction)
   const state = answers[interaction]
   return <Interaction event={event} answered={!!state?.answered && !state.closed}
-    enabled={allowAnswer && !state?.closed && !event.replay} outcome={state?.outcome}
+    enabled={allowAnswer && !state?.closed} outcome={state?.outcome}
     answer={value => answer(interaction, value)}/>
 }
 
@@ -356,7 +356,6 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
           <span className="sc-event-icon"><Icon size={15} aria-hidden="true"/></span>
           <strong>{eventLabels[type] || type}</strong>
           {type.endsWith('_chunk') && <span className="sc-event-chip">增量</span>}
-          {item.replay && <span className="sc-event-chip"><Clock3 size={12}/>回放</span>}
           <time dateTime={item.time}>{clock.format(new Date(item.time))}</time>
         </div>
         {body && <div className="sc-event-body">{body}</div>}
