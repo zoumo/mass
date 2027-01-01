@@ -338,6 +338,13 @@ type SessionClosePrecondition struct {
 	ResourceVersion string `json:"resourceVersion" minLength:"1"`
 }
 
+type SessionPromptPrecondition struct {
+	Namespace  string
+	Name       string
+	RuntimeRef string
+	NativeID   string
+}
+
 type RuntimeQuery struct {
 	Type  string `json:"type,omitempty"`
 	State string `json:"state,omitempty"`

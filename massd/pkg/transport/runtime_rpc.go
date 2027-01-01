@@ -171,6 +171,10 @@ func (c *rpcConnection) dispatchCall(ctx context.Context, conn *rpc2.Conn, req *
 	if err != nil {
 		var receipt any
 		switch req.Method {
+		case "session/prompt":
+			if value, ok := result.(rpcwire.PromptReceipt); ok && value.PromptID != "" {
+				receipt = value
+			}
 		case "session/cancel":
 			if value, ok := result.(runtime.CancelReceipt); ok {
 				receipt = value

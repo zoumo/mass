@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+- [TypeSpec v0.3.58](typespec/README.md)：[v7 独立 Prompt](bindings/jsonrpc.md#v7-独立-prompt) 使用扁平参数和可选双目标前置条件。复用私有输入账本，以内部 Session 身份和 prompt ID 去重；三态发送与接纳证据进入成功或错误回执，不提供证据查询。不改变 v6 握手或数据库结构。
+
 - [TypeSpec v0.3.57](typespec/README.md)：[v7 Session 身份](bindings/jsonrpc.md#v7-session-身份)使用永久名称或当前原生 ID 寻址，UID 保留在内部。[SQLite 权威格式 6](bindings/storage.md#元数据提交与读取)从旧 payload 的原生 ID 回填可空列并加入唯一索引；失败的导入占位可以回收，已确认释放的旧目标只保留历史归属。v7 Runtime 和 Session 引用复用同一个 `RuntimeRef`。
 
 - [TypeSpec v0.3.56](typespec/README.md)：定义 [v7 Runtime 请求绑定](bindings/jsonrpc.md#v7-runtime-绑定)。创建参数展开为 metadata、spec，单 Runtime 操作使用 `{name}`，固定键精确匹配，重复键在派发前拒绝。此合同尚未启用，不改变 v6 握手、方法集或持久格式。

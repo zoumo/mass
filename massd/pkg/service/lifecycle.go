@@ -1174,10 +1174,15 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 		// Reject a contender before taking lane admission or pausing idle
 		// close. Admission and settlement both use s.mu.
 		if err := claimInputLocked(l); err != nil {
+			samePrompt := opts.promptID != "" && opts.promptID == l.promptInFlight
 			s.mu.Unlock()
 			run.admission.RUnlock()
+			if samePrompt {
+				return nil, nil, errSamePromptInFlight
+			}
 			return nil, nil, err
 		}
+		l.promptInFlight = opts.promptID
 	}
 	l.admission.RLock()
 	s.invalidateIdleLocked(l)

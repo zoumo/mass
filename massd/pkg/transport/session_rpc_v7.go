@@ -17,6 +17,9 @@ type sessionRefV7Params struct {
 func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage) (rpcCall, bool, error) {
 	var call func(context.Context) (resource.Session, error)
 	switch method {
+	case "session/prompt":
+		prompt, err := c.preparePromptV7Call(raw)
+		return prompt, true, err
 	case "session/create":
 		session, err := decodeSessionV7Create(raw)
 		if err != nil {

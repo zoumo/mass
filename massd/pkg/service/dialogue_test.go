@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -18,6 +19,40 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
+
+func TestPromptV7RetainsObservedEvidenceWhenResultCannotCommit(t *testing.T) {
+	history, err := eventfile.Open(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, history.Close()) })
+	meta, session := storedDialogueSession(t, resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "review"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
+		Status:   resource.SessionStatus{SessionID: dialogueCrashID, NativeID: "native"},
+	})
+	resultFailure := errors.New("fixture result commit failure")
+	svc := NewWithOptions(meta, retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
+		if journal, ok := batch[0].Payload().(events.InputJournal); ok && journal.Result != nil {
+			return nil, resultFailure
+		}
+		return history.Append(id, batch)
+	}}, nil, Options{})
+	var dispatches int
+	active := &lane{
+		session: session, ledger: &dialogueState{}, queue: newDeliveryQueue(4),
+		binding: &sessionBinding{Session: dialogueSubmitter{sent: func(agent.UserSubmitRequest) { dispatches++ }}},
+	}
+	input := runtime.Input{InputID: "observed", Purpose: agent.UserInputPurposeUser, Content: []agent.ContentBlock{events.Text("review")}}
+	receipt, err := svc.submitDialogue(t.Context(), active, session, input)
+	require.ErrorContains(t, err, "input_result_not_committed")
+	require.Equal(t, "observed", receipt.InputID)
+	require.Equal(t, new(true), receipt.Acceptance.Sent)
+
+	replay, err := svc.SendPromptV7(t.Context(), resource.SessionRef{NativeID: "native"}, input, nil)
+	require.ErrorContains(t, err, "input_unverified")
+	require.Equal(t, "observed", replay.InputID)
+	require.Nil(t, replay.Acceptance.Sent, "an intent alone does not carry the observed result")
+	require.Equal(t, 1, dispatches)
+}
 
 func TestResumeWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
 	release := make(chan struct{})

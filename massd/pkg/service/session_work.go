@@ -37,6 +37,7 @@ type sessionWorkOptions struct {
 	route                *resource.Session
 	operation            string
 	input                bool
+	promptID             string
 	canceling            bool
 	allowObservedUnknown bool
 }
@@ -93,6 +94,7 @@ func (s *Service) settleWork(ctx context.Context, run *runBinding, l *lane, opts
 	s.mu.Lock()
 	if opts.input {
 		l.inputInFlight = false
+		l.promptInFlight = ""
 	}
 	s.releaseLaneAdmissionLocked(ctx, run, l)
 	s.mu.Unlock()

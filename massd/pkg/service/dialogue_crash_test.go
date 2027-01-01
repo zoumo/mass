@@ -119,8 +119,12 @@ func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
 				ref := resource.SessionRef{SessionID: session.Status.SessionID}
 				input := runtime.Input{InputID: "question", Content: []agent.ContentBlock{events.Text("the original")}}
 				receipt, err := svc.SendPrompt(t.Context(), ref, input)
+				byNative := resource.SessionRef{NativeID: session.Status.NativeID}
+				v7Receipt, v7Err := svc.SendPromptV7(t.Context(), byNative, input, nil)
+				require.Equal(t, receipt, v7Receipt)
 				if boundary == "after_result" || boundary == "after_publish" {
 					require.NoError(t, err)
+					require.NoError(t, v7Err)
 					require.Equal(t, "question", receipt.InputID)
 					require.Equal(t, agent.InputApplied, receipt.Result)
 					require.Len(t, seen.rows, 1)
@@ -131,6 +135,9 @@ func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
 					}, 5*time.Second, 10*time.Millisecond)
 				} else {
 					require.ErrorContains(t, err, "input_unverified")
+					require.ErrorContains(t, v7Err, "input_unverified")
+					require.Nil(t, v7Receipt.Acceptance.Sent)
+					require.Nil(t, v7Receipt.Acceptance.NativeAccepted)
 					require.Empty(t, seen.rows)
 				}
 				input.Content = []agent.ContentBlock{events.Text("not the original")}

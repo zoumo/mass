@@ -80,6 +80,7 @@ type SessionService interface {
 	LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error)
 	CancelHistoryLoad(context.Context, resource.SessionRef, string) (resource.HistoryLoadStatus, error)
 	SendPrompt(context.Context, resource.SessionRef, runtime.Input) (runtime.InputReceipt, error)
+	SendPromptV7(context.Context, resource.SessionRef, runtime.Input, *resource.SessionPromptPrecondition) (runtime.InputReceipt, error)
 	Cancel(context.Context, resource.SessionRef) (runtime.CancelReceipt, error)
 	AnswerInteraction(context.Context, resource.SessionRef, string, any) (runtime.InteractionReceipt, error)
 	ListHistoryEvents(resource.SessionRef, store.HistoryQuery) (store.HistoryPage, error)
@@ -186,6 +187,7 @@ type lane struct {
 	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding
 	inputInFlight       bool // protected by Service.mu
+	promptInFlight      string
 	pendingRequests     map[agent.InteractionRef]struct{}
 	configMu            sync.Mutex
 	unconfirmedConfig   map[agent.ConfigID]struct{}
@@ -896,6 +898,7 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 type promptAttachment struct {
 	lane                   *lane
 	requireConfirmedConfig bool
+	v7                     bool
 }
 
 func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input, target promptAttachment) (runtime.InputReceipt, error) {
@@ -907,6 +910,9 @@ func (s *Service) sendPrompt(ctx context.Context, session resource.Session, inpu
 	id := session.Status.SessionID
 	entry, found, err := s.findInput(session, input.InputID)
 	if err != nil {
+		if target.v7 {
+			return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_journal_unavailable", "Original input evidence could not be checked")
+		}
 		return notSent, err
 	}
 	if found {
@@ -916,7 +922,10 @@ func (s *Service) sendPrompt(ctx context.Context, session resource.Session, inpu
 		operation: "mass.session.prompt", input: true,
 		expected: target.lane, allowObservedUnknown: target.lane != nil || session.Recovery.Route != 0, route: &session,
 	}
-	return sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
+	if target.v7 {
+		opts.promptID = input.InputID
+	}
+	receipt, err := sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
 		if target.lane != nil {
 			lane.configMu.Lock()
 			defer lane.configMu.Unlock()
@@ -933,6 +942,10 @@ func (s *Service) sendPrompt(ctx context.Context, session resource.Session, inpu
 		}
 		return s.submitDialogue(owner, lane, current, input)
 	})
+	if target.v7 && errors.Is(err, errSamePromptInFlight) {
+		return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_unverified", "Original input is still in flight")
+	}
+	return receipt, err
 }
 
 func (s *Service) ListHistoryEvents(ref resource.SessionRef, q store.HistoryQuery) (store.HistoryPage, error) {
