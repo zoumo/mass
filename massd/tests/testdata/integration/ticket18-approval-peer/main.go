@@ -34,6 +34,7 @@ func main() {
 	}
 	scan := bufio.NewScanner(os.Stdin)
 	childAnswered := false
+	rootAnswered := false
 	childRejected := false
 	for scan.Scan() {
 		var v struct {
@@ -133,6 +134,10 @@ func main() {
 			if !childAnswered {
 				panic("root approval was answered before child approval")
 			}
+			if rootAnswered {
+				panic("root approval was not answered exactly once")
+			}
+			rootAnswered = true
 			if err := os.WriteFile(filepath.Join(dir, "answer.json"), v.Result, 0o600); err != nil {
 				panic(err)
 			}
