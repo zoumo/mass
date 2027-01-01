@@ -34,7 +34,7 @@ func (s *Service) trySetSessionTitle(ctx context.Context, session resource.Sessi
 	if !sameSessionIdentity(session.Metadata, current) || current.Metadata.Annotations[resource.SessionTitleAnnotation] != title {
 		return nil
 	}
-	err = lane.binding.SetTitle(ctx, title)
+	_, err = lane.binding.SetTitle(ctx, title)
 	var problem *runtime.OperationError
 	if errors.As(err, &problem) && problem.Code == "unsupported" {
 		return nil

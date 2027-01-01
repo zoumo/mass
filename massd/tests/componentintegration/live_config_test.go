@@ -252,6 +252,7 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 			require.Equal(t, created.Status.Agent.SessionID, titleResult.updated.Session.Status.Agent.SessionID)
 			require.Equal(t, title.Value, titleResult.updated.Session.Metadata.Annotations[resource.SessionTitleAnnotation])
 			require.Equal(t, runtime.ConfigPersistenceCommitted, titleResult.updated.Receipt.Persistence)
+			require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}, titleResult.updated.Receipt.Evidence)
 			unaccepted := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "unaccepted title"}
 			for _, unsupported := range []bool{true, false} {
 				done := liveConfigAsync(t, c, ref, unaccepted)
@@ -265,6 +266,8 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 					call.Reject()
 				}
 				result := liveConfigResult(t, done)
+				require.Equal(t, unaccepted, result.updated.Receipt.Change)
+				require.Equal(t, rpcwire.EvidenceYes, result.updated.Receipt.Evidence.Sent)
 				require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.updated.Receipt.Persistence)
 				if unsupported {
 					require.NoError(t, result.err)
@@ -274,7 +277,7 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 					var problem *runtime.OperationError
 					require.ErrorAs(t, result.err, &problem)
 					require.Equal(t, "native_rejected", problem.Code)
-					require.Equal(t, rpcwire.EvidenceYes, result.updated.Receipt.Evidence.Sent)
+					require.NotContains(t, problem.Message, "SECRET")
 					require.Equal(t, rpcwire.EvidenceNo, result.updated.Receipt.Evidence.Accepted)
 				}
 				var saved rpcwire.SessionV7
@@ -506,6 +509,33 @@ func TestLiveSessionConfigurationNativeUncertainAndPreflight(t *testing.T) {
 		require.NoError(t, liveConfigResult(t, nextDone).err)
 		require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 	})
+}
+
+func TestLiveSessionConfigurationNativeTitleDisconnect(t *testing.T) {
+	for _, kind := range []string{"codex", "claude"} {
+		t.Run(kind, func(t *testing.T) {
+			_, rpcClient, _, peer, created := liveConfigHTTP(t, kind, true)
+			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
+			change := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "disconnected title"}
+			done := liveConfigAsync(t, rpcClient, ref, change)
+			call := liveTitleCall(t, peer, change.Value)
+			if kind == "codex" {
+				call.AwaitWriteBarrier(t)
+			}
+			call.Disconnect()
+			result := liveConfigResult(t, done)
+			var problem *runtime.OperationError
+			require.ErrorAs(t, result.err, &problem)
+			require.Equal(t, "outcome_unknown", problem.Code)
+			require.Equal(t, change, result.updated.Receipt.Change)
+			require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}, result.updated.Receipt.Evidence)
+			require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.updated.Receipt.Persistence)
+			var saved rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&saved)(rpcClient.GetSessionV7(fixture.Context(t), ref)))
+			require.Equal(t, created.Metadata.Annotations, saved.Metadata.Annotations)
+			require.Equal(t, created.Metadata.Generation, saved.Metadata.Generation)
+		})
+	}
 }
 
 func TestLiveSessionConfigurationNativeNotSentContext(t *testing.T) {

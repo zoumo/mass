@@ -2,6 +2,7 @@
 
 ## 2027-01-02
 
+- [TypeSpec v0.3.68](typespec/README.md)：[标题配置回执](modules/runtime/session-config.md#接受证据与失败)在 Runtime 合同中保留可归属本次请求的完整写出或匹配响应；标题拒绝与接纳未知仍分别报告，不改变 v7 wire 形状。
 - [TypeSpec v0.3.67](typespec/README.md)：移除 Runtime 异步加载的打开参数、内部控制事件及取消方法。原生历史继续使用[只读同步导入](modules/service/import.md)；保留[旧快照与 WAL 解码](modules/service/load.md)，不恢复旧加载，不变更 v7 方法集或存储格式。
 - [TypeSpec v0.3.66](typespec/README.md)：移除 Runtime 的生命周期输入校验接口及 Go 组合首问入口，创建与恢复不校验或提交 Prompt。保留独立 Prompt 回执、凭据轮换和旧输入账本读取；不改变 v7 wire 或存储格式。
 - [Core HTTP 投影](bindings/jsonrpc.md#v7-列表历史与订阅)：观察事件以结构化 `sessionRef` 表示稳定身份，保留原始 Agent 来源且不回填。Core 和 Web 保留 Prompt、Cancel、Answer 错误中的已有三态回执。不变更 MASS wire 或握手。

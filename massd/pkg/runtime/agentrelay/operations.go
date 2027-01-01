@@ -201,13 +201,15 @@ func (session *Session) SetConfig(ctx context.Context, change runtime.ConfigChan
 	return receipt, MapConfigError(receipt, err)
 }
 
-func (session *Session) SetTitle(ctx context.Context, title string) error {
+func (session *Session) SetTitle(ctx context.Context, title string) (runtime.Acceptance, error) {
+	notSent := runtime.Acceptance{Sent: runtime.Bool(false)}
 	if err := session.available(); err != nil {
-		return err
+		return notSent, err
 	}
 	setter, ok := session.native.(agent.TitleSetter)
 	if !ok {
-		return runtime.UnsupportedOption("session_title_unsupported", "SDK Session does not support titles")
+		return notSent, runtime.UnsupportedOption("session_title_unsupported", "SDK Session does not support titles")
 	}
-	return MapError(setter.SetTitle(ctx, title))
+	err := setter.SetTitle(ctx, title)
+	return titleDispatchEvidence(err), MapError(err)
 }
