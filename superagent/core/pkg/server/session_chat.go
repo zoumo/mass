@@ -545,35 +545,34 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 	return nil, model.Problem("invalid_argument", "Invalid Session chat command")
 }
 
-func (chat chatSession) awaitClose(ctx context.Context, state events.SessionState) (events.SessionState, error) {
+func (chat chatSession) awaitClose(ctx context.Context, state events.SessionState) error {
 	for range 20 {
 		if state != "closing" {
-			return state, nil
+			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
 		var err error
 		state, err = chat.state(ctx)
 		if err != nil {
-			return "", err
+			return err
 		}
 	}
 	if state == "closing" {
-		return "", model.Problem("conflict", "Session is closing; send again once it is offline")
+		return model.Problem("conflict", "Session is closing; send again once it is offline")
 	}
-	return state, nil
+	return nil
 }
 
 func (chat chatSession) prompt(ctx context.Context, state events.SessionState, input runtime.Input) (rpcwire.PromptReceipt, error) {
 	var receipt rpcwire.PromptReceipt
-	state, err := chat.awaitClose(ctx, state)
-	if err != nil {
+	if err := chat.awaitClose(ctx, state); err != nil {
 		return receipt, err
 	}
-	err = chat.control(ctx, chat.binding.SessionUID, func(owner context.Context) error {
+	err := chat.control(ctx, chat.binding.SessionUID, func(owner context.Context) error {
 		if err := chat.requirePromptCurrent(owner); err != nil {
 			return err
 		}
