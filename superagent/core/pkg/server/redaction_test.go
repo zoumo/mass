@@ -197,13 +197,14 @@ func TestSessionChatNativeRedactionPreservesJSONValues(t *testing.T) {
 			event, err := events.NewEvent(base, tc.payload, events.Source{})
 			require.NoError(t, err)
 			recorder := redactionFrameRecorder{httptest.NewRecorder()}
-			require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
+			require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: projectChatEvent(event)}))
 			require.NotContains(t, recorder.Body.String(), numericCredential)
 			var decoded sessionChatFrame
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &decoded))
 			require.JSONEq(t, expected, string(decoded.Event.Native.Raw))
 			require.Contains(t, string(decoded.Event.Native.Raw), "900719925474099312345")
-			require.Equal(t, event.Payload(), decoded.Event.Payload())
+			require.Equal(t, event.Type(), decoded.Event.Type)
+			require.JSONEq(t, string(marshalChatValue(t, event.Payload())), string(marshalChatValue(t, decoded.Event.Payload)))
 			require.Equal(t, raw, string(event.Native.Raw))
 		})
 	}
@@ -242,11 +243,12 @@ func TestSessionChatNativeRedactionLiteralsStayWithinRaw(t *testing.T) {
 					require.NoError(t, err)
 
 					recorder := redactionFrameRecorder{httptest.NewRecorder()}
-					require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
+					require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: projectChatEvent(event)}))
 					var got sessionChatFrame
 					require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
 					require.JSONEq(t, strings.ReplaceAll(raw, literal, `"[redacted]"`), string(got.Event.Native.Raw))
-					require.Equal(t, event.Payload(), got.Event.Payload())
+					require.Equal(t, event.Type(), got.Event.Type)
+					require.JSONEq(t, string(marshalChatValue(t, event.Payload())), string(marshalChatValue(t, got.Event.Payload)))
 					require.Equal(t, tc.metadata, got.Event.Meta)
 					//nolint:testifylint // The input bytes must be preserved.
 					require.Equal(t, raw, string(event.Native.Raw))
@@ -254,6 +256,13 @@ func TestSessionChatNativeRedactionLiteralsStayWithinRaw(t *testing.T) {
 			}
 		})
 	}
+}
+
+func marshalChatValue(t *testing.T, value any) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	return encoded
 }
 
 func TestBindingRedactionRefreshWaitsForBindingTransaction(t *testing.T) {

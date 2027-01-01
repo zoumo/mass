@@ -4,13 +4,13 @@ import { audit, routing } from './endpoints.mjs'
 import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown-fixture'
 
 const message = (sessionId: string, number: number) => ({
-  namespace: 'fixture', sessionName: sessionId, sessionId, eventId: sessionId + '-' + number,
+  sessionRef: { namespace: 'fixture', name: sessionId }, eventId: sessionId + '-' + number,
   time: '2026-12-01T12:00:00Z', type: 'user.message',
   itemId: `item-${number}`, payload: { messageId: `msg-${number}`, content: [{ type: 'text', text: sessionId + ' message ' + number }] },
 })
 
 const usage = (sessionId: string, number: number, payload: Record<string, unknown>) => ({
-  namespace: 'fixture', sessionName: sessionId, sessionId, eventId: sessionId + '-usage-' + number,
+  sessionRef: { namespace: 'fixture', name: sessionId }, eventId: sessionId + '-usage-' + number,
   time: '2026-12-07T12:00:00Z', type: 'session.usage_update', payload,
 })
 
@@ -111,6 +111,64 @@ async function mockSavedHistory(page: Page, id: string, saved: { eventId: string
     } })
   })
 }
+
+test('Session chat matches history and live by name and shows only received failure evidence', async ({ page }) => {
+  const id = 'permanent-name'
+  const nativeID = 'changed-native-id'
+  await mockIssueBinding(page, id)
+  await page.route(`**/apis/core/v1/session-bindings/${id}`, route => route.fulfill({ json: {
+    id, name: id, namespace: 'fixture', role: 'issue', ownerId: id, sessionId: nativeID, generation: 2, state: 'ready',
+  } }))
+  const old = { ...message(id, 1), type: 'agent.message', agent: { runtimeName: 'old-runtime', sessionId: 'previous-native' } }
+  const current = { ...message(id, 2), type: 'agent.message', itemId: old.itemId, agent: { runtimeName: 'next-runtime', sessionId: nativeID } }
+  const unattributed = { ...message(id, 3), type: 'agent.message', itemId: old.itemId }
+  const saved: (typeof old | typeof unattributed)[] = [old]
+  await mockSavedHistory(page, id, saved)
+  const emit = await mockSessionStream(page)
+  const commands: unknown[] = []
+  await page.route(`**/session-bindings/${id}/chat`, route => {
+    const command = route.request().postDataJSON()
+    commands.push(command)
+    const failure = { code: 'outcome_unknown', message: '无法确认原生接纳' }
+    return route.fulfill({ status: 503, json: commands.length === 1 ? {
+      error: failure,
+      receipt: { promptId: command.promptId, evidence: { sent: 'yes', accepted: 'unknown' } },
+    } : { error: { ...failure, message: '没有可用回执' } } })
+  })
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expect(page.getByText(id + ' message 1', { exact: true })).toBeVisible()
+  await expect.poll(() => streamCount(page)).toBeGreaterThan(0)
+  await emit(old)
+  saved.push(current, unattributed)
+  await emit(current)
+  await emit(unattributed)
+  await expect(page.locator('.sc-response')).toHaveText([/message 1/, /message 2/, /message 3/])
+
+  const draft = page.getByRole('textbox', { name: '消息' })
+  const submit = page.getByRole('button', { name: '发送' })
+  await draft.fill('等待确认')
+  await submit.click()
+  await expect(page.getByRole('status').filter({ hasText: '无法确认原生接纳' })).toBeVisible()
+  await expect(draft).toHaveValue('等待确认')
+  await page.getByLabel('Session 详情', { exact: true }).click()
+  const details = page.locator('details').filter({ has: page.getByText('最近回执 · 发送', { exact: true }) }).last()
+  await details.getByText('最近回执 · 发送').click()
+  await expect(details.locator('pre')).toContainText('"sent": "yes"')
+  await expect(details.locator('pre')).toContainText('"accepted": "unknown"')
+  await expect(details).not.toContainText('已提交')
+  await page.getByLabel('Session 详情', { exact: true }).click()
+  await submit.click()
+  await expect(page.getByRole('status').filter({ hasText: '没有可用回执' })).toBeVisible()
+  await expect(details.locator('pre')).toHaveCount(0)
+  await expect(draft).toHaveValue('等待确认')
+  expect(commands).toHaveLength(2)
+  expect(commands[0]).toMatchObject({ target: { namespace: 'fixture', name: id, sessionId: nativeID, bindingGeneration: 2 } })
+  expect(commands[1]).toEqual(commands[0])
+
+  await emit({ ...message(id, 4), sessionRef: { namespace: 'other', name: id } })
+  await expect(page.getByText(/收到其他 Session 的事件/)).toBeVisible()
+  await expect(page.getByText(id + ' message 4', { exact: true })).toHaveCount(0)
+})
 
 test('SDK dialogue preserves separate observations and shows a coverage gap once', async ({ page }) => {
   const id = 'sdk-dialogue'
@@ -1155,7 +1213,7 @@ for (const role of ['issue', 'router']) {
       const event = message(id, number)
       const type = 'agent.message_chunk'
       const messageId = 'reply'
-      if (router) return sendFrame(page, { kind: 'preview', event: { id: event.eventId, at: event.time, type, messageId, text } })
+      if (router) return sendFrame(page, { kind: 'preview', event: { id: event.eventId, sessionRef: event.sessionRef, at: event.time, type, messageId, text } })
       return send({ ...event, type, payload: { messageId, content: [{ type: 'text', text }] } })
     }
     const reply = page.locator('.sc-response .markdown-text')
@@ -1460,10 +1518,11 @@ test('Repeated native IDs preserve each turn, child reply and tool result', asyn
 
 routingTest('A late observe notification replaces only the matching preview after history is visible', async ({ page, request }) => {
   const bindings = await request.get(`${routing}/apis/core/v1/session-bindings?view=workspace`)
-  const { id } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
+  const { id, namespace, name } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
   await mockSessionStream(page, { observeId: id })
-  const answer = { id: 'answer', itemId: 'item', messageId: '42', _meta: { codex: { sourceThreadId: 'T1' } }, type: 'agent.message', at: '2026-12-13T10:00:00.000Z' }
-  const prompt = { id: 'prompt', itemId: 'input', _meta: { codex: { sourceThreadId: 'T2' } }, type: 'user.message', at: answer.at }
+  const sessionRef = { namespace, name }
+  const answer = { sessionRef, id: 'answer', itemId: 'item', messageId: '42', _meta: { codex: { sourceThreadId: 'T1' } }, type: 'agent.message', at: '2026-12-13T10:00:00.000Z' }
+  const prompt = { sessionRef, id: 'prompt', itemId: 'input', _meta: { codex: { sourceThreadId: 'T2' } }, type: 'user.message', at: answer.at }
   const chunk = { ...answer, id: 'delta', itemId: 'chunk', type: 'agent.message_chunk', at: '2026-12-13T10:00:00.001Z', text: 'He' }
   let projected = false
   await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: {
@@ -1550,12 +1609,13 @@ for (const child of [true, false]) {
 
   routingTest(`Observer correlates an unattributed reply across a ${caseName}`, async ({ page, request }) => {
     const bindings = await request.get(`${routing}/apis/core/v1/session-bindings?view=workspace`)
-    const { id } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
+    const { id, namespace, name } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
     await mockSessionStream(page, { observeId: id })
     const at = '2026-12-13T10:00:00.000Z'
-    const first = { id: 'first', itemId: 'first', type: 'user.message', text: 'first prompt', at }
-    const reply = { id: 'answer', itemId: 'answer', messageId: 'reply', type: 'agent.message', text: 'final answer', at }
-    const prompt = { id: 'next', itemId: 'next', type: 'dialogue.user', text: 'next prompt', _meta: source, at }
+    const sessionRef = { namespace, name }
+    const first = { sessionRef, id: 'first', itemId: 'first', type: 'user.message', text: 'first prompt', at }
+    const reply = { sessionRef, id: 'answer', itemId: 'answer', messageId: 'reply', type: 'agent.message', text: 'final answer', at }
+    const prompt = { sessionRef, id: 'next', itemId: 'next', type: 'dialogue.user', text: 'next prompt', _meta: source, at }
     const preview = { ...reply, id: 'delta', itemId: 'delta', type: 'agent.message_chunk', text: 'partial answer' }
     const saved = [first]
     await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: {
@@ -2010,6 +2070,7 @@ test('Router usage labels saved values until work and a fresh read are confirmed
   await expect(panel).toContainText('上次记录')
   let seq = 0
   const state = (text: string) => sendFrame(page, { kind: 'preview', event: {
+    sessionRef: { namespace: 'fixture', name: id },
     id: `state-${++seq}`, at: new Date(Date.now() + seq).toISOString(), type: 'session.state_update', text,
   } })
   await state('idle')
@@ -2027,6 +2088,7 @@ test('Router usage labels saved values until work and a fresh read are confirmed
   await sendFrame(page, { kind: 'connected' })
   await state('running')
   await sendFrame(page, { kind: 'preview', event: {
+    sessionRef: { namespace: 'fixture', name: id },
     id: 'reconnected-preview', at: new Date().toISOString(), type: 'agent.message_chunk',
     messageId: 'reconnected', text: 'Reconnected Router response',
   } })
@@ -2151,6 +2213,7 @@ test('Observe refreshes in-place revisions in the earliest loaded page across th
   const id = 'observe-revisions'
   const pageSize = 10
   const item = (n: number, version = 'v1') => ({
+    sessionRef: { namespace: 'fixture', name: id },
     id: `${id}-${n}-${version}`,
     at: '2026-12-13T10:00:00.000Z',
     type: 'user.message',
@@ -2221,11 +2284,11 @@ test('Observe refreshes in-place revisions in the earliest loaded page across th
   committed.push(appended)
   await sendFrame(page, {
     kind: 'history_changed',
-    event: { id: committed[11].id, at: committed[11].at, type: committed[11].type, itemId: committed[11].itemId, messageId: committed[11].messageId },
+    event: { ...committed[11], text: undefined },
   })
   await sendFrame(page, {
     kind: 'history_changed',
-    event: { id: appended.id, at: appended.at, type: appended.type, itemId: appended.itemId, messageId: appended.messageId },
+    event: { ...appended, text: undefined },
   })
 
   await expect.poll(async () => (await promptIds())[1]?.id).toBe(`${id}-12-v2`)

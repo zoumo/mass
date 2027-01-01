@@ -14,7 +14,7 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   let interactionKind = ''
   const event = (type: string, payload: SessionEvent['payload'], itemId?: string): SessionEvent => ({
     type, payload, itemId, eventId: crypto.randomUUID(), time: new Date().toISOString(),
-    sessionId: binding.sessionId!, sessionName: binding.name, namespace: binding.namespace,
+    sessionRef: { namespace: binding.namespace, name: binding.name },
   })
   const content = (text: string) => [{ type: 'text', text }]
   const issue = binding.role === 'issue'

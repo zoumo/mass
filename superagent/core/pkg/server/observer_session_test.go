@@ -28,7 +28,8 @@ func TestDialogueObserverOnlyKeepsSourceIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sessionPreviewFrame{Kind: "history_changed", Event: &sessionPreviewEvent{
 		ID: base.EventID, At: base.Time, Type: events.DialogueUserType, ItemID: base.ItemID, MessageID: base.ItemID,
-		Meta: map[string]map[string]string{"codex": {"sourceThreadId": "child", "parentThreadId": "root"}},
+		SessionRef: observedSessionRef{Namespace: base.Namespace, Name: base.SessionName},
+		Meta:       map[string]map[string]string{"codex": {"sourceThreadId": "child", "parentThreadId": "root"}},
 	}}, previewFrame(event))
 	projected := projectPreviewEvent(event)
 	require.Equal(t, "归属待核 · child question", projected.Text)
@@ -39,6 +40,7 @@ func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	base := events.EventBase{
 		EventID: uuid.NewString(), Namespace: "test", SessionName: "chat", SessionID: "session",
 		Time: time.Now(), ItemID: "answer",
+		Agent: &events.AgentOrigin{RuntimeName: "prior-runtime", SessionID: "original-native"},
 	}
 	message := events.AgentMessage{MessageID: "42", Content: []events.ContentBlock{events.Text("Hello")}}
 	answer, err := events.NewEvent(base, message, events.NewSource())
@@ -47,7 +49,7 @@ func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	require.Equal(t, "history_changed", frame.Kind)
 	require.Equal(t, &sessionPreviewEvent{
 		ID: base.EventID, At: base.Time, Type: "agent.message", ItemID: "answer",
-		MessageID: "42",
+		MessageID: "42", SessionRef: observedSessionRef{Namespace: "test", Name: "chat"}, Agent: base.Agent,
 	}, frame.Event)
 	row := projectPreviewEvent(answer)
 	require.Equal(t, "Hello", row.Text)
@@ -61,10 +63,11 @@ func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	require.Equal(t, "preview", live.Kind)
 	require.Equal(t, &sessionPreviewEvent{
 		ID: base.EventID, At: base.Time, Type: "agent.message_chunk", ItemID: "delta",
-		MessageID: "42", Text: "He",
+		MessageID: "42", Text: "He", SessionRef: observedSessionRef{Namespace: "test", Name: "chat"}, Agent: base.Agent,
 	}, live.Event)
 
 	base.EventID, base.ItemID = uuid.NewString(), "prompt-item"
+	base.Agent = nil
 	prompt, err := events.NewEvent(base, events.UserMessage{
 		MessageID: "user-msg-7", Content: []events.ContentBlock{events.Text("Prompt text")},
 	}, events.NewSource())
@@ -73,7 +76,7 @@ func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	require.Equal(t, "history_changed", promptFrame.Kind)
 	require.Equal(t, &sessionPreviewEvent{
 		ID: base.EventID, At: base.Time, Type: "user.message", ItemID: "prompt-item",
-		MessageID: "user-msg-7",
+		MessageID: "user-msg-7", SessionRef: observedSessionRef{Namespace: "test", Name: "chat"},
 	}, promptFrame.Event)
 	promptRow := projectPreviewEvent(prompt)
 	require.Equal(t, "Prompt text", promptRow.Text)

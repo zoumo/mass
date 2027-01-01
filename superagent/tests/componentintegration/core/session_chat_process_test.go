@@ -183,11 +183,12 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 		t.Helper()
 		next := read(stream)
 		require.Equal(t, "event", next.Kind)
-		var event events.SessionEvent
+		var event chatHTTPEvent
 		require.NoError(t, json.Unmarshal(next.Event, &event))
 		require.Equal(t, request.EventID, event.EventID)
 		require.Equal(t, request.ItemID, event.ItemID)
-		require.Equal(t, request.Payload(), event.Payload())
+		require.Equal(t, request.Type(), event.Type)
+		require.JSONEq(t, encodeChatPayload(t, request.Payload()), string(event.Payload))
 	}
 	stream, closeStream := open("/chat/live")
 	readRequest(stream)
@@ -238,14 +239,14 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	})
 	code, body = corefixture.Request(t, http.MethodGet, process.Endpoint, path+"/chat/history", "", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
-	var history massstore.HistoryPage
+	var history chatHTTPHistory
 	require.NoError(t, json.Unmarshal(body, &history))
-	require.True(t, slices.ContainsFunc(history.Events, func(event events.SessionEvent) bool {
+	require.True(t, slices.ContainsFunc(history.Events, func(event chatHTTPEvent) bool {
 		return event.EventID == persisted.EventID
 	}), "history must still contain persisted events")
 	for _, event := range history.Events {
 		require.NotEqual(t, request.EventID, event.EventID)
-		require.NotEqual(t, request.Type(), event.Type())
+		require.NotEqual(t, request.Type(), event.Type)
 	}
 
 	db, err := sql.Open("sqlite", filepath.Join(fixture.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
@@ -689,7 +690,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	stream := json.NewDecoder(response.Body)
 	type frame struct {
 		Kind  string
-		Event events.SessionEvent
+		Event chatHTTPEvent
 	}
 	var first frame
 	require.NoError(t, stream.Decode(&first))
@@ -699,7 +700,8 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 		require.NoError(t, stream.Decode(&next), "startup event %d of %d", index+1, len(want))
 		require.Equal(t, "event", next.Kind)
 		require.Equal(t, expected.EventID, next.Event.EventID)
-		require.Equal(t, expected.Payload(), next.Event.Payload())
+		require.Equal(t, expected.Type(), next.Event.Type)
+		require.JSONEq(t, encodeChatPayload(t, expected.Payload()), string(next.Event.Payload))
 	}
 	markerBase := want[0].EventBase
 	markerBase.EventID = uuid.NewString()
@@ -713,6 +715,26 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	require.NoError(t, stream.Decode(&next))
 	require.Equal(t, "event", next.Kind)
 	require.Equal(t, marker.EventID, next.Event.EventID)
+}
+
+type chatHTTPEvent struct {
+	EventID    string
+	ItemID     string
+	Type       string
+	SessionRef struct{ Namespace, Name string }
+	Payload    json.RawMessage
+}
+
+type chatHTTPHistory struct {
+	Events []chatHTTPEvent
+	Next   string
+}
+
+func encodeChatPayload(t *testing.T, value events.Payload) string {
+	t.Helper()
+	body, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(body)
 }
 
 type sessionChatStartupGate struct {

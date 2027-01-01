@@ -6,7 +6,7 @@ import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref,
 import { demoBindings, demoSession } from './demo'
 import { SessionUsage, useSessionUsage } from './SessionUsage'
 import { Conversation, EventRows, json } from './EventRows'
-import { canOpenChat, eventLabels, indexEvents, isPersistentEvent, liveSession, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { canOpenChat, eventLabels, indexEvents, isPersistentEvent, liveSession, readOnlySession, record, recordKey, SessionControlError, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
@@ -143,7 +143,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
 type Client = ReturnType<typeof liveSession> | ReturnType<typeof readOnlySession>
 type Demo = ReturnType<typeof demoSession>
 type Action = 'prompt' | 'cancel' | 'answer'
-type Receipt = { action: Action; value: unknown; failed?: boolean; draft?: string; promptId?: string }
+type Receipt = { action: Action; value: unknown; error?: string; draft?: string; promptId?: string }
 type HistoryRow = { id: string; kind: 'event' | 'activity' | 'tool-result' }
 type PrependView = { expanded: HistoryRow[]; anchor?: { row: HistoryRow; offset: number } }
 const emptyLive: { events: SessionEvent[]; tail: SessionEvent[] } = { events: [], tail: [] }
@@ -585,7 +585,10 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       if (action === 'prompt') setDraft(previous => previous === value ? '' : previous)
       if (interaction) setAnswered(previous => ({ ...previous, [interaction]: true }))
     } catch (error) {
-      if (client.current === current) setReceipt({ action, value: (error as Error).message, failed: true, promptId: input?.id })
+      if (client.current === current) setReceipt({
+        action, value: error instanceof SessionControlError ? error.receipt : undefined,
+        error: (error as Error).message, promptId: input?.id,
+      })
     } finally {
       if (client.current === current) {
         locks.current.delete(key)
@@ -611,8 +614,8 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     : ready ? workLabels[work] || work || '工作状态未知' : connection === 'connecting' ? '正在连接' : '已断开'
   const showWorkHint = !raw && !readOnly && ready && work !== 'idle' && !running && !hasBlockingInteraction
   const recovering = pending.prompt && ['offline', 'closing'].includes(work)
-  const receiptText = receipt && (receipt.failed ? text(receipt.value) : receipt.action === 'prompt' ? '已提交' : receiptLabels[result] || result || '已收到回执')
-  const showReceipt = receipt && (receipt.failed || result === 'noActiveWork' ||
+  const receiptText = receipt && (receipt.error || (receipt.action === 'prompt' ? '已提交' : receiptLabels[result] || result || '已收到回执'))
+  const showReceipt = receipt && (receipt.error || result === 'noActiveWork' ||
     (result === 'controlAcknowledged' && ready && work === 'running' && cancelAcknowledgedAt === workStateKey))
   const reply = useMemo(() => ({
     answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction),
@@ -630,7 +633,8 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const lastReceipt = receipt && <details><summary>最近回执 · {actionLabels[receipt.action]}</summary>
     <p>{receiptText}</p>
     {receipt.promptId && <p>输入 ID：<code>{receipt.promptId}</code></p>}
-    {!receipt.failed && <>{receipt.draft && <pre>{receipt.draft}</pre>}<pre>{json(receipt.value)}</pre></>}
+    {receipt.draft && <pre>{receipt.draft}</pre>}
+    {receipt.value !== undefined && <pre>{json(receipt.value)}</pre>}
   </details>
 
   const observingCurrentWork = work === 'idle' || work === 'running' || work === 'requires_action'
@@ -713,7 +717,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       </div>
       <div className="sc-width sc-dock">
         {showReceipt &&
-          <p className={receipt.failed ? 'sc-error' : 'sc-subtle'} role="status">{receiptText}</p>}
+          <p className={receipt.error ? 'sc-error' : 'sc-subtle'} role="status">{receiptText}</p>}
         {readOnly ? <div className="sc-subtle sc-readonly"><LockKeyhole size={14}/><span>{access === 'history' ? '仅查看 Session 历史' : 'Router Session，仅查看'}</span>{usageControl}</div> : <><form className="sc-composer" onSubmit={submit}>
           <textarea rows={2} aria-label="消息" placeholder="继续对话…" value={draft} onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {

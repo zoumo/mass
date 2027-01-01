@@ -1,10 +1,12 @@
 import type { BindingConfiguration } from '../../workbench'
 
+type SessionRef = { namespace: string; name: string }
+type AgentOrigin = { runtimeName: string; sessionId: string }
+
 export type SessionEvent = {
   eventId: string
-  sessionId: string
-  namespace: string
-  sessionName: string
+  sessionRef: SessionRef
+  agent?: AgentOrigin
   type: string
   time: string
   itemId?: string
@@ -94,7 +96,7 @@ export function userEventLabel(event: SessionEvent) {
 
 export function recordKey(event: SessionEvent) {
   return isPersistentEvent(event) && event.itemId
-    ? JSON.stringify([event.sessionId, event.type, event.itemId, eventSource(event)])
+    ? JSON.stringify([...observationKey(event), event.type, event.itemId])
     : event.eventId
 }
 
@@ -318,11 +320,15 @@ export function eventSource(event: Pick<SessionEvent, '_meta'>) {
   if (claude?.agentId || claude?.parentToolUseId) return ['claude', claude.agentId, claude.parentToolUseId]
 }
 
+function observationKey(event: SessionEvent) {
+  return [event.sessionRef.namespace, event.sessionRef.name, event.agent?.runtimeName, event.agent?.sessionId, eventSource(event)]
+}
+
 export function correlationKey(event: SessionEvent) {
   const kind = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
   const id = kind === 'tool' ? text(event.payload.toolCallId)
     : kind === 'agent.message' || kind === 'agent.thinking' ? text(event.payload.messageId) : ''
-  return id ? JSON.stringify([event.sessionId, kind, id, eventSource(event)]) : undefined
+  return id ? JSON.stringify([...observationKey(event), kind, id]) : undefined
 }
 
 function rowCorrelations() {
@@ -371,6 +377,7 @@ export function conversationRows(events: SessionEvent[], targets?: WeakMap<Sessi
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }
 export type PreviewItem = {
   id: string; at: string; type: string; itemId?: string; messageId?: string; toolCallId?: string
+  sessionRef: SessionRef; agent?: AgentOrigin
   _meta?: SessionEvent['_meta']; text?: string; truncated?: boolean; replayed?: boolean
 }
 type PreviewFrame = { kind: 'connected' | 'heartbeat' } | { kind: 'history_changed'; event?: PreviewItem } | { kind: 'preview'; event: PreviewItem }
@@ -378,6 +385,22 @@ type HistoryOrder = 'asc' | 'desc'
 type HistoryPage = { events: SessionEvent[]; next?: string; resumeAfter?: string }
 
 export class SessionIdentityError extends Error {}
+
+type Evidence = 'yes' | 'no' | 'unknown'
+type ControlReceipt = { evidence: { sent: Evidence; accepted: Evidence } } & (
+  { promptId: string; submission?: string } | { result?: string } | { interaction: string }
+)
+
+export class SessionControlError extends Error {
+  constructor(message: string, readonly receipt?: ControlReceipt) {
+    super(message)
+    this.name = 'SessionControlError'
+  }
+}
+
+function matchesSession(binding: Binding, sessionRef?: SessionRef) {
+  return sessionRef?.namespace === binding.namespace && sessionRef?.name === binding.name
+}
 
 export async function checkSessionRead(response: Response, message: string) {
   if (response.ok) return
@@ -428,7 +451,7 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
   const path = '/apis/core/v1/session-bindings/' + encodeURIComponent(binding.id) + '/chat'
   const controller = new AbortController()
   const { signal } = controller
-  const matches = (e: SessionEvent) => e.namespace === binding.namespace && e.sessionName === binding.name
+  const matches = (event: SessionEvent) => matchesSession(binding, event.sessionRef)
   async function request(suffix: string, command?: Record<string, unknown>) {
     const response = await fetch(path + suffix, {
       method: command ? 'POST' : 'GET', signal, credentials: 'omit', mode: 'same-origin', redirect: 'error',
@@ -437,7 +460,8 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
     if (!response.ok) {
       const error = await response.json().catch(() => ({}))
       const message = error.error?.message || `Session 请求失败（HTTP ${response.status}）`
-      if (!command && [403, 404, 409].includes(response.status)) throw new SessionIdentityError(message)
+      if (command) throw new SessionControlError(message, error.receipt)
+      if ([403, 404, 409].includes(response.status)) throw new SessionIdentityError(message)
       throw new Error(message)
     }
     return response
@@ -491,15 +515,17 @@ export function readOnlySession(binding: Binding, live: boolean, onEvent: (event
   const path = '/apis/core/v1/session-bindings/' + encodeURIComponent(binding.id)
   const controller = new AbortController()
   const { signal } = controller
-  const project = (item: PreviewItem): SessionEvent => ({
-    eventId: item.id, time: item.at, type: item.type, itemId: item.itemId,
-    _meta: item._meta,
-    namespace: binding.namespace, sessionName: binding.name, sessionId: binding.sessionId!,
-    payload: item.type === 'session.state_update' ? { state: item.text }
-      : item.type === 'agent.tool_call' ? { toolCallId: item.toolCallId, toolName: item.text }
-      : { messageId: item.messageId, toolCallId: item.toolCallId,
-        content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
-  })
+  function project(item: PreviewItem): SessionEvent {
+    if (!matchesSession(binding, item.sessionRef)) throw new SessionIdentityError('观测事件不属于当前 Session')
+    return {
+      eventId: item.id, time: item.at, type: item.type, itemId: item.itemId, _meta: item._meta,
+      sessionRef: item.sessionRef, agent: item.agent,
+      payload: item.type === 'session.state_update' ? { state: item.text }
+        : item.type === 'agent.tool_call' ? { toolCallId: item.toolCallId, toolName: item.text }
+        : { messageId: item.messageId, toolCallId: item.toolCallId,
+          content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
+    }
+  }
   async function request(view: 'history' | 'live', history?: URLSearchParams) {
     const query = sessionTargetQuery(binding)
     query.set('view', 'workspace')

@@ -1296,9 +1296,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "namespace": {
-            "type": "string"
-          },
           "payload": {
             "additionalProperties": {},
             "type": "object"
@@ -1306,11 +1303,8 @@
           "replay": {
             "$ref": "#/components/schemas/ReplaySource"
           },
-          "sessionId": {
-            "type": "string"
-          },
-          "sessionName": {
-            "type": "string"
+          "sessionRef": {
+            "$ref": "#/components/schemas/ObservedSessionRef"
           },
           "time": {
             "format": "date-time",
@@ -1333,9 +1327,7 @@
           "type",
           "payload",
           "eventId",
-          "namespace",
-          "sessionName",
-          "sessionId",
+          "sessionRef",
           "time"
         ],
         "type": "object"
@@ -1798,6 +1790,24 @@
         "required": [
           "phase",
           "traceId"
+        ],
+        "type": "object"
+      },
+      "ObservedSessionRef": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "namespace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "namespace",
+          "name"
         ],
         "type": "object"
       },
@@ -4266,7 +4276,17 @@
             "$ref": "#/components/schemas/Error"
           },
           "receipt": {
-            "$ref": "#/components/schemas/PromptReceipt"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptReceipt"
+              },
+              {
+                "$ref": "#/components/schemas/ChatCancelReceipt"
+              },
+              {
+                "$ref": "#/components/schemas/AnswerReceipt"
+              }
+            ]
           }
         },
         "required": [
@@ -4290,9 +4310,6 @@
           "itemId": {
             "type": "string"
           },
-          "namespace": {
-            "type": "string"
-          },
           "native": {
             "$ref": "#/components/schemas/SessionChatNativeSchema"
           },
@@ -4304,11 +4321,8 @@
           "replay": {
             "$ref": "#/components/schemas/ReplaySource"
           },
-          "sessionId": {
-            "type": "string"
-          },
-          "sessionName": {
-            "type": "string"
+          "sessionRef": {
+            "$ref": "#/components/schemas/ObservedSessionRef"
           },
           "time": {
             "format": "date-time",
@@ -4323,9 +4337,7 @@
           "type",
           "payload",
           "eventId",
-          "namespace",
-          "sessionName",
-          "sessionId",
+          "sessionRef",
           "time"
         ],
         "type": "object"
@@ -4399,6 +4411,9 @@
             },
             "type": "object"
           },
+          "agent": {
+            "$ref": "#/components/schemas/AgentOrigin"
+          },
           "at": {
             "format": "date-time",
             "type": "string"
@@ -4415,6 +4430,9 @@
           "replayed": {
             "type": "boolean"
           },
+          "sessionRef": {
+            "$ref": "#/components/schemas/ObservedSessionRef"
+          },
           "text": {
             "type": "string"
           },
@@ -4429,6 +4447,7 @@
           }
         },
         "required": [
+          "sessionRef",
           "id",
           "type",
           "at"

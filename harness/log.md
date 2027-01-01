@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2027-01-02
+
+- [Core HTTP 投影](bindings/jsonrpc.md#v7-列表历史与订阅)：观察事件以结构化 `sessionRef` 表示稳定身份，保留原始 Agent 来源且不回填。Core 和 Web 保留 Prompt、Cancel、Answer 错误中的已有三态回执。不变更 MASS wire 或握手。
+
 ## 2027-01-01
 
 - [TypeSpec v0.3.64](typespec/README.md)：删除输入证据查询。Core 和 Web [独立恢复与派发](bindings/jsonrpc.md#v7-独立-prompt)，保留可用的原 Prompt ID，校验稳定名称和原生目标；不将缺失或未知回执判为成功。握手仍留待统一切换。

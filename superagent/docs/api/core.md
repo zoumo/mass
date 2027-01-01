@@ -231,6 +231,12 @@ identity through its configured MASS client on each request.
 | `GET` | `/chat/live` | NDJSON stream starting with `connected` and Session state, then `event` and `heartbeat` frames |
 | `POST` | `/chat` | MASS receipt for a `prompt`, `cancel`, or `answer` command |
 
+History and live events, including read-only previews, identify their permanent
+Session by `sessionRef: {namespace, name}`. They have no top-level `sessionId`
+or internal UID. The optional `agent: {runtimeName, sessionId}` identifies the
+native source at the time of the event, even after a handoff. Core leaves
+unknown sources absent, rather than filling them from the current target.
+
 Both `/chat/history` and `/history?view=workspace` accept `order=asc` or
 `order=desc` in persistent append order. Omit `order` to keep the default
 oldest-first behavior. Start with `desc` to read the latest page. Pass `next`
@@ -250,10 +256,12 @@ native target. `cancel` requires a running Session and `answer` takes
 `interaction` and `answer`.
 An in-flight cancel can interrupt later work on a reopened Ticket that reuses
 the Session. See [delayed chat cancellation](../architecture/role-mcp.md#delayed-chat-cancellation).
-Prompt receipts report `evidence.sent` and `evidence.accepted` independently as
+Control receipts report `evidence.sent` and `evidence.accepted` independently as
 `yes`, `no` or `unknown`. A prompt is confirmed only when both are `yes` and
-the receipt names that prompt. When available, a prompt error includes its
-receipt alongside `error`. A retry may reuse the same ID for the same target
+the receipt names that prompt. On a failed Prompt, Cancel, or Answer, Core
+includes the operation's receipt alongside `error` only when it has one.
+Web retains that receipt on the thrown control error and shows it separately
+from the error message. A retry may reuse the same Prompt ID for the same target
 and text. A missing deduplication record can cause an extra input, so a retry
 does not guarantee exactly-once delivery. Neither a missing receipt nor an
 unknown value is success. No read-only receipt query is needed.

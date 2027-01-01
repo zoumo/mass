@@ -281,6 +281,8 @@ Cancel 的 `noActiveWork` 表示当次未选到活动工作；`controlAcknowledg
 
 两种 [SessionRef](#v7-session-身份) 都可订阅，包括 `pendingInteractions: true`。建立后绑定同一稳定 MASS Session，不跟随可能被其他 Session 认领的原生 ID。沿用[响应、取消与关闭顺序](#订阅与通知)，`session/event` 的事件用 `namespace`、`sessionName` 指明稳定身份，以可选的 `agent: {runtimeRef, sessionId}` 表示事实产生时的 Agent 来源；`agent.sessionId` 是原生 ID，不是 MASS UID。历史使用同一投影，既有 `replay` 独立保留；来源未知时省略 `agent`，不按当前绑定重写。
 
+Core HTTP 投影使用 `sessionRef: {namespace, name}` 匹配历史和实时事件，不输出外层 `sessionId` 或内部 UID。可选的 `agent.sessionId` 仍只表示原始来源；控制请求另行校验当前原生目标及绑定代次。Prompt、Cancel 和 Answer 的 HTTP 错误只在取得原操作回执时附带 `receipt`，Web 保留消息和原始三态，不补造缺失证据。
+
 ## 回执、超时与重试
 
 ```json

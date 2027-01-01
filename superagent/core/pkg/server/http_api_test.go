@@ -47,7 +47,8 @@ func TestSessionChatOpenAPISchemas(t *testing.T) {
 	registry := api.Components.Schemas
 	history := api.Paths[sessionBindingPath+"/chat/history"].Get.Responses["200"].Content["application/json"].Schema
 	live := api.Paths[sessionBindingPath+"/chat/live"].Get.Responses["200"].Content["application/x-ndjson"].Schema.Extensions["x-frame-schema"].(*huma.Schema)
-	const envelope = `"eventId":"1a67c676-d7c2-4589-90ef-acfd6e26d386","namespace":"demo","sessionName":"review","sessionId":"session","time":"2026-12-14T08:00:00Z"`
+	control := api.Paths[sessionBindingPath+"/chat"].Post.Responses["503"].Content["application/json"].Schema
+	const envelope = `"eventId":"1a67c676-d7c2-4589-90ef-acfd6e26d386","sessionRef":{"namespace":"demo","name":"review"},"time":"2026-12-14T08:00:00Z"`
 	const message = envelope + `,"type":"agent.message","itemId":"message","payload":{"content":[{"type":"text","text":"hello"}]}`
 	const replay = `,"replay":{"loadId":"load","nativeRecordId":"record","nativeParentId":"parent"}`
 	const native = `,"native":{"agentType":"codex","raw":{"id":1}}`
@@ -63,10 +64,14 @@ func TestSessionChatOpenAPISchemas(t *testing.T) {
 		{"history message", history, fmt.Sprintf(`{"events":[{%s}],"syncedEventId":null}`, message), true},
 		{"history replay source", history, fmt.Sprintf(`{"events":[{%s%s}],"syncedEventId":null}`, message, replay), true},
 		{"history live native field", history, fmt.Sprintf(`{"events":[{%s%s}],"syncedEventId":null}`, message, native), false},
+		{"history synthetic session ID", history, fmt.Sprintf(`{"events":[{%s,"sessionId":"demo/review"}],"syncedEventId":null}`, message), false},
 		{"history standalone native event", history, fmt.Sprintf(`{"events":[{%s,"itemId":"message"}],"syncedEventId":null}`, nativeOnly), false},
 		{"history message chunk", history, fmt.Sprintf(`{"events":[{%s}],"syncedEventId":null}`, chunk), false},
 		{"live native message", live, fmt.Sprintf(`{"kind":"event","event":{%s%s}}`, message, native), true},
 		{"live standalone native event", live, fmt.Sprintf(`{"kind":"event","event":{%s%s}}`, nativeOnly, native), true},
+		{"live synthetic session ID", live, fmt.Sprintf(`{"kind":"event","event":{%s,"sessionId":"demo/review"}}`, message), false},
+		{"error without receipt", control, `{"error":{"code":"outcome_unknown","message":"unknown","retryable":false}}`, true},
+		{"error with answer receipt", control, `{"error":{"code":"outcome_unknown","message":"unknown","retryable":false},"receipt":{"interaction":"approval","evidence":{"sent":"yes","accepted":"unknown"}}}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var value any

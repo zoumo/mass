@@ -24,6 +24,8 @@ import (
 
 type sessionPreviewEvent struct {
 	Meta       map[string]map[string]string `json:"_meta,omitempty"`
+	Agent      *events.AgentOrigin          `json:"agent,omitempty"`
+	SessionRef observedSessionRef           `json:"sessionRef"`
 	ID         string                       `json:"id"`
 	Type       string                       `json:"type"`
 	At         time.Time                    `json:"at"`
@@ -232,7 +234,7 @@ func previewSessionMatches(session resource.Session, b sessionpkg.SessionBinding
 }
 
 func previewEventMatches(e events.SessionEvent, b sessionpkg.SessionBinding) bool {
-	return e.Namespace == b.Namespace && e.SessionName == b.Name
+	return eventSessionRef(e) == (observedSessionRef{Namespace: b.Namespace, Name: b.Name})
 }
 
 func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter, sub *client.Subscription, b sessionpkg.SessionBinding, workspace bool) {
@@ -311,7 +313,10 @@ func previewFrame(event events.SessionEvent) sessionPreviewFrame {
 }
 
 func previewIdentity(e events.SessionEvent) sessionPreviewEvent {
-	record := sessionPreviewEvent{ID: e.EventID, Type: e.Type(), At: e.Time, Replayed: e.Replay != nil, ItemID: e.ItemID}
+	record := sessionPreviewEvent{
+		ID: e.EventID, Type: e.Type(), At: e.Time, Replayed: e.Replay != nil, ItemID: e.ItemID,
+		SessionRef: eventSessionRef(e), Agent: e.Agent,
+	}
 	for provider, keys := range map[string][]string{"codex": {"sourceThreadId", "parentThreadId"}, "claude": {"agentId", "parentToolUseId"}} {
 		meta, _ := e.Meta[provider].(map[string]any)
 		for _, key := range keys {
