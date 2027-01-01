@@ -1,16 +1,13 @@
-package transport
+package componentintegration_test
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -19,8 +16,6 @@ import (
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/service"
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 )
 
 type runtimeV7Factory struct {
@@ -77,40 +72,18 @@ func (core *runtimeV7ModelCore) ListModels(_ context.Context, opts agent.ListMod
 	return agent.ModelCatalog{}, nil
 }
 
-func newRuntimeV7Fixture(t *testing.T) (string, *massdtest.FileStores, *runtimeV7Factory) {
+func (core *runtimeV7ModelCore) ReadImportHistory(context.Context, string, runtime.SessionSpec) (runtime.ImportHistory, error) {
+	return runtime.ImportHistory{}, nil
+}
+
+func newRuntimeV7Fixture(t *testing.T) (string, *runtimeV7Factory) {
 	t.Helper()
-	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
-	require.NoError(t, err)
 	factory := &runtimeV7Factory{}
-	registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory})
-	serviceAPI := service.NewWithOptions(stores.Meta, stores.Events, registry, service.Options{})
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		require.NoError(t, serviceAPI.Shutdown(ctx))
-		require.NoError(t, stores.Close())
-	})
-
-	endpoint := serveV7Fixture(t, serviceAPI)
-	return observeV7URL(endpoint), stores, factory
-}
-
-func observeV7URL(endpoint *httptest.Server) string {
-	return "ws" + strings.TrimPrefix(endpoint.URL, "http") + rpcwire.WebSocketPath
-}
-
-func serveV7Fixture(t *testing.T, api API) *httptest.Server {
-	t.Helper()
-	server, err := New(api, Options{WriteTimeout: time.Second, ServerVersion: "test"})
-	require.NoError(t, err)
-	endpoint := httptest.NewServer(server)
-	t.Cleanup(endpoint.Close)
-	t.Cleanup(server.Shutdown)
-	return endpoint
+	return openV7Endpoint(t, "file", map[string]runtime.CoreFactory{"fixture": factory}), factory
 }
 
 func TestRuntimeV7GoClientContract(t *testing.T) {
-	url, stores, factory := newRuntimeV7Fixture(t)
+	url, factory := newRuntimeV7Fixture(t)
 	peer, err := client.New(url, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 1})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, peer.Close()) })
@@ -165,14 +138,15 @@ func TestRuntimeV7GoClientContract(t *testing.T) {
 	require.NoError(t, runtimes.ListRuntimeModels(ctx, "with-models", true, &catalog))
 	require.JSONEq(t, `{"status":"available","models":[]}`, string(catalog))
 	require.EqualValues(t, 1, factory.refreshes.Load())
-	require.NoError(t, runtimes.StopRuntime(ctx, "with-models", nil))
-
-	_, err = stores.Meta.CreateSession(resource.Session{
-		Metadata: resource.Metadata{Namespace: "test", Name: "referencing"},
-		Spec:     resource.SessionSpec{RuntimeRef: "with-models", Archived: true},
-		Status:   resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "native-test", State: "offline"},
-	})
+	ref := resource.SessionRef{Namespace: "test", Name: "referencing"}
+	spec := resource.SessionSpec{RuntimeRef: "with-models", Cwd: "/remote"}
+	imported, err := runtimes.ImportSessionV7(ctx, resource.Metadata{Namespace: ref.Namespace, Name: ref.Name}, spec, "native-test")
 	require.NoError(t, err)
+	require.EqualValues(t, "offline", imported.Status.State)
+	archived, err := runtimes.ArchiveSessionV7(ctx, ref, false)
+	require.NoError(t, err)
+	require.True(t, archived.Spec.Archived)
+	require.NoError(t, runtimes.StopRuntime(ctx, "with-models", nil))
 	err = runtimes.DeleteRuntime(ctx, "with-models")
 	require.ErrorAs(t, err, &operation)
 	require.Equal(t, "operation_rejected", operation.Reason)
@@ -181,7 +155,7 @@ func TestRuntimeV7GoClientContract(t *testing.T) {
 }
 
 func TestRuntimeV7RejectsAmbiguousRequestsBeforeDriver(t *testing.T) {
-	url, _, factory := newRuntimeV7Fixture(t)
+	url, factory := newRuntimeV7Fixture(t)
 	socket, response, err := websocket.DefaultDialer.Dial(url, nil)
 	if response != nil {
 		_ = response.Body.Close()

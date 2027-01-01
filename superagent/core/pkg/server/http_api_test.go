@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 )
 
@@ -62,12 +63,13 @@ func TestSessionChatOpenAPISchemas(t *testing.T) {
 	}{
 		{"empty history", history, `{"events":[],"syncedEventId":null}`, true},
 		{"history message", history, fmt.Sprintf(`{"events":[{%s}],"syncedEventId":null}`, message), true},
-		{"history replay source", history, fmt.Sprintf(`{"events":[{%s%s}],"syncedEventId":null}`, message, replay), true},
+		{"history rejects legacy replay", history, fmt.Sprintf(`{"events":[{%s%s}],"syncedEventId":null}`, message, replay), false},
 		{"history live native field", history, fmt.Sprintf(`{"events":[{%s%s}],"syncedEventId":null}`, message, native), false},
 		{"history synthetic session ID", history, fmt.Sprintf(`{"events":[{%s,"sessionId":"demo/review"}],"syncedEventId":null}`, message), false},
 		{"history standalone native event", history, fmt.Sprintf(`{"events":[{%s,"itemId":"message"}],"syncedEventId":null}`, nativeOnly), false},
 		{"history message chunk", history, fmt.Sprintf(`{"events":[{%s}],"syncedEventId":null}`, chunk), false},
 		{"live native message", live, fmt.Sprintf(`{"kind":"event","event":{%s%s}}`, message, native), true},
+		{"live rejects legacy replay", live, fmt.Sprintf(`{"kind":"event","event":{%s%s}}`, message, replay), false},
 		{"live standalone native event", live, fmt.Sprintf(`{"kind":"event","event":{%s%s}}`, nativeOnly, native), true},
 		{"live synthetic session ID", live, fmt.Sprintf(`{"kind":"event","event":{%s,"sessionId":"demo/review"}}`, message), false},
 		{"error without receipt", control, `{"error":{"code":"outcome_unknown","message":"unknown","retryable":false}}`, true},
@@ -83,6 +85,28 @@ func TestSessionChatOpenAPISchemas(t *testing.T) {
 			} else {
 				require.NotEmpty(t, result.Errors)
 			}
+		})
+	}
+}
+
+func TestSessionChatDoesNotProjectLegacyReplay(t *testing.T) {
+	const fact = `"eventId":"1a67c676-d7c2-4589-90ef-acfd6e26d386","time":"2026-12-14T08:00:00Z","itemId":"message","type":"agent.message","payload":{"messageId":"message","content":[{"type":"text","text":"hello"}]},"agent":{"runtimeName":"legacy-agent","sessionId":"native-id"}`
+	const oldRecord = `{` + fact + `,"namespace":"demo","sessionName":"review","sessionId":"wal-id","replay":{"loadId":"load","nativeRecordId":"record","nativeParentId":"parent"}}`
+	const publicRecord = `{` + fact + `,"sessionRef":{"namespace":"demo","name":"review"}}`
+	var event events.SessionEvent
+	require.NoError(t, events.DecodeSessionEvent([]byte(oldRecord), &event))
+	require.Equal(t, &events.ReplaySource{LoadID: "load", NativeRecordID: "record", NativeParentID: "parent"}, event.Replay)
+	for _, tc := range []struct {
+		name       string
+		projection any
+	}{
+		{"history", projectHistoryEvent(event)},
+		{"live", projectChatEvent(event)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(tc.projection)
+			require.NoError(t, err)
+			require.JSONEq(t, publicRecord, string(data))
 		})
 	}
 }

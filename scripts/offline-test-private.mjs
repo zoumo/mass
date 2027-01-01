@@ -1,20 +1,33 @@
 // Entries use exact repository-relative Go import paths and top-level test names.
 // Delete an entry when a public scenario in the owning test directory replaces it.
 const privateGoTests = [
-  ...[
-    'TestImportNativeV7CodexReadOnlyPages',
-    'TestImportNativeV7ClaudeReadsProjectWithoutProcess',
-    'TestImportV7RPCReservationsAndResume',
-    'TestHandoffThenImportV7RPC',
-  ].map(test => ({
+  {
     package: 'massd/pkg/transport',
-    test,
+    test: 'TestImportNativeV7ClaudeHandoffAfterRestart',
     level: 'Component Integration Testing',
     configuration: 'go-race',
     module: 'MASS v7 native import',
-    privateAccess: 'Mount the isolated v7 import dispatcher and exercise WebSocket, Service, stores and synthetic native sources.',
-    moveWhen: 'The released transport dispatches v7 import.',
-  })),
+    privateAccess: 'Seed legacy metadata and an unclassified WAL prefix before reopening the same stores and using the production transport.',
+    moveWhen: 'A public fixture can provide the same legacy history before restart and assert retained evidence and the first Handoff Prompt.',
+  },
+  {
+    package: 'massd/pkg/transport',
+    test: 'TestImportV7RPCReservationsAndResume',
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'MASS v7 native import',
+    privateAccess: 'Use the package-local RPC connection and controlled Resume fixture to block the first native read while a second connection checks the reservation.',
+    moveWhen: 'A public transport fixture gates the native read and captures Resume recovery with the same overlap, ordering, and call-count assertions.',
+  },
+  {
+    package: 'massd/pkg/transport',
+    test: 'TestHandoffThenImportV7RPC',
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'MASS v7 native import',
+    privateAccess: 'Control source release in the Handoff fixture, inspect the retired route and inject a lost acknowledgment after the WAL append to check cleanup by internal UID.',
+    moveWhen: 'A public Handoff and restart fixture can control source release, inject the storage fault, and verify that both reservations and the failed WAL are discarded.',
+  },
   ...[
     'TestImportDoesNotPublishOnCheckpointAlone',
     'TestImportWriteFailureReleasesBothKeysAndReadsLostCommit',
@@ -29,30 +42,24 @@ const privateGoTests = [
     privateAccess: 'Inspect or fault exact metadata and EventStore boundaries and exercise delayed cleanup against persistent identity.',
     moveWhen: 'A public scenario can inject the same storage failures and verify the same durable outcomes.',
   })),
-  ...[
-    'TestObserveV7Lists',
-    'TestObserveV7HistoryAndSubscriptions',
-  ].map(test => ({
+  {
     package: 'massd/pkg/transport',
-    test,
+    test: 'TestObserveV7Lists',
     level: 'Component Integration Testing',
     configuration: 'go-race',
     module: 'MASS v7 observation RPC',
-    privateAccess: 'Mount the v7 observation dispatcher over WebSocket before the public handshake switches to v7.',
-    moveWhen: 'The released transport dispatches v7 observation methods.',
-  })),
-  ...[
-    'TestRuntimeV7GoClientContract',
-    'TestRuntimeV7RejectsAmbiguousRequestsBeforeDriver',
-  ].map(test => ({
+    privateAccess: 'Seed hidden pending imports at specific sort positions in both metadata authorities before checking pagination through the public WebSocket.',
+    moveWhen: 'A public fixture can hold imports pending on both authorities at the same pagination boundaries.',
+  },
+  {
     package: 'massd/pkg/transport',
-    test,
+    test: 'TestObserveV7HistoryAndSubscriptions',
     level: 'Component Integration Testing',
     configuration: 'go-race',
-    module: 'MASS Runtime v7 RPC',
-    privateAccess: 'Mount the isolated Runtime dispatcher over WebSocket before release cutover.',
-    moveWhen: 'The released transport dispatches v7 Runtime methods.',
-  })),
+    module: 'MASS v7 observation RPC',
+    privateAccess: 'Read the internal UID, update the stored route while subscribers are open, then append and broadcast an old WAL event with private replay coordinates.',
+    moveWhen: 'A public observation fixture can cover the same subscription race, old stored evidence and renamed native binding without inspecting internal identities.',
+  },
   {
     package: 'cmd/massd',
     test: 'TestUnixSocketDaemonAndCLI',

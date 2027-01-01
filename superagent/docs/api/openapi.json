@@ -1300,9 +1300,6 @@
             "additionalProperties": {},
             "type": "object"
           },
-          "replay": {
-            "$ref": "#/components/schemas/ReplaySource"
-          },
           "sessionRef": {
             "$ref": "#/components/schemas/ObservedSessionRef"
           },
@@ -2279,24 +2276,6 @@
           "action",
           "reason",
           "createdAt"
-        ],
-        "type": "object"
-      },
-      "ReplaySource": {
-        "additionalProperties": false,
-        "properties": {
-          "loadId": {
-            "type": "string"
-          },
-          "nativeParentId": {
-            "type": "string"
-          },
-          "nativeRecordId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "loadId"
         ],
         "type": "object"
       },
@@ -4317,9 +4296,6 @@
             "additionalProperties": {},
             "description": "SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded.",
             "type": "object"
-          },
-          "replay": {
-            "$ref": "#/components/schemas/ReplaySource"
           },
           "sessionRef": {
             "$ref": "#/components/schemas/ObservedSessionRef"
