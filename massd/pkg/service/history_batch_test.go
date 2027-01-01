@@ -75,7 +75,16 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			}}
 			svc := NewWithOptions(nil, wrapper, nil, Options{})
 			t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
-			l := &lane{session: resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "demo"}, Status: resource.SessionStatus{SessionID: serviceTestSessionID("native"), NativeID: "native"}}, source: src, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
+			l := &lane{
+				session: resource.Session{
+					Metadata: resource.Metadata{Namespace: "default", Name: "demo"},
+					Spec:     resource.SessionSpec{RuntimeRef: "agent"},
+					Status:   resource.SessionStatus{SessionID: serviceTestSessionID("native"), NativeID: "native"},
+				},
+				source: src,
+				queue:  newDeliveryQueue(laneRetentionCapacity),
+				done:   make(chan struct{}),
+			}
 			run := &runBinding{}
 			svc.mu.Lock()
 			owned, err := svc.sessionBroadcastLocked(l.session)
@@ -84,7 +93,9 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			sub, err := owned.broadcast.Subscribe()
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, sub.Close()) })
+			origin := events.AgentOrigin{RuntimeName: "agent", SessionID: "native"}
 			public := func(e events.SessionEvent) events.SessionEvent {
+				e.Agent = &origin
 				e.SessionID = l.session.Status.SessionID
 				e.ItemID = nativeItemKey("native", e.ItemID)
 				return e
@@ -123,6 +134,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 				e := awaitBatch(t, sub.Events())
 				require.Equal(t, want.EventID, e.EventID)
 				require.Equal(t, want.Native, e.Native)
+				require.Equal(t, &origin, e.Agent)
 			}
 			awaitBatch(t, barrier)
 			require.Equal(t, []events.SessionEvent{public(revision), public(a.WithoutNative())}, awaitBatch(t, calls))
@@ -141,6 +153,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			for i, e := range []events.SessionEvent{revision, b} {
 				require.Equal(t, e.EventID, page.Events[i].EventID)
 				require.Nil(t, page.Events[i].Native)
+				require.Equal(t, &origin, page.Events[i].Agent)
 			}
 			require.Equal(t, revision.EventID, *page.SyncedEventID)
 		})

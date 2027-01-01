@@ -16,6 +16,7 @@ import (
 
 func TestServiceEventStoreRevisionReplay(t *testing.T) {
 	const session = "service-revision-replay"
+	const native = "native-revision-replay"
 	dir := t.TempDir()
 	history, err := eventfile.Open(dir, false)
 	require.NoError(t, err)
@@ -25,7 +26,8 @@ func TestServiceEventStoreRevisionReplay(t *testing.T) {
 	l := &lane{
 		session: resource.Session{
 			Metadata: resource.Metadata{Namespace: "default", Name: "revision"},
-			Status:   resource.SessionStatus{SessionID: session},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent"},
+			Status:   resource.SessionStatus{SessionID: session, NativeID: native},
 		},
 		source: events.NewSource(),
 		queue:  newDeliveryQueue(laneRetentionCapacity),
@@ -41,7 +43,7 @@ func TestServiceEventStoreRevisionReplay(t *testing.T) {
 
 	fact := func(item string, timestamp int64) events.SessionEvent {
 		e, err := events.NewEvent(events.EventBase{
-			EventID: uuid.NewString(), Namespace: "default", SessionName: "revision", SessionID: session,
+			EventID: uuid.NewString(), Namespace: "default", SessionName: "revision", SessionID: native,
 			Time: time.Unix(timestamp, 0).UTC(), ItemID: item,
 		}, events.AgentMessage{MessageID: item, Content: []events.ContentBlock{events.Text("revision")}}, l.source)
 		require.NoError(t, err)
@@ -79,6 +81,9 @@ func TestServiceEventStoreRevisionReplay(t *testing.T) {
 		require.Len(t, page.Events, 2)
 		require.Equal(t, revision.EventID, page.Events[0].EventID)
 		require.Equal(t, second.EventID, page.Events[1].EventID)
+		for _, event := range page.Events {
+			require.Equal(t, &events.AgentOrigin{RuntimeName: "agent", SessionID: native}, event.Agent)
+		}
 		require.Equal(t, &revision.EventID, page.SyncedEventID)
 	}
 	require.NoError(t, history.FlushHistory(session))
