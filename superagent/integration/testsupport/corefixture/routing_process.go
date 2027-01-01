@@ -365,6 +365,11 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 
 func ProxyRPCWithParams(t *testing.T, upstream string, intercept func(string, json.RawMessage, func()) bool, dropped func()) string {
 	t.Helper()
+	return ProxyRPCWithResponses(t, upstream, intercept, dropped, nil)
+}
+
+func ProxyRPCWithResponses(t *testing.T, upstream string, intercept func(string, json.RawMessage, func()) bool, dropped func(), observed func(string, json.RawMessage, json.RawMessage)) string {
+	t.Helper()
 	// Drop a successful WebSocket response after massd has performed the operation.
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers := http.Header{}
@@ -390,6 +395,12 @@ func ProxyRPCWithParams(t *testing.T, upstream string, intercept func(string, js
 		}
 		var mu sync.Mutex
 		dropID := ""
+		type request struct {
+			Method string          `json:"method"`
+			ID     json.RawMessage `json:"id"`
+			Params json.RawMessage `json:"params"`
+		}
+		requests := map[string]request{}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
@@ -399,15 +410,19 @@ func ProxyRPCWithParams(t *testing.T, upstream string, intercept func(string, js
 				if readErr != nil {
 					return
 				}
-				var req struct {
-					Method string          `json:"method"`
-					ID     json.RawMessage `json:"id"`
-					Params json.RawMessage `json:"params"`
-				}
-				if json.Unmarshal(data, &req) == nil && intercept(req.Method, req.Params, func() { _ = down.Close() }) {
-					mu.Lock()
-					dropID = string(req.ID)
-					mu.Unlock()
+				var req request
+				if json.Unmarshal(data, &req) == nil {
+					discard := intercept(req.Method, req.Params, func() { _ = down.Close() })
+					if discard || observed != nil {
+						mu.Lock()
+						if discard {
+							dropID = string(req.ID)
+						}
+						if observed != nil && len(req.ID) > 0 {
+							requests[string(req.ID)] = req
+						}
+						mu.Unlock()
+					}
 				}
 				if up.WriteMessage(kind, data) != nil {
 					return
@@ -425,8 +440,17 @@ func ProxyRPCWithParams(t *testing.T, upstream string, intercept func(string, js
 			}
 			if json.Unmarshal(data, &result) == nil {
 				mu.Lock()
+				var req request
+				var found bool
+				if observed != nil {
+					req, found = requests[string(result.ID)]
+					delete(requests, string(result.ID))
+				}
 				discard := dropID != "" && string(result.ID) == dropID && len(result.Result) > 0
 				mu.Unlock()
+				if found {
+					observed(req.Method, req.Params, data)
+				}
 				if discard {
 					dropped()
 					break

@@ -3,10 +3,13 @@ package core_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,9 +18,11 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -511,64 +516,254 @@ func TestArchivedCompletedIssueFollowUp(t *testing.T) {
 
 func TestSessionChatArchiveBeforePrompt(t *testing.T) {
 	t.Parallel()
+	const promptID, promptText, changedText = "archive-race-user-prompt", "late archive", "different text"
 	for _, lost := range []bool{false, true} {
 		t.Run(fmt.Sprintf("lostReceipt=%t", lost), func(t *testing.T) {
 			boundary := corefixture.NewRouteBoundary(t)
 			boundary.Driver.AllowResume = true
 			var armed atomic.Bool
-			var prompts, resumes atomic.Int32
+			var paused atomic.Bool
 			arrived, release := make(chan struct{}), make(chan struct{})
 			unblock := sync.OnceFunc(func() { close(release) })
 			defer unblock()
-			proxy := corefixture.DropRPCResponse(t, boundary.URL, func(method string) bool {
-				if method == "session/resume" && armed.Load() {
-					resumes.Add(1)
-					return lost
+			inputs := func() map[string][]runtime.Input {
+				boundary.Driver.Mu.Lock()
+				defer boundary.Driver.Mu.Unlock()
+				snapshot := make(map[string][]runtime.Input, len(boundary.Driver.Inputs))
+				for target, dispatched := range boundary.Driver.Inputs {
+					snapshot[target] = slices.Clone(dispatched)
 				}
-				if method != "session/prompt" || !armed.Load() {
+				return snapshot
+			}
+			type checkpoint struct {
+				method string
+				params json.RawMessage
+				reply  json.RawMessage
+				inputs map[string][]runtime.Input
+			}
+			var traceMu sync.Mutex
+			var trace []checkpoint
+			record := func(step checkpoint) {
+				traceMu.Lock()
+				defer traceMu.Unlock()
+				trace = append(trace, step)
+			}
+			traceSnapshot := func() []checkpoint {
+				traceMu.Lock()
+				defer traceMu.Unlock()
+				return slices.Clone(trace)
+			}
+			proxy := corefixture.ProxyRPCWithResponses(t, boundary.URL, func(method string, params json.RawMessage, _ func()) bool {
+				if !armed.Load() {
 					return false
 				}
-				if prompts.Add(1) == 1 {
+				if method == "session/prompt" && paused.CompareAndSwap(false, true) {
+					record(checkpoint{method: "paused session/prompt", params: params, inputs: inputs()})
 					close(arrived)
 					<-release
-					return false
 				}
-				return false
-			}, func() {})
+				return method == "session/resume" && lost
+			}, func() {
+				record(checkpoint{method: "dropped response", inputs: inputs()})
+			}, func(method string, params, response json.RawMessage) {
+				switch method {
+				case "session/archive", "session/unarchive", "session/resume", "session/prompt":
+					if armed.Load() {
+						record(checkpoint{method: method, params: params, reply: response, inputs: inputs()})
+					}
+				}
+			})
 			f, _ := corefixture.EventFixture(t, proxy)
 			p := f.Start()
 			b, _ := workBoundaryIssue(t, f, p)
+			ref := resource.SessionRef{Namespace: b.Namespace, Name: b.Name}
+			mass, err := client.New(proxy, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, mass.Close()) }()
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			before, err := mass.GetSessionV7(ctx, ref)
+			require.NoError(t, err)
+			baseInputs := inputs()
+			chatPath := "/apis/core/v1/session-bindings/" + b.ID + "/chat"
+			type chatResult struct {
+				status int
+				body   []byte
+			}
+			post := func(target map[string]any, message string) chatResult {
+				status, body := corefixture.Request(t, http.MethodPost, p.Endpoint, chatPath, "", map[string]any{
+					"action": "prompt", "promptId": promptID, "text": message, "target": target,
+				})
+				return chatResult{status, body}
+			}
 			armed.Store(true)
-			done := make(chan int, 1)
+			done := make(chan chatResult, 1)
 			go func() {
-				status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/session-bindings/"+b.ID+"/chat", "", map[string]any{"action": "prompt", "text": "late archive", "target": chatFixtureTarget(b)})
-				done <- status
+				defer close(done)
+				done <- post(chatFixtureTarget(b), promptText)
 			}()
 			select {
 			case <-arrived:
 			case <-time.After(6 * time.Second):
 				t.Fatal("missing prompt")
 			}
-			ref := resource.SessionRef{Namespace: b.Namespace, Name: b.Name}
-			_, err := boundary.Svc.ArchiveSession(ref)
+			archived, err := mass.ArchiveSessionV7(ctx, ref)
 			require.NoError(t, err)
 			unblock()
-			status := <-done
-			if lost {
-				require.Equal(t, http.StatusServiceUnavailable, status)
-			} else {
-				require.Equal(t, http.StatusOK, status)
-			}
-			require.EqualValues(t, 1, prompts.Load())
-			require.EqualValues(t, 1, resumes.Load())
-			current, err := boundary.Svc.GetSession(ref)
+			first, completed := <-done
+			require.True(t, completed)
+			firstTrace := traceSnapshot()
+			firstInputs := inputs()
+			current, err := mass.GetSessionV7(ctx, ref)
 			require.NoError(t, err)
-			require.False(t, current.Spec.Archived)
-			require.Equal(t, b.Namespace+"/"+b.Name, current.Metadata.Namespace+"/"+current.Metadata.Name)
-			boundary.Driver.Mu.Lock()
-			defer boundary.Driver.Mu.Unlock()
-			require.Len(t, boundary.Driver.Inputs[boundary.NativeID(t, b.SessionID)], 2)
-			require.Equal(t, "late archive", boundary.Driver.Inputs[boundary.NativeID(t, b.SessionID)][1].Content[0].Text.Text)
+			wrongTarget := chatFixtureTarget(b)
+			wrongTarget["sessionId"] = "wrong-native-target"
+			stale := post(wrongTarget, promptText)
+			staleTrace, staleInputs := traceSnapshot(), inputs()
+			retried := post(chatFixtureTarget(b), promptText)
+			retryInputs := inputs()
+			repeated := post(chatFixtureTarget(b), promptText)
+			repeatInputs := inputs()
+			changed := post(chatFixtureTarget(b), changedText)
+
+			decode := func(data []byte, into any) {
+				t.Helper()
+				require.NoError(t, json.Unmarshal(data, into), "%s", data)
+			}
+			encode := func(value any) string {
+				t.Helper()
+				data, err := json.Marshal(value)
+				require.NoError(t, err)
+				return string(data)
+			}
+			type promptFailure struct {
+				Code    string                `json:"code"`
+				Reason  string                `json:"reason"`
+				Receipt rpcwire.PromptReceipt `json:"receipt"`
+			}
+			response := func(step checkpoint) (json.RawMessage, *promptFailure) {
+				t.Helper()
+				var reply struct {
+					Result json.RawMessage `json:"result"`
+					Error  *struct {
+						Data promptFailure `json:"data"`
+					} `json:"error"`
+				}
+				decode(step.reply, &reply)
+				if reply.Error != nil {
+					require.Empty(t, reply.Result)
+					return nil, &reply.Error.Data
+				}
+				return reply.Result, nil
+			}
+			wireRef := rpcwire.SessionRefV7{Namespace: ref.Namespace, Name: ref.Name}
+			lifecycleParams := encode(map[string]any{"sessionRef": wireRef})
+			userContent := []events.ContentBlock{events.Text(promptText)}
+			promptParams := func(content []events.ContentBlock) string {
+				return encode(map[string]any{
+					"sessionRef": wireRef, "promptId": promptID, "content": content,
+					"precondition": rpcwire.PromptPrecondition{Namespace: ref.Namespace, Name: ref.Name, Agent: before.Status.Agent},
+				})
+			}
+			require.False(t, before.Spec.Archived)
+			require.NotEqual(t, events.SessionState("offline"), before.Status.State)
+			native := before.Status.Agent.SessionID
+			require.NotEmpty(t, native)
+			require.Equal(t, b.SessionID, native)
+			require.Len(t, baseInputs[native], 1)
+			initial := baseInputs[native][0]
+			require.Equal(t, agent.UserInputPurposeInternal, initial.Purpose)
+			require.NotEmpty(t, initial.InputID)
+			require.NotEqual(t, promptID, initial.InputID)
+			require.Contains(t, encode(initial.Content), "Original input work-boundary")
+			deliveredInputs := maps.Clone(baseInputs)
+			deliveredInputs[native] = []runtime.Input{initial, {InputID: promptID, Purpose: agent.UserInputPurposeUser, Content: userContent}}
+			require.Equal(t, deliveredInputs, inputs(), "only one user input at the original native target")
+
+			methods := make([]string, 0, len(firstTrace))
+			for _, step := range firstTrace {
+				methods = append(methods, step.method)
+			}
+			lastMethod := "session/prompt"
+			if lost {
+				lastMethod = "dropped response"
+			}
+			require.Equal(t, []string{"paused session/prompt", "session/archive", "session/prompt", "session/resume", lastMethod}, methods)
+			for _, step := range firstTrace[:4] {
+				require.Equal(t, baseInputs, step.inputs, "%s must not send a native input", step.method)
+			}
+			require.JSONEq(t, promptParams(userContent), string(firstTrace[0].params))
+			require.JSONEq(t, lifecycleParams, string(firstTrace[1].params))
+			require.True(t, archived.Spec.Archived)
+			require.Equal(t, events.SessionState("offline"), archived.Status.State)
+			require.Equal(t, before.Status.Agent, archived.Status.Agent)
+			require.JSONEq(t, promptParams(userContent), string(firstTrace[2].params))
+			_, rejection := response(firstTrace[2])
+			noDispatch := rpcwire.PromptReceipt{PromptID: promptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown}}
+			require.Equal(t, &promptFailure{Code: "conflict", Reason: "session_resume_required", Receipt: noDispatch}, rejection)
+			require.JSONEq(t, lifecycleParams, string(firstTrace[3].params))
+			resumeResult, resumeFailure := response(firstTrace[3])
+			require.Nil(t, resumeFailure)
+			var resumed rpcwire.SessionV7
+			decode(resumeResult, &resumed)
+			for _, snapshot := range []rpcwire.SessionV7{resumed, current} {
+				require.Equal(t, wireRef.Namespace, snapshot.Metadata.Namespace)
+				require.Equal(t, wireRef.Name, snapshot.Metadata.Name)
+				require.Equal(t, before.Status.Agent, snapshot.Status.Agent)
+				require.False(t, snapshot.Spec.Archived)
+				require.NotEqual(t, events.SessionState("offline"), snapshot.Status.State)
+			}
+
+			accepted := rpcwire.PromptReceipt{PromptID: promptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}, Submission: "start"}
+			requireSuccess := func(result chatResult) {
+				t.Helper()
+				require.Equal(t, http.StatusOK, result.status, "%s", result.body)
+				require.JSONEq(t, encode(accepted), string(result.body))
+			}
+			if lost {
+				errorCode(t, first.status, first.body, http.StatusServiceUnavailable, "outcome_unknown")
+				var failure struct {
+					Receipt  rpcwire.PromptReceipt `json:"receipt"`
+					PromptID string                `json:"promptId"`
+				}
+				decode(first.body, &failure)
+				require.Equal(t, rejection.Receipt, failure.Receipt)
+				require.Empty(t, failure.PromptID)
+				require.Equal(t, baseInputs, firstTrace[4].inputs)
+				require.Equal(t, baseInputs, firstInputs, "do not submit a new prompt after the Resume response is lost")
+			} else {
+				requireSuccess(first)
+				require.JSONEq(t, promptParams(userContent), string(firstTrace[4].params))
+				result, failure := response(firstTrace[4])
+				require.Nil(t, failure)
+				require.JSONEq(t, encode(accepted), string(result))
+				require.Equal(t, deliveredInputs, firstTrace[4].inputs)
+				require.Equal(t, deliveredInputs, firstInputs)
+			}
+			errorCode(t, stale.status, stale.body, http.StatusConflict, "conflict")
+			require.Equal(t, firstTrace, staleTrace, "a stale target must not reach MASS")
+			require.Equal(t, firstInputs, staleInputs)
+
+			requireSuccess(retried)
+			require.Equal(t, deliveredInputs, retryInputs, "only a confirmed target may get the input on explicit retry")
+			requireSuccess(repeated)
+			require.Equal(t, retryInputs, repeatInputs, "same ID and content must not dispatch again")
+			errorCode(t, changed.status, changed.body, http.StatusConflict, "conflict")
+			retries := traceSnapshot()[len(firstTrace):]
+			require.Len(t, retries, 3)
+			for _, step := range retries {
+				require.Equal(t, "session/prompt", step.method)
+				require.Equal(t, deliveredInputs, step.inputs)
+			}
+			for _, step := range retries[:2] {
+				require.JSONEq(t, promptParams(userContent), string(step.params))
+				result, failure := response(step)
+				require.Nil(t, failure)
+				require.JSONEq(t, encode(accepted), string(result))
+			}
+			require.JSONEq(t, promptParams([]events.ContentBlock{events.Text(changedText)}), string(retries[2].params))
+			_, changedFailure := response(retries[2])
+			require.Equal(t, &promptFailure{Code: "conflict", Reason: "input_identity_conflict", Receipt: noDispatch}, changedFailure)
 		})
 	}
 }
