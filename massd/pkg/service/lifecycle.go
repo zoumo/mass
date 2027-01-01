@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 	"go.opentelemetry.io/otel/attribute"
@@ -1332,6 +1334,43 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	if err != nil {
 		return resource.SessionTransition{Session: r}, err
 	}
+	return s.resumeSessionSnapshot(ctx, r, options)
+}
+
+func (s *Service) ResumeSessionV7(ctx context.Context, ref resource.SessionRef, options resource.SessionResumeV7) (resource.Session, error) {
+	rotation := options.CredentialRotation
+	if ref.SessionID != "" {
+		return resource.Session{}, runtime.InvalidArgument("internal Session ID is not a v7 reference")
+	}
+	if rotation != nil && (ref.NativeID != "" || options.SystemPrompt != nil) {
+		return resource.Session{}, runtime.InvalidArgument("credential rotation requires a permanent Session name and excludes systemPrompt")
+	}
+	if err := ctx.Err(); err != nil {
+		return resource.Session{}, err
+	}
+	snapshot, err := s.readSession(ref)
+	if err != nil {
+		return resource.Session{}, err
+	}
+	var resume resource.SessionResume
+	if options.SystemPrompt != nil {
+		prompt := *options.SystemPrompt
+		if !utf8.ValidString(prompt) || strings.ContainsRune(prompt, 0) {
+			return resource.Session{}, runtime.InvalidArgument("invalid systemPrompt")
+		}
+		resume.SystemPrompt = &prompt
+	}
+	if rotation != nil {
+		resume.CredentialRotation = &resource.CredentialRotation{
+			SessionUID: snapshot.Metadata.UID, ResourceVersion: rotation.ResourceVersion,
+			PreviousPath: rotation.PreviousPath, Previous: rotation.Previous, Next: rotation.Next,
+		}
+	}
+	result, err := s.resumeSessionSnapshot(ctx, snapshot, resume)
+	return result.Session, err
+}
+
+func (s *Service) resumeSessionSnapshot(ctx context.Context, r resource.Session, options resource.SessionResume) (resource.SessionTransition, error) {
 	id := r.Status.SessionID
 	if options.Prompt != nil {
 		if result, known, err := s.resumeKnownInput(r, options.Prompt); known || err != nil {
@@ -1357,6 +1396,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	}
 	attempt := s.resumes[id]
 	var result resource.SessionTransition
+	var err error
 	if attempt != nil {
 		s.mu.Unlock()
 		if attempt.rotating || options.CredentialRotation != nil {

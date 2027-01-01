@@ -159,6 +159,18 @@ const privateGoTests = [
     privateAccess: 'Mount the isolated v7 Prompt dispatcher over WebSocket before wire cutover.',
     moveWhen: 'The public v7 WebSocket runs the same Prompt and recovery assertions.',
   })),
+  ...[
+    'TestSessionV7LifecycleDoesNotSend',
+    'TestSessionV7CredentialRotation',
+  ].map(test => ({
+    package: 'massd/pkg/transport',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'massd v7 Session lifecycle',
+    privateAccess: 'Mount the isolated v7 Session dispatcher over WebSocket before wire cutover.',
+    moveWhen: 'The public v7 WebSocket runs the same create, resume and rotation assertions.',
+  })),
 ]
 
 export { privateGoTests }

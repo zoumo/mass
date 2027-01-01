@@ -269,6 +269,18 @@ type SessionResume struct {
 	Prompt       *runtime.Input `json:"prompt,omitempty"`
 }
 
+type CredentialRotationV7 struct {
+	ResourceVersion string            `json:"resourceVersion"`
+	PreviousPath    string            `json:"previousPath"`
+	Previous        CredentialBinding `json:"previous"`
+	Next            CredentialBinding `json:"next"`
+}
+
+type SessionResumeV7 struct {
+	SystemPrompt       *string               `json:"systemPrompt,omitempty"`
+	CredentialRotation *CredentialRotationV7 `json:"credentialRotation,omitempty"`
+}
+
 type SessionWarning struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`

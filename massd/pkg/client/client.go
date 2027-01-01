@@ -265,6 +265,10 @@ func (c *Client) callWith(ctx context.Context, method string, params, out any, w
 				switch method {
 				case "session/inject", "session/cancel":
 					target = out
+				case "session/prompt":
+					if receipt, ok := out.(*rpcwire.PromptReceipt); ok {
+						target = receipt
+					}
 				case "session/setConfig":
 					if updated, ok := out.(*resource.ConfigUpdated); ok {
 						target = &updated.Receipt

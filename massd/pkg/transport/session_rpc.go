@@ -647,13 +647,21 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, resource.Se
 		input.CredentialRotation = &rotation
 	}
 	if len(params.SystemPrompt) != 0 {
-		prompt, err := decodeJSONString(params.SystemPrompt)
-		if err != nil || !utf8.Valid(params.SystemPrompt) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(params.SystemPrompt)) {
-			return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
+		prompt, err := decodeSessionSystemPrompt(params.SystemPrompt)
+		if err != nil {
+			return resource.SessionRef{}, resource.SessionResume{}, err
 		}
 		input.SystemPrompt = &prompt
 	}
 	return ref, input, nil
+}
+
+func decodeSessionSystemPrompt(raw json.RawMessage) (string, error) {
+	prompt, err := decodeJSONString(raw)
+	if err != nil || !utf8.Valid(raw) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(raw)) {
+		return "", errInvalidRPCParams
+	}
+	return prompt, nil
 }
 
 func decodeSessionQuery(raw *json.RawMessage) (resource.SessionQuery, error) {

@@ -105,10 +105,17 @@ func resourceTable(w io.Writer, items []any, runtimeResource bool) error {
 		s, _ := v["status"].(map[string]any)
 		spec, _ := v["spec"].(map[string]any)
 		ref := field(spec, "runtimeRef")
+		id := field(s, "sessionId")
+		if agent, ok := s["agent"].(map[string]any); ok {
+			id = field(agent, "sessionId")
+		}
+		if named, ok := ref.(map[string]any); ok {
+			ref = field(named, "name")
+		}
 		if ref == "-" {
 			ref = field(spec, "type")
 		}
-		if _, err := fmt.Fprintf(t, "%v\t%v\t%v\t%v\t%v\t%v\n", field(m, "name"), field(m, "namespace"), field(s, "sessionId"), ref, field(s, "state"), field(spec, "archived")); err != nil {
+		if _, err := fmt.Fprintf(t, "%v\t%v\t%v\t%v\t%v\t%v\n", field(m, "name"), field(m, "namespace"), id, ref, field(s, "state"), field(spec, "archived")); err != nil {
 			return err
 		}
 	}

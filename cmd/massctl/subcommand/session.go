@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -101,7 +102,10 @@ func (o *options) sessionCommands() *cobra.Command {
 			_ = cmd.MarkFlagRequired("to")
 		}
 		if action == "resume" {
-			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Inspect promptError and promptReceipt with -o json. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
+			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
+			if !o.v7 {
+				cmd.Long += " Inspect promptError and promptReceipt with -o json."
+			}
 			cmd.Flags().StringVar(&systemPrompt, "system-prompt", "", "Additional instructions for this attachment (empty clears them)")
 		}
 
@@ -159,13 +163,18 @@ func (o *options) sessionCommands() *cobra.Command {
 				if cmd.Flags().Changed("namespace") {
 					ref = resource.SessionRef{Namespace: namespace, Name: args[0]}
 				} else {
-					ref = resource.SessionRef{SessionID: args[0]}
+					if o.v7 && (action == "resume" || action == "prompt") {
+						ref = resource.SessionRef{NativeID: args[0]}
+					} else {
+						ref = resource.SessionRef{SessionID: args[0]}
+					}
 				}
 			}
 			if systemFile == "-" && inputFile == "-" {
 				return invalid("Only one file may read stdin")
 			}
 			isTransition := action == "resume" || action == "handoff"
+			strictInputID := isTransition || o.v7 && action == "create"
 			var initial *runtime.Input
 			if cmd.Flags().Changed("text") {
 				initial = &runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
@@ -180,7 +189,7 @@ func (o *options) sessionCommands() *cobra.Command {
 					ExplicitID transitionInputID `json:"inputId"`
 				}
 				target := any(&input.Input)
-				if isTransition {
+				if strictInputID {
 					target = &input
 				}
 				decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -191,31 +200,35 @@ func (o *options) sessionCommands() *cobra.Command {
 				if decoder.Decode(new(any)) != io.EOF {
 					return invalid("Expected one SessionInput JSON value")
 				}
-				if isTransition {
+				if strictInputID {
 					input.InputID = string(input.ExplicitID)
 				}
 				initial = &input.Input
 			}
 			if action == "create" || isTransition {
-				hasInputID := inputID != "" || isTransition && cmd.Flags().Changed("input-id")
+				hasInputID := inputID != "" || strictInputID && cmd.Flags().Changed("input-id")
 				if initial == nil && hasInputID {
 					return invalid("--input-id requires input")
 				}
 				if initial != nil {
 					if hasInputID {
-						if isTransition && !runtime.ValidInputID(inputID) {
+						if strictInputID && !runtime.ValidInputID(inputID) {
 							return invalid("Invalid SessionInput")
 						}
 						initial.InputID = inputID
 					}
-					if action == "create" {
+					if action == "create" || o.v7 && action == "resume" {
 						*initial = initial.WithID()
 					}
 					if err := runtime.ValidateInput(*initial); err != nil {
 						return invalid("Invalid SessionInput")
 					}
 					if initial.InputID != "" {
-						fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", initial.InputID)
+						idLabel := "inputId:"
+						if o.v7 && action != "handoff" {
+							idLabel = "promptId:"
+						}
+						fmt.Fprintln(cmd.ErrOrStderr(), idLabel, initial.InputID)
 					}
 				}
 			}
@@ -275,6 +288,11 @@ func (o *options) sessionCommands() *cobra.Command {
 				}
 				v := resource.Session{Metadata: resource.Metadata{Namespace: namespace, Name: args[0]}, Spec: resource.SessionSpec{RuntimeRef: runtimeRef, SessionSpec: runtime.SessionSpec{Config: config, Cwd: cwd, SystemPrompt: systemPrompt, AdditionalDirs: dirs, Tools: options.Tools, MCPServers: options.MCPServers}}}
 
+				if o.v7 {
+					return o.runSessionLifecycleV7(cmd, "session.create", initial, func(ctx context.Context) (rpcwire.SessionV7, error) {
+						return o.client.CreateSessionV7(ctx, v)
+					})
+				}
 				if initial != nil {
 					copyInput, err := runtime.CopyInput(*initial)
 					if err != nil {
@@ -321,9 +339,18 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "inject":
 				call = func(ctx context.Context, out any) error { return o.client.Inject(ctx, ref, *initial, out) }
 			case "prompt":
+				if o.v7 && cmd.Flags().Changed("input-id") && !runtime.ValidInputID(inputID) {
+					return invalid("Invalid prompt ID")
+				}
 				input := (runtime.Input{InputID: inputID, Content: []events.ContentBlock{events.Text(text)}}).WithID()
 				if err := runtime.ValidateInput(input); err != nil {
 					return invalid("Invalid SessionInput")
+				}
+				if o.v7 {
+					fmt.Fprintln(cmd.ErrOrStderr(), "promptId:", input.InputID)
+					return o.runSessionPromptV7(cmd, cmd.OutOrStdout(), func(ctx context.Context) (rpcwire.PromptReceipt, error) {
+						return o.client.SendPromptV7(ctx, ref, input, nil)
+					})
 				}
 				fmt.Fprintln(cmd.ErrOrStderr(), "inputId:", input.InputID)
 				call = func(ctx context.Context, out any) error {
@@ -340,6 +367,15 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
 			case "handoff", "resume":
+				if o.v7 && action == "resume" {
+					var options resource.SessionResumeV7
+					if cmd.Flags().Changed("system-prompt") {
+						options.SystemPrompt = &systemPrompt
+					}
+					return o.runSessionLifecycleV7(cmd, "session.resume", initial, func(ctx context.Context) (rpcwire.SessionV7, error) {
+						return o.client.ResumeSessionV7(ctx, ref, options)
+					})
+				}
 				var result resource.SessionTransition
 				if action == "handoff" {
 					options := resource.SessionHandoff{
@@ -380,6 +416,49 @@ func (o *options) sessionCommands() *cobra.Command {
 		root.AddCommand(cmd)
 	}
 	return root
+}
+
+func (o *options) runSessionLifecycleV7(cmd *cobra.Command, operation string, input *runtime.Input, open func(context.Context) (rpcwire.SessionV7, error)) error {
+	var snapshot rpcwire.SessionV7
+	if err := o.request(cmd, operation, func(ctx context.Context, _ any) error {
+		var err error
+		snapshot, err = open(ctx)
+		return err
+	}, nil); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	if err := o.print(cmd.OutOrStdout(), raw, false); err != nil || input == nil {
+		return err
+	}
+	err = o.runSessionPromptV7(cmd, cmd.ErrOrStderr(), func(ctx context.Context) (rpcwire.PromptReceipt, error) {
+		return o.client.SendPromptFromSessionV7(ctx, snapshot, *input)
+	})
+	if err != nil {
+		fmt.Fprintln(cmd.ErrOrStderr(), "The Session is already open. Inspect the prompt result and target before retrying only the prompt.")
+	}
+	return err
+}
+
+func (o *options) runSessionPromptV7(cmd *cobra.Command, output io.Writer, send func(context.Context) (rpcwire.PromptReceipt, error)) error {
+	var receipt rpcwire.PromptReceipt
+	err := o.request(cmd, "session.prompt", func(ctx context.Context, _ any) error {
+		var sendErr error
+		receipt, sendErr = send(ctx)
+		return sendErr
+	}, nil)
+	if err != nil {
+		output = cmd.ErrOrStderr()
+	}
+	if receipt.PromptID != "" {
+		if printErr := json.NewEncoder(output).Encode(receipt); printErr != nil && err == nil {
+			return printErr
+		}
+	}
+	return err
 }
 
 func (o *options) printSessionTransition(cmd *cobra.Command, result resource.SessionTransition, prompt *runtime.Input, operation string) error {

@@ -100,17 +100,8 @@ func (c *Client) CreateSession(ctx context.Context, v resource.Session, out any)
 
 // CreateSessionWithInput sends a prepared input and preserves its receipt.
 func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionCreateInput, out any) error {
-	if v.Spec.Archived {
-		return invalid()
-	}
-	if err := v.Spec.Config.Validate(); err != nil {
-		return invalid()
-	}
-	if title, present := v.Metadata.Annotations[resource.SessionTitleAnnotation]; present && resource.ValidateSessionTitle(title) != nil {
-		return invalid()
-	}
-	if resource.ValidateLabels(v.Metadata.Labels) != nil {
-		return invalid()
+	if err := validateSessionCreate(v.Metadata, v.Spec); err != nil {
+		return err
 	}
 	var initial *runtime.Input
 	if v.InitialInput != nil {
@@ -128,6 +119,22 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 		Spec:         sessionCreateSpec{SessionSpec: v.Spec.SessionSpec, RuntimeRef: v.Spec.RuntimeRef},
 		InitialInput: initial,
 	}}, out)
+}
+
+func validateSessionCreate(metadata resource.Metadata, spec resource.SessionSpec) error {
+	if spec.Archived {
+		return invalid()
+	}
+	if err := spec.Config.Validate(); err != nil {
+		return invalid()
+	}
+	if title, present := metadata.Annotations[resource.SessionTitleAnnotation]; present && resource.ValidateSessionTitle(title) != nil {
+		return invalid()
+	}
+	if resource.ValidateLabels(metadata.Labels) != nil {
+		return invalid()
+	}
+	return nil
 }
 
 // GetSession resolves one explicit SessionRef without fallback or escaping.

@@ -44,7 +44,7 @@ type options struct {
 	writeTimeout      time.Duration
 	subscriptionQueue int
 	client            *client.Client
-	runtimeV7         bool
+	v7                bool
 }
 
 // Run executes one command. It writes results to stdout and diagnostics to stderr.

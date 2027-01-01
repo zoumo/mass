@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -26,6 +27,14 @@ func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage
 			return nil, true, err
 		}
 		call = func(ctx context.Context) (resource.Session, error) { return c.api.CreateSession(ctx, session) }
+	case "session/resume":
+		ref, options, err := decodeSessionV7Resume(raw)
+		if err != nil {
+			return nil, true, err
+		}
+		call = func(ctx context.Context) (resource.Session, error) {
+			return c.api.ResumeSessionV7(ctx, ref, options)
+		}
 	case "session/get", "session/unarchive":
 		var params sessionRefV7Params
 		if decodeFixedObject(raw, &params) != nil {
@@ -91,6 +100,40 @@ func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage
 		}
 		return rpcwire.NewSessionV7(session), nil
 	}, true, nil
+}
+
+func decodeSessionV7Resume(raw *json.RawMessage) (resource.SessionRef, resource.SessionResumeV7, error) {
+	var params struct {
+		sessionRefV7Params
+		SystemPrompt       json.RawMessage `json:"systemPrompt"`
+		CredentialRotation json.RawMessage `json:"credentialRotation"`
+	}
+	var options resource.SessionResumeV7
+	if decodeFixedObject(raw, &params) != nil {
+		return resource.SessionRef{}, options, errInvalidRPCParams
+	}
+	ref, err := decodeSessionV7Ref(params.SessionRef)
+	if err != nil {
+		return resource.SessionRef{}, options, err
+	}
+	if len(params.SystemPrompt) != 0 {
+		prompt, err := decodeSessionSystemPrompt(params.SystemPrompt)
+		if err != nil || strings.ContainsRune(prompt, 0) {
+			return resource.SessionRef{}, options, errInvalidRPCParams
+		}
+		options.SystemPrompt = &prompt
+	}
+	if len(params.CredentialRotation) != 0 {
+		var rotation resource.CredentialRotationV7
+		if ref.NativeID != "" || options.SystemPrompt != nil || decodeFixedObject(&params.CredentialRotation, &rotation) != nil ||
+			rotation.ResourceVersion == "" || rotation.PreviousPath == "" ||
+			rotation.Previous.ID == "" || rotation.Previous.Generation < 1 ||
+			rotation.Next.ID == "" || rotation.Next.Generation < 1 {
+			return resource.SessionRef{}, options, errInvalidRPCParams
+		}
+		options.CredentialRotation = &rotation
+	}
+	return ref, options, nil
 }
 
 func decodeSessionV7Ref(raw json.RawMessage) (resource.SessionRef, error) {

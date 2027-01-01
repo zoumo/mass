@@ -67,6 +67,18 @@ model Session {
   status: SessionStatus;
 }
 
+/** 离线凭据轮换；身份由 sessionRef 的永久名称提供，不接受内部 UID。 */
+model SessionCredentialRotation {
+  @minLength(1)
+  resourceVersion: string;
+
+  @minLength(1)
+  previousPath: string;
+
+  previous: CredentialBinding;
+  next: CredentialBinding;
+}
+
 /** v7 身份及生命周期方法。命名参数直接映射为 params 对象。 */
 interface SessionIdentityMethods {
   /** 不接收或派发业务输入。 */
@@ -75,6 +87,16 @@ interface SessionIdentityMethods {
     spec: SessionCreateSpec,
   ): Session;
   `session/get`(sessionRef: SessionRef): Session;
+  /** 不派发或重放输入。普通恢复可复用在线附着；新附着须恢复原生 ID。 */
+  `session/resume`(
+    sessionRef: SessionRef,
+
+    /** 仅实际打开时覆盖追加指令；省略使用保存值，空串清空本次追加值。 */
+    systemPrompt?: string,
+
+    /** 仅按永久名称调用，且与 systemPrompt 互斥。 */
+    credentialRotation?: SessionCredentialRotation,
+  ): Session;
   `session/close`(
     sessionRef: SessionRef,
     precondition?: SessionClosePrecondition,
