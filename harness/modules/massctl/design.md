@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T01:41:19+08:00"
+  at: "2027-01-01T20:46:51+08:00"
 ---
 
 # massctl 模块设计
@@ -163,7 +163,9 @@ prompt 的 --text 值直接作为文本，不解释为文件路径或 JSON。缺
 
 stdout 只承载结果，stderr 承载错误、订阅 ready 和诊断。JSON 模式下错误以 OperationError 结构输出到 stderr，保留 code/reason/message；本地参数和文件错误也需有稳定分类，具体取值待定。错误不依赖解析 message 来分类。
 
-当 `session resume` 恢复成功而[显式输入](../service/session.md#恢复后的显式输入)失败或结果未知时，stdout 仍输出已恢复的 Session。`-o json` 保留 `session`、`promptError` 和已有的 `promptReceipt`。命令向 stderr 报告输入错误并以 1 退出。仅核对连接时省略输入。
+在 v6 绑定中，当 `session resume` 恢复成功而[显式输入](../service/session.md#恢复后的显式输入)失败或结果未知时，stdout 仍输出已恢复的 Session。`-o json` 保留 `session`、`promptError` 和已有的 `promptReceipt`。命令向 stderr 报告输入错误并以 1 退出。仅核对连接时省略输入。
+
+[v7 创建与恢复](../../bindings/jsonrpc.md#v7-创建与恢复)不接受首问。CLI 的 `--text` 或 `--input-file` 仅在调用侧编排：先完成并输出独立的 Session，再从同一 idle 快照取永久名称与原生目标，发一次带固定 ID 的 Prompt。已有回执独立写 stderr，失败或结果未知时非零退出，保留 Session 输出，不回滚或重新执行生命周期。未指定输入时仅执行生命周期，不发 prompt。
 
 输入成功只表示回执定义的接受证据，保留 acceptance 中缺失、false、true 的区别；取消确认不表示工作已经结束。人类输出不能把这些回执显示为“任务完成”。
 

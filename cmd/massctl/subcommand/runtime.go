@@ -121,7 +121,7 @@ func (o *options) runtimeCommands() *cobra.Command {
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
 			runtimes := o.client.Runtime()
-			if o.runtimeV7 {
+			if o.v7 {
 				runtimes = o.client.RuntimeV7()
 			}
 			name := ""

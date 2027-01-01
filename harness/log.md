@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+- [TypeSpec v0.3.60](typespec/README.md)：[v7 创建与恢复](bindings/jsonrpc.md#v7-创建与恢复)只返回 Session，不接收首问。凭据轮换按永久名称和资源版本保护，不暴露 UID。需要发问的 Go 与 massctl 调用方从同一就绪快照构造独立 Prompt 前置条件。不改变 v6 握手。
+
 - [TypeSpec v0.3.59](typespec/README.md)：[v7 列表、历史与订阅](bindings/jsonrpc.md#v7-列表历史与订阅)统一顶层分页，导入占位不参与可见分页；历史游标和通知无内部 Session UID，双引用订阅绑定稳定名称身份，事件保留产生时的 Agent 来源。
 
 - [TypeSpec v0.3.58](typespec/README.md)：[v7 独立 Prompt](bindings/jsonrpc.md#v7-独立-prompt) 使用扁平参数和可选双目标前置条件。复用私有输入账本，以内部 Session 身份和 prompt ID 去重；三态发送与接纳证据进入成功或错误回执，不提供证据查询。不改变 v6 握手或数据库结构。

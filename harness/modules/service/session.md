@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:26:38+08:00"
+  at: "2027-01-01T20:46:51+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -73,13 +73,15 @@ SDK 自愈期间保留原对象、来源和订阅，不生成 recovering 状态�
 4. 收到真实原生 ID 和能力后，校验 ID 并持久提交 S、原生 ID、Runtime UID 及资源配置。原子检查名称、S 及同库非空原生号唯一性。原生号跨 Runtime 排重，离线和归档记录仍占号。冲突只清理本次取得的资源，不覆盖原记录。
 5. 保存成功后接管早到事件，开放在线操作并公开会话成功。原生连接建立不等于已经完成这一步。
 
-会话创建不隐式发送输入。SessionCreate 可显式提供顶层 initialInput，使用既有 SessionInput 语义。输入内容与 provider 支持在原生打开或提交前校验并快照；显式空输入拒绝，省略则零提交。initialInput 不属于 SessionSpec 或持久资源，resume/load/restart 绝不重放。
+会话创建不隐式发送输入。[v7 创建与恢复](../../bindings/jsonrpc.md#v7-创建与恢复)不接收输入或组合回执。创建与恢复沿用先验证并提交绑定、再返回实际快照的顺序，正常就绪状态为 idle。恢复不查看输入回执来决定是否重开；关闭后仍使用原生 ID。需要紧接着发问时，调用者从同一成功快照保留永久名称和原生目标，按[独立 Prompt](#v7-prompt-去重与恢复)发送。如果发送失败或结果未知，不重新创建或恢复。
 
-`SessionCreate.metadata.annotations` 随 Session 持久保存。若包含有效的 `session.title`，Service 在提交后用同一在线附着尝试设置标题。不保证标题写入先于 `initialInput`。原生标题写入失败不改变创建结果或输入回执，不触发创建补偿。
+v6 SessionCreate 可显式提供顶层 initialInput，使用既有 SessionInput 语义。输入内容与 provider 支持在原生打开或提交前校验并快照；显式空输入拒绝，省略则零提交。initialInput 不属于 SessionSpec 或持久资源，resume/load/restart 绝不重放。
 
-SDK 空开且 S 提交后，原 create 所有者通过同一附着派发显式输入。早到事实在有界缓冲中保持原来源和顺序。未知来源的事件不能修改当前前台状态，有待回答的权限请求必须保留原生身份。[SDK 打开与身份确认](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#core-接口)
+`SessionCreate.metadata.annotations` 随 Session 持久保存。若包含有效的 `session.title`，Service 在提交后用同一在线附着尝试设置标题。在 v6 中，不保证标题写入先于 `initialInput`。原生标题写入失败不改变创建结果或输入回执，不触发创建补偿。
 
-创建成功返回 SessionCreated：Session 与显式输入的 `initialInputReceipt`，输入失败另带 `initialInputError`，已提交的 S 不撤销。回执采用 [SDK 输入证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，并携带 MASS 输入 ID。回执不属于公开资源的持久字段。持久身份提交先于历史与实时订阅发布；资源和事件存储不是跨存储事务，创建成功不保证早到历史已全部落盘。
+v6 的显式创建输入只在 SDK 空开且 S 提交后，由原 create 所有者通过同一附着派发。早到事实在有界缓冲中保持原来源和顺序。未知来源的事件不能修改当前前台状态，有待回答的权限请求必须保留原生身份。[SDK 打开与身份确认](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#core-接口)
+
+v6 创建成功返回 SessionCreated：Session 与显式输入的 `initialInputReceipt`，输入失败另带 `initialInputError`，已提交的 S 不撤销。回执采用 [SDK 输入证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，并携带 MASS 输入 ID。回执不属于公开资源的持久字段。持久身份提交先于历史与实时订阅发布；资源和事件存储不是跨存储事务，创建成功不保证早到历史已全部落盘。
 
 资源提交失败不派发显式输入。调用者断开和 Stop 只结算原所有者的资源与事实，不撤销已发生的业务副作用、不盲目重发、不停止健康共享 Runtime。查询持久身份和历史仅提供已有证据，不提供 create 本身的幂等重试保证。
 
@@ -257,7 +259,7 @@ sendPrompt 与 inject 共用输入准入。派发返回后，即使结果未知�
 
 ### 离线凭据轮换
 
-调用者按 sessionId 提交 `credentialRotation`，禁止同时指定 `systemPrompt` 或 `prompt`，同时给出 Session UID、resourceVersion、原绝对路径和前后两代绑定 ID 与正整数代次。绑定 ID 必须不同，代次严格递增，允许跳过尚未接管的绑定。只有 `offline` 且身份、版本和原引用全部匹配才允许轮换。在线轮换和前置条件冲突返回 conflict，普通在线恢复保留当前配置。轮换独占本次打开。轮换与其他恢复并发时，后到的调用返回 conflict。
+v7 调用者按永久名称提交 `credentialRotation`；Service 从该快照取得内部身份，调用者不能提供 UID 或改用可能换绑的原生 ID。v6 仍要求按内部 sessionId 调用并提供 Session UID。两种绑定都要求给出同一快照的 resourceVersion、原绝对路径和前后两代绑定 ID 与正整数代次，不得同时指定 `systemPrompt`（v6 也不接受 `prompt`）。绑定 ID 必须不同，代次严格递增，允许跳过尚未接管的绑定。只有 `offline` 且身份、版本和原引用全部匹配才允许轮换。在线轮换和前置条件冲突返回 conflict，普通在线恢复保留当前配置。轮换独占本次打开。轮换与其他恢复并发时，后到的调用返回 conflict。
 
 凭据文件名为 `g<十进制代次>-<摘要>.env`，摘要为 namespace、Session 名称和绑定 ID 的 UTF-8 字节按顺序用单个零字节分隔后计算的 SHA-256 小写十六进制。原路径的文件名须匹配原绑定。新路径由同目录和新绑定推导，目录须私有，新文件须为私有普通文件。只替换 Session 显式 HTTP MCP 配置中 Authorization 引用同一原路径且键为 AUTHORIZATION 的这组文件引用。其他头、地址、工具、Runtime 默认值和其他 Session 独立。
 
@@ -281,7 +283,7 @@ Service 在原生打开前以给定资源版本条件写入新引用和 opening 
 
 ### 恢复后的显式输入
 
-每次调用可单独提供 `SessionResume.prompt`。Service 在激活 Runtime 和原生打开前校验并快照输入，拒绝空输入和提供方不支持的内容。恢复失败走外层错误，本次输入未发送。恢复和复用均须先确认原生身份与当前绑定，再提交输入。[SDK Claude 恢复身份合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)
+仅 v6 调用可单独提供 `SessionResume.prompt`；v7 使用[独立 Prompt](#v7-prompt-去重与恢复)。Service 在激活 Runtime 和原生打开前校验并快照 v6 输入，拒绝空输入和提供方不支持的内容。恢复失败走外层错误，本次输入未发送。恢复和复用均须先确认原生身份与当前绑定，再提交输入。[SDK Claude 恢复身份合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)
 
 并发调用共享打开结果，各自串行提交自己的输入，每次至多一次。本次恢复已确认的附着可以完成随请求提交的输入，即使首个工作状态观察为 `unknown`。后续独立调用仍按[输入准入](#显式恢复与输入准入)检查。发送前复核原运行代次，已切代或关闭时返回未发送证据。首个打开者放弃等待后原操作仍负责结算，等待者在打开期间取消则放弃自己的输入。提交后放弃等待保留未知结果。输入、回执和输入错误均为本次调用的临时数据。普通恢复、加载和重启零重放。未指定 inputId 时由服务端为本次输入分配 ID，再次调用视为新请求；需要显式去重或丢失响应后按 ID 查询时应预先提供固定 inputId。
 
@@ -305,7 +307,7 @@ Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 
 
 当前未增加 updateSession，也没有启动后的通用 metadata 更新。close、恢复、输入、交互与状态变化不改变 Session 运行配置或 generation。`session/setConfig` 是唯一的在线配置入口：model 和 effort 在原生接受后写 spec.config，实际改变时递增 generation；title 在原生接受后写 annotation，不改变 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 tools/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 直接使用当前 Runtime 配置由 SDK 确认同一原生会话身份，不额外核对旧类型配置兼容性。
 
-路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，创建与恢复只有显式 initialInput 才发送业务输入。公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和在线单项更新见[配置合同](../runtime/session-config.md)。
+路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，不是业务输入。公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和在线单项更新见[配置合同](../runtime/session-config.md)。
 
 ## Session annotation 与标题
 

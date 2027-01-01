@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:47:54+08:00"
+  at: "2027-01-01T20:59:14+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -182,9 +182,17 @@ runtime/update 仍完整替换 spec；create/resume/load 使用 Runtime Session 
 
 ## v7 Session 身份
 
-[SessionIdentityMethods](jsonrpc-session-v7.tsp) 定义 v7 的身份与生命周期方法。命名参数对象使用固定键，拒绝重复、未知键、旧别名、混合引用与显式空引用。创建使用顶层 `metadata` 与 `spec`，不接受初始输入或 `spec.archived`。读取、关闭、归档、取消归档统一使用 `sessionRef`；关闭可带 `precondition.resourceVersion`，归档可带 `force`。这五个方法成功时直接返回 Session。
+[SessionIdentityMethods](jsonrpc-session-v7.tsp) 定义 v7 的身份与生命周期方法。命名参数对象使用固定键，拒绝重复、未知键、旧别名、混合引用与显式空引用。创建不接受 `spec.archived`。读取、关闭、归档、取消归档统一使用 `sessionRef`；关闭可带 `precondition.resourceVersion`，归档可带 `force`。成功时直接返回 Session。
 
 Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当前原生 ID 在 `status.agent.sessionId`，未知时省略。公共 Session 不暴露 UID、`status.sessionId`、`status.nativeId` 或私有恢复记录。两种引用的解析和永久名称规则见 [Session v7 身份](../modules/service/session.md#v7-session-身份与永久名称)。本节的字段定义不改变本文 v6 方法和握手合同。
+
+## v7 创建与恢复
+
+`session/create` 接受 `{metadata, spec}`，`session/resume` 接受 `{sessionRef, systemPrompt?, credentialRotation?}`。二者成功结果均直接为 Session，不含子操作错误或输入回执。旧的 `initialInput`、`prompt`、`input` 包装和其他未知键在业务准入前拒绝。可选参数不得显式为 null。
+
+普通恢复不重复打开有效的在线附着，离线恢复接回原生 ID。`systemPrompt` 只在打开新附着时生效；省略沿用保存值，空串清空本次附加指令。`credentialRotation` 必须按永久名称调用，且不允许同时提供 `systemPrompt`。轮换参数为 `{resourceVersion, previousPath, previous, next}`，不接收 `sessionUid`。见[离线凭据轮换](../modules/service/session.md#离线凭据轮换)。
+
+创建和恢复只管理生命周期，正常就绪为 `idle`，不伪造状态或派发任何输入。需要发问的调用者从同一就绪快照构造[独立 Prompt](#v7-独立-prompt)的永久名称和原生目标前置条件。第二次调用失败或结果未知不得重做生命周期；重试只处理 Prompt，并保留原 ID 和目标前置条件。
 
 ## v7 独立 Prompt
 
