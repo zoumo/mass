@@ -62,7 +62,7 @@ func decodeWorkReceipt(raw json.RawMessage, out any) error {
 }
 
 func (c *Client) ListSessions(ctx context.Context, query resource.SessionQuery, out any) error {
-	if query.Limit < 0 || resource.ValidateSessionState(query.State) != nil ||
+	if query.SessionID != "" || query.Limit < 0 || resource.ValidateSessionState(query.State) != nil ||
 		resource.ValidateSessionArchiveFilter(query.Archive) != nil ||
 		query.Namespace != "" && !validSegment(query.Namespace) || query.RuntimeRef != "" && !validSegment(query.RuntimeRef) {
 		return invalid()

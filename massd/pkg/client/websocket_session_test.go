@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -310,13 +312,15 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	var firstPage rpcwire.SessionPageV7
 	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{Namespace: "demo", Limit: 1}, &firstPage))
 	require.Len(t, firstPage.Items, 1)
+	require.Equal(t, byID.Status.Agent.SessionID, firstPage.Items[0].Status.Agent.SessionID)
 	require.NotEmpty(t, firstPage.Next)
 	var secondPage rpcwire.SessionPageV7
 	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{
 		Namespace: "demo", After: firstPage.Next, Limit: 1,
 	}, &secondPage))
 	require.Len(t, secondPage.Items, 1)
-	require.NotEqual(t, firstPage.Items[0].Status.Agent.SessionID, secondPage.Items[0].Status.Agent.SessionID)
+	require.Equal(t, second.Status.Agent.SessionID, secondPage.Items[0].Status.Agent.SessionID)
+	require.Empty(t, secondPage.Next)
 
 	nameRef := resource.SessionRef{Namespace: "demo", Name: "one"}
 	idRef := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
@@ -443,6 +447,49 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	driver.mu.Lock()
 	require.Equal(t, 2, driver.plainResumes)
 	driver.mu.Unlock()
+}
+
+func TestClientListSessionsRejectsSessionIDBeforeConnecting(t *testing.T) {
+	svc, _, st := newTypedSessionService(t)
+	_, err := st.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "unrelated"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", Cwd: "/work"},
+		Status:   resource.SessionStatus{SessionID: clientTestSessionID("native"), NativeID: "native", State: "offline"},
+	})
+	require.NoError(t, err)
+	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: "test-token"}))
+	require.NoError(t, err)
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests.Add(1)
+		endpoint.ServeHTTP(writer, request)
+	}))
+	t.Cleanup(func() {
+		endpoint.Shutdown()
+		server.Close()
+	})
+	wsClient := newTestClient(t, websocketURL(server), "test-token")
+	t.Cleanup(func() { _ = wsClient.Close() })
+
+	var page rpcwire.SessionPageV7
+	for _, query := range []resource.SessionQuery{
+		{SessionID: "missing"},
+		{SessionID: "native", Namespace: "demo", Limit: 1},
+	} {
+		err := wsClient.ListSessions(t.Context(), query, &page)
+		require.Zero(t, requests.Load(), "request reached the server: err=%v, items=%d", err, len(page.Items))
+		var failure *runtime.OperationError
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, "invalid_argument", failure.Code)
+		require.Equal(t, "invalid_request", failure.Reason)
+		require.Empty(t, page)
+	}
+
+	session, err := wsClient.GetSessionV7(t.Context(), resource.SessionRef{NativeID: "native"})
+	require.NoError(t, err)
+	require.Equal(t, "unrelated", session.Metadata.Name)
+	require.Equal(t, "native", session.Status.Agent.SessionID)
+	require.EqualValues(t, 1, requests.Load())
 }
 
 func TestClientSessionValidatesReferencesAndBusinessErrors(t *testing.T) {
