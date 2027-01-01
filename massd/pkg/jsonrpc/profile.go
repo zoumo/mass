@@ -316,10 +316,14 @@ func decodeStringOK(raw json.RawMessage) (string, bool) {
 	return value, true
 }
 
-// DecodeFixed matches JSON field names exactly in closed wire structures.
-// Open JSON values use DecodeStrict to retain json.Number precision.
+var losslessOpenValues = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFunc(func(data []byte, out *any) error {
+	return DecodeStrict(data, out)
+}))
+
+// DecodeFixed matches JSON field names exactly in closed wire structures and
+// retains json.Number precision in open values.
 func DecodeFixed(data []byte, out any) error {
-	return jsonv2.Unmarshal(data, out, jsonv2.RejectUnknownMembers(true))
+	return jsonv2.Unmarshal(data, out, jsonv2.RejectUnknownMembers(true), losslessOpenValues)
 }
 
 // DecodeStrict decodes one fixed-structure JSON value with unknown fields rejected.

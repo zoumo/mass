@@ -1,6 +1,18 @@
 // Entries use exact repository-relative Go import paths and top-level test names.
 // Delete an entry when a public scenario in the owning test directory replaces it.
 const privateGoTests = [
+  ...[
+    'TestRuntimeV7GoClientContract',
+    'TestRuntimeV7RejectsAmbiguousRequestsBeforeDriver',
+  ].map(test => ({
+    package: 'massd/pkg/transport',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'MASS Runtime v7 RPC',
+    privateAccess: 'Mount the isolated Runtime dispatcher over WebSocket before release cutover.',
+    moveWhen: 'The released transport dispatches v7 Runtime methods.',
+  })),
   {
     package: 'cmd/massd',
     test: 'TestUnixSocketDaemonAndCLI',

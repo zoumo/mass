@@ -120,6 +120,10 @@ func (o *options) runtimeCommands() *cobra.Command {
 			_ = cmd.MarkFlagRequired("type")
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			runtimes := o.client.Runtime()
+			if o.runtimeV7 {
+				runtimes = o.client.RuntimeV7()
+			}
 			name := ""
 			var call func(context.Context, any) error
 			if len(args) > 0 {
@@ -145,7 +149,7 @@ func (o *options) runtimeCommands() *cobra.Command {
 					Type: kind, Config: config, Tools: defaults.Tools, MCPServers: defaults.MCPServers,
 					PermissionPreset: agent.PermissionPreset(permissionPreset),
 				}}
-				call = func(ctx context.Context, out any) error { return o.client.CreateRuntime(ctx, v, out) }
+				call = func(ctx context.Context, out any) error { return runtimes.CreateRuntime(ctx, v, out) }
 			case "update":
 				if cmd.Flags().Changed("type") && kind == "" {
 					return invalid("Runtime type is required")
@@ -167,7 +171,7 @@ func (o *options) runtimeCommands() *cobra.Command {
 					return err
 				}
 				var current resource.Runtime
-				if err := o.request(cmd, "runtime.get", func(ctx context.Context, out any) error { return o.client.GetRuntime(ctx, name, out) }, &current); err != nil {
+				if err := o.request(cmd, "runtime.get", func(ctx context.Context, out any) error { return runtimes.GetRuntime(ctx, name, out) }, &current); err != nil {
 					return err
 				}
 				if !input.provided(cmd) {
@@ -196,19 +200,19 @@ func (o *options) runtimeCommands() *cobra.Command {
 				if cmd.Flags().Changed("permission-preset") {
 					spec.PermissionPreset = agent.PermissionPreset(permissionPreset)
 				}
-				call = func(ctx context.Context, out any) error { return o.client.UpdateRuntime(ctx, name, spec, out) }
+				call = func(ctx context.Context, out any) error { return runtimes.UpdateRuntime(ctx, name, spec, out) }
 			case "get":
-				call = func(ctx context.Context, out any) error { return o.client.GetRuntime(ctx, name, out) }
+				call = func(ctx context.Context, out any) error { return runtimes.GetRuntime(ctx, name, out) }
 			case "list":
 				call = func(ctx context.Context, out any) error {
-					return o.client.ListRuntimes(ctx, resource.RuntimeQuery{}, out)
+					return runtimes.ListRuntimes(ctx, resource.RuntimeQuery{}, out)
 				}
 			case "start":
-				call = func(ctx context.Context, out any) error { return o.client.StartRuntime(ctx, name, out) }
+				call = func(ctx context.Context, out any) error { return runtimes.StartRuntime(ctx, name, out) }
 			case "stop":
-				call = func(ctx context.Context, out any) error { return o.client.StopRuntime(ctx, name, out) }
+				call = func(ctx context.Context, out any) error { return runtimes.StopRuntime(ctx, name, out) }
 			case "delete":
-				call = func(ctx context.Context, _ any) error { return o.client.DeleteRuntime(ctx, name) }
+				call = func(ctx context.Context, _ any) error { return runtimes.DeleteRuntime(ctx, name) }
 			}
 			return o.result(cmd, "runtime."+action, name, call)
 		}

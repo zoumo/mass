@@ -250,3 +250,27 @@ func TestDecodeStrictPreservesNumbersAndRejectsUnknownFields(t *testing.T) {
 	}
 	require.Error(t, DecodeStrict([]byte(`{"known":true,"unknown":true}`), &unknown))
 }
+
+func TestDecodeFixedPreservesOpenValuesAndRejectsAmbiguousFields(t *testing.T) {
+	type params struct {
+		Spec struct {
+			Config map[string]any `json:"config"`
+		} `json:"spec"`
+	}
+	var value params
+	require.NoError(t, DecodeFixed([]byte(`{"spec":{"config":{"Key":[{"Number":9007199254740993}],"key":1e400}}}`), &value))
+	require.Equal(t, map[string]any{
+		"Key": []any{map[string]any{"Number": json.Number("9007199254740993")}},
+		"key": json.Number("1e400"),
+	}, value.Spec.Config)
+	for _, data := range []string{
+		`{"Spec":{"config":{}}}`,
+		`{"spec":{"config":{},"Config":{}}}`,
+		`{"spec":{"Config":{},"config":{}}}`,
+		`{"spec":{"config":{},"config":{}}}`,
+		`{"spec":{"config":{"object":{"key":1,"key":2}}}}`,
+		`{"spec":{"config":{}}} {}`,
+	} {
+		require.Error(t, DecodeFixed([]byte(data), new(params)), data)
+	}
+}
