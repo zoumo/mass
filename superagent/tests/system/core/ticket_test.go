@@ -1,12 +1,14 @@
 package system
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -37,6 +40,11 @@ type peerSystem struct {
 
 func startPeerSystem(t *testing.T) peerSystem {
 	t.Helper()
+	return startPeerSystemWithRPC(t, nil)
+}
+
+func startPeerSystemWithRPC(t *testing.T, observe func(string, json.RawMessage, json.RawMessage)) peerSystem {
+	t.Helper()
 	f := corefixture.New(t)
 	launcher := corefixture.BuildClaudeMCPPeer(t, f.Dir)
 	f.Executable = corefixture.BuildCore(t)
@@ -51,6 +59,9 @@ func startPeerSystem(t *testing.T) peerSystem {
 			"CLAUDE_SYSTEM_PEER_DIR": traceDir, "CLAUDE_CONFIG_DIR": filepath.Join(f.Dir, "claude"),
 		})}},
 	})
+	if observe != nil {
+		endpoint = corefixture.ProxyRPCWithResponses(t, endpoint, func(string, json.RawMessage, func()) bool { return false }, nil, observe)
+	}
 	f.ConfigureExecution(endpoint)
 	p := f.Start()
 	var agent resource.Runtime
@@ -90,7 +101,15 @@ func (sys peerSystem) assertDormantTicket(t *testing.T, ticket ticketpkg.Ticket,
 }
 
 func TestSystemTicketQuotedReply(t *testing.T) {
-	sys := startPeerSystem(t)
+	var promptMu sync.Mutex
+	var prompts []systemPromptExchange
+	sys := startPeerSystemWithRPC(t, func(method string, params, response json.RawMessage) {
+		if method == "session/prompt" {
+			promptMu.Lock()
+			prompts = append(prompts, systemPromptExchange{params, response})
+			promptMu.Unlock()
+		}
+	})
 	f, p, mass, agent := sys.f, sys.p, sys.mass, sys.runtime
 
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -98,8 +117,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	firstInput.Message.Content[0].Text.Text = "Check the selected region and report the result."
 	first := corefixture.SubmitTriggerInput(t, p, f, firstInput)
 	sys.assertAgentStep(t, router, first.EventID, "route_trigger_messages")
-	routeRequest := corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+first.EventID)
-	require.NotEqual(t, "sent", routeRequest.Status, "Claude's unknown acceptance must not settle delivery")
+	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, first.EventID, "sent").SentAt)
 
 	var question delivery.OutboxItem
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -144,6 +162,10 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	quoted := corefixture.ReadRecord[corefixture.QuotedReplyRecord](t, p, "trigger-messages/"+answer.MessageID)
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, question.ID, quoted.QuotedReply.OutboxID)
+	require.Equal(t, answer.EventID, routedIssueEvent(t, p, answer.MessageID, issue.OwnerID))
+	for _, event := range corefixture.RoutingEvents(t, p, answer.MessageID) {
+		require.NotEqual(t, delivery.RouteRequestKind, event.Kind, "quoted reply must not be dispatched to the Router")
+	}
 
 	var completed ticketpkg.Ticket
 	require.Eventually(t, func() bool {
@@ -160,6 +182,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.Len(t, updates, 1)
 	update := updates[0]
 	require.Equal(t, blocked.ID, update.Recipient.TicketID)
+	require.Equal(t, corefixture.WorkContent("Use region east"), update.Content)
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+blocked.ID).Items, 1)
 	dormant := sys.assertDormantTicket(t, completed, token)
 	require.Equal(t, ticket.SessionID, dormant.SessionID)
@@ -200,8 +223,78 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		agentPIDs[step.binding.Role] = pid
 	}
 	require.Len(t, map[int]bool{agentPIDs["router"]: true, agentPIDs["issue"]: true, agentPIDs["ticket"]: true}, 3)
+	for _, eventID := range []string{answer.EventID, update.ID} {
+		require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, eventID, "sent").SentAt)
+	}
+	promptMu.Lock()
+	observed := append([]systemPromptExchange(nil), prompts...)
+	promptMu.Unlock()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?mode=ro&_pragma=busy_timeout(1000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	requireSystemPromptWritten(t, db, observed, router, first.EventID, firstInput.Message.Content[0].Text.Text)
+	requireSystemPromptWritten(t, db, observed, issue, answer.EventID, answerInput.Message.Content[0].Text.Text)
+	requireSystemPromptWritten(t, db, observed, ticket, update.ID, answerInput.Message.Content[0].Text.Text)
 	t.Logf("Ticket=%s binding=%s continued via %s; Replies=%s,%s; Outbox=%s,%s sent; Agent PIDs=%v",
 		blocked.ID, ticket.ID, update.ID, blockedReply.ID, ready.ID, question.ID, final.ID, agentPIDs)
+}
+
+type systemPromptExchange struct {
+	params, response json.RawMessage
+}
+
+func requireSystemPromptWritten(t *testing.T, db *sql.DB, observed []systemPromptExchange, target sessionpkg.SessionBinding, eventID, text string) {
+	t.Helper()
+	var status, promptID, stableKey, nativeID, outcome string
+	var sentAt *string
+	var sent, accepted *bool
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT delivery_status, sent_at,
+ coalesce(attempts->>'$[#-1].promptId',''), coalesce(attempts->>'$[#-1].sessionUid',''),
+ coalesce(attempts->>'$[#-1].sessionId',''), coalesce(attempts->>'$[#-1].outcome',''),
+ attempts->>'$[#-1].acceptance.sent', attempts->>'$[#-1].acceptance.nativeAccepted'
+ FROM internal_events WHERE event_id=?`, eventID).
+		Scan(&status, &sentAt, &promptID, &stableKey, &nativeID, &outcome, &sent, &accepted))
+	require.Equal(t, "sent", status)
+	require.NotNil(t, sentAt)
+	require.NotEmpty(t, promptID)
+	require.Equal(t, target.Namespace+"/"+target.Name, stableKey)
+	require.Equal(t, target.SessionID, nativeID)
+	require.Equal(t, "delivered", outcome)
+	require.Equal(t, new(true), sent)
+	require.Nil(t, accepted, "confirmed writing must not be mistaken for native acceptance")
+
+	var exchanges int
+	for _, exchange := range observed {
+		var params struct {
+			Ref          rpcwire.SessionRefV7       `json:"sessionRef"`
+			PromptID     string                     `json:"promptId"`
+			Precondition rpcwire.PromptPrecondition `json:"precondition"`
+			Content      []events.ContentBlock      `json:"content"`
+		}
+		require.NoError(t, json.Unmarshal(exchange.params, &params))
+		if len(params.Content) == 0 || params.Content[0].Text == nil || !strings.Contains(params.Content[0].Text.Text, `"`+eventID+`"`) {
+			continue
+		}
+		exchanges++
+		require.Contains(t, params.Content[0].Text.Text, text)
+		require.Equal(t, rpcwire.SessionRefV7{Namespace: target.Namespace, Name: target.Name}, params.Ref)
+		require.Equal(t, rpcwire.PromptPrecondition{
+			Namespace: target.Namespace, Name: target.Name,
+			Agent: rpcwire.SessionAgentV7{RuntimeRef: rpcwire.RuntimeRef{Name: target.RuntimeRef}, SessionID: target.SessionID},
+		}, params.Precondition)
+		require.Equal(t, promptID, params.PromptID)
+		var response struct {
+			Result *rpcwire.PromptReceipt `json:"result"`
+			Error  json.RawMessage        `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(exchange.response, &response))
+		require.Empty(t, response.Error)
+		require.NotNil(t, response.Result)
+		require.Equal(t, promptID, response.Result.PromptID)
+		require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}, response.Result.Evidence)
+	}
+	require.Equal(t, 1, exchanges, "number of completed Prompt RPCs carrying event %s", eventID)
+	t.Logf("event=%s target=%s native=%s prompt=%s result=sent:yes,accepted:unknown RPCs=%d", eventID, stableKey, nativeID, promptID, exchanges)
 }
 
 func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item delivery.OutboxItem, first model.Receipt, request model.SubmitTriggerMessageRequest, task string) {
@@ -249,6 +342,7 @@ func (sys peerSystem) assertAgentStep(t *testing.T, b sessionpkg.SessionBinding,
 		paths, err := filepath.Glob(filepath.Join(sys.traceDir, "*.jsonl"))
 		require.NoError(c, err)
 		var matches []systemAgentTrace
+		var receivedRows []systemAgentTrace
 		for _, path := range paths {
 			data, err := os.ReadFile(path)
 			require.NoError(c, err)
@@ -260,6 +354,7 @@ func (sys peerSystem) assertAgentStep(t *testing.T, b sessionpkg.SessionBinding,
 				}
 				if row.Step == "received" {
 					received = true
+					receivedRows = append(receivedRows, row)
 				}
 				if row.Step == step {
 					assert.True(c, received, "Agent must receive the native event before acting")
@@ -268,6 +363,7 @@ func (sys peerSystem) assertAgentStep(t *testing.T, b sessionpkg.SessionBinding,
 			}
 		}
 		if assert.Len(c, matches, 1, "Agent step %s for event %s", step, event) {
+			assert.Len(c, receivedRows, 1, "native input occurrences across roles for event %s", event)
 			row := matches[0]
 			assert.Equal(c, b.ID, row.BindingID)
 			assert.Equal(c, session.Status.Agent.SessionID, row.SessionID)
