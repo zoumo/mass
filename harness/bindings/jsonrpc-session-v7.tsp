@@ -123,3 +123,54 @@ interface PromptMethods {
     precondition?: PromptPrecondition,
   ): PromptReceipt | PromptFailure;
 }
+
+model InjectReceipt {
+  evidence: DispatchEvidence;
+}
+
+model AnswerReceipt {
+  interaction: InteractionRef;
+  evidence: DispatchEvidence;
+}
+
+model CancelReceipt {
+  evidence: DispatchEvidence;
+
+  /** 成功时必有；控制确认不证明工作已经结束。 */
+  result?: "controlAcknowledged" | "noActiveWork";
+}
+
+model ConfigReceipt extends OmitProperties<
+  MASS.Design.ConfigReceipt,
+  "acceptance"
+> {
+  evidence: DispatchEvidence;
+}
+
+model ConfigUpdated {
+  session: Session;
+  receipt: ConfigReceipt;
+}
+
+@error
+model SessionReceiptFailure<Receipt> extends OperationError {
+  receipt: Receipt;
+}
+
+interface SessionReceiptMethods {
+  `session/inject`(
+    sessionRef: SessionRef,
+    @minItems(1) content: ContentBlock[],
+  ): InjectReceipt | SessionReceiptFailure<InjectReceipt>;
+  `session/answer`(
+    sessionRef: SessionRef,
+    interaction: InteractionRef,
+    answer: InteractionAnswer,
+  ): AnswerReceipt | SessionReceiptFailure<AnswerReceipt>;
+  `session/cancel`(sessionRef: SessionRef):
+    | CancelReceipt
+    | SessionReceiptFailure<CancelReceipt>;
+  `session/setConfig`(sessionRef: SessionRef, change: ConfigChange):
+    | ConfigUpdated
+    | SessionReceiptFailure<ConfigReceipt>;
+}

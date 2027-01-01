@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T01:41:19+08:00"
+  at: "2027-01-01T20:55:01+08:00"
 ---
 
 # massctl 模块设计
@@ -107,6 +107,8 @@ massctl -o json session handoff review -n demo --to codex --model MODEL_ID --eff
 ```
 
 session prompt 的首版输入范围已确认：仅提供 --text TEXT，将文本构造为 SessionInput 中的一个 text ContentBlock；不提供 --input-file、--input-json、多模态内容输入或隐式 stdin 读取。此限制属于 CLI 首版范围，不缩减 Service/JSON-RPC 的 SessionInput 合同。answer 延后讨论，首版不暴露命令，不将先前建议的参数作为已确认合同。
+
+[v7 操作回执](../../bindings/jsonrpc.md#v7-session-操作回执)绑定启用后，`session inject` 的输入文件只接收 `{content}`，无 namespace 时 TARGET 为当前原生 ID。仅 v7 增加 `session answer TARGET --interaction REF --answer-file FILE`，文件包含一个 JSON 值，可用 `-` 读 stdin。inject、answer、cancel 和 set-config 成功时输出结果；业务失败时，若有回执则 stdout 输出回执，stderr 输出错误并非零退出。无响应不输出假造回执，不自动重试。v6 保持原命令与寻址。
 
 ### 本地元能力
 

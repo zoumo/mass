@@ -20,6 +20,18 @@ func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage
 	case "session/prompt":
 		prompt, err := c.preparePromptV7Call(raw)
 		return prompt, true, err
+	case "session/inject":
+		call, err := c.prepareInjectV7Call(raw)
+		return call, true, err
+	case "session/answer":
+		call, err := c.prepareAnswerV7Call(raw)
+		return call, true, err
+	case "session/cancel":
+		call, err := c.prepareCancelV7Call(raw)
+		return call, true, err
+	case "session/setConfig":
+		call, err := c.prepareConfigV7Call(raw)
+		return call, true, err
 	case "session/create":
 		session, err := decodeSessionV7Create(raw)
 		if err != nil {

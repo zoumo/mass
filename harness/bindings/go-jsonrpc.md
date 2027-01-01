@@ -5,7 +5,7 @@ description: 定义 Go 调用、订阅、并发、取消与错误的可观察行
 status: draft
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T01:41:19+08:00"
+  at: "2027-01-01T20:55:01+08:00"
 ---
 
 # Go JSON-RPC 绑定
@@ -31,3 +31,5 @@ Go 调用者在开始请求之前保留 `input := input.WithID()` 的结果，�
 解析、信封、方法、参数、业务拒绝和内部错误采用[错误模型](jsonrpc.md#错误模型)。Go 客户端保留 OperationError 中的业务 code、reason 和 message。序列化失败返回错误，日志仅含脱敏诊断。
 
 `RuntimeSession.Inject` 和 `Service.Inject` 同时返回 `InjectReceipt` 和 `error`；`Client.Inject(ctx, ref, input, out)` 在返回业务错误前，将随错误交付的 receipt 解入 `out`（未返回原始回执或解码失败时将 `*out` 重置为零值）。`RuntimeSession.Cancel` 和 `Service.Cancel` 同样同时返回 `CancelReceipt` 和 `error`；`Client.Cancel(ctx, ref, out)` 在返回业务错误前，将随错误交付的 receipt（含 `acceptance`）解入 `out`。调用者应检查两者。回执只报告已观察到的派发与接纳证据，不证明工作已经结束。传输或协议错误没有回执，客户端不自动重试。
+
+[v7 Session 操作](jsonrpc.md#v7-session-操作回执)使用 `Client.InjectV7`、`AnswerV7`、`CancelV7`、`SetSessionConfigV7` 与 `SessionRefV7`。成功结果解入 `out`；业务错误附带回执时，`errors.As` 可取得 `*client.ReceiptError`，其 `Receipt` 为对应的回执指针（配置失败只含 `*jsonrpc.ConfigReceipt`）。仍可从错误链提取 `*runtime.OperationError`。丢失响应时不填回执，不从 `out` 的零值推断派发事实。上述方法仅绑定 v7 参数与结果，不启用新的握手。

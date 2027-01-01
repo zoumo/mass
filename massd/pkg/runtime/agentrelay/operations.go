@@ -167,6 +167,9 @@ func (session *Session) Inject(ctx context.Context, input runtime.Input) (runtim
 		return notSent, runtime.UnsupportedOption("inject_unsupported", "Session does not support context injection")
 	}
 	receipt, err := injector.Inject(ctx, input.SDK())
+	if err != nil && session.core != nil && session.core.options.ClaudeReceipts {
+		receipt.Acceptance = claudeDispatchEvidence(receipt.Acceptance, err, "submit")
+	}
 	return runtime.InjectReceipt{Acceptance: MapAcceptance(receipt.Acceptance)}, MapError(err)
 }
 
@@ -187,6 +190,13 @@ func (session *Session) SetConfig(ctx context.Context, change runtime.ConfigChan
 	}
 	// Capture the SDK Session once. A later resume must not receive this call.
 	native, err := controller.SetConfig(ctx, change.SDK())
+	if err != nil && session.core != nil && session.core.options.ClaudeReceipts {
+		operation := "set_model"
+		if change.ID == agent.ConfigEffort {
+			operation = "apply_flag_settings"
+		}
+		native.Acceptance = claudeDispatchEvidence(native.Acceptance, err, operation)
+	}
 	receipt.Acceptance = MapAcceptance(native.Acceptance)
 	return receipt, MapConfigError(receipt, err)
 }

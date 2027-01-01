@@ -159,6 +159,19 @@ const privateGoTests = [
     privateAccess: 'Mount the isolated v7 Prompt dispatcher over WebSocket before wire cutover.',
     moveWhen: 'The public v7 WebSocket runs the same Prompt and recovery assertions.',
   })),
+  ...[
+    'TestSessionReceiptV7Evidence',
+    'TestSessionReceiptV7ClientPersistenceFailure',
+    'TestSessionReceiptV7InvalidParamsAndNoActiveWork',
+  ].map(test => ({
+    package: 'massd/pkg/transport',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'massd v7 Session receipts',
+    privateAccess: 'Mount the isolated v7 Session dispatcher over WebSocket with a real Service before wire cutover.',
+    moveWhen: 'The released v7 endpoint exercises the same dispatch and receipt assertions.',
+  })),
 ]
 
 export { privateGoTests }

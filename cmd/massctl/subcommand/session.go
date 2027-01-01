@@ -14,7 +14,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/internal/promptwire"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -33,12 +35,17 @@ func (id *transitionInputID) UnmarshalJSON(raw []byte) error {
 
 func (o *options) sessionCommands() *cobra.Command {
 	root := group("session", "Manage Sessions and observe future events")
-	for _, action := range []string{"create", "load", "set-config", "get", "list", "archive", "unarchive", "close", "resume", "handoff", "cancel", "cancel-load", "inject", "prompt", "history", "watch"} {
+	actions := []string{"create", "load", "set-config", "get", "list", "archive", "unarchive", "close", "resume", "handoff", "cancel", "cancel-load", "inject", "prompt", "history", "watch"}
+	if o.sessionV7 {
+		actions = append(actions, "answer")
+	}
+	for _, action := range actions {
 		cmd := &cobra.Command{Use: action + " NAME_OR_ID", Short: action + " Session", Args: cobra.ExactArgs(1)}
 		cmd.Long = "Use NAME -n NAMESPACE or a raw global Session ID without namespace. No default namespace or lookup fallback."
 		cmd.Example = "  massctl session " + action + " review -n demo\n  massctl session " + action + " SESSION_ID"
 		var namespace, runtimeRef, cwd, systemPrompt, systemFile, text, after, inputFile string
 		var nativeSessionID, loadID, configID, configValue, inputID string
+		var interaction, answerFile string
 		var state, archive string
 		var force, withoutHistory bool
 		if action == "archive" {
@@ -82,7 +89,11 @@ func (o *options) sessionCommands() *cobra.Command {
 		}
 		if action == "create" || action == "resume" || action == "inject" || action == "handoff" {
 			cmd.Flags().StringVar(&text, "text", "", "New explicit user text for this operation only")
-			cmd.Flags().StringVar(&inputFile, "input-file", "", "UTF-8 SessionInput JSON file (- for stdin, never replayed)")
+			fileHelp := "UTF-8 SessionInput JSON file (- for stdin, never replayed)"
+			if action == "inject" && o.sessionV7 {
+				fileHelp = "UTF-8 JSON object with only content (- for stdin)"
+			}
+			cmd.Flags().StringVar(&inputFile, "input-file", "", fileHelp)
 			cmd.MarkFlagsMutuallyExclusive("text", "input-file")
 		}
 		if action == "create" || action == "resume" || action == "prompt" || action == "handoff" {
@@ -131,6 +142,13 @@ func (o *options) sessionCommands() *cobra.Command {
 			cmd.Flags().StringVar(&loadID, "load-id", "", "Original opaque load ID (required)")
 			_ = cmd.MarkFlagRequired("load-id")
 		}
+		if action == "answer" {
+			cmd.Long += " Answer only the original pending interaction. The file contains one JSON answer; '-' reads stdin."
+			cmd.Flags().StringVar(&interaction, "interaction", "", "Original interaction reference (required)")
+			cmd.Flags().StringVar(&answerFile, "answer-file", "", "UTF-8 JSON answer file (- for stdin; required)")
+			_ = cmd.MarkFlagRequired("interaction")
+			_ = cmd.MarkFlagRequired("answer-file")
+		}
 		if action == "prompt" {
 			cmd.Example = "  massctl session prompt review -n demo --text 'Describe the workspace'"
 			cmd.Flags().StringVar(&text, "text", "", "Text input (required)")
@@ -165,6 +183,7 @@ func (o *options) sessionCommands() *cobra.Command {
 			if systemFile == "-" && inputFile == "-" {
 				return invalid("Only one file may read stdin")
 			}
+			v7Ref := rpcwire.SessionRefV7{Namespace: ref.Namespace, Name: ref.Name, SessionID: ref.SessionID}
 			isTransition := action == "resume" || action == "handoff"
 			var initial *runtime.Input
 			if cmd.Flags().Changed("text") {
@@ -183,13 +202,23 @@ func (o *options) sessionCommands() *cobra.Command {
 				if isTransition {
 					target = &input
 				}
-				decoder := json.NewDecoder(bytes.NewReader(raw))
-				decoder.DisallowUnknownFields()
-				if err = decoder.Decode(target); err != nil {
-					return invalid("Invalid SessionInput JSON")
-				}
-				if decoder.Decode(new(any)) != io.EOF {
-					return invalid("Expected one SessionInput JSON value")
+				if action == "inject" && o.sessionV7 {
+					var inject struct {
+						Content promptwire.Blocks `json:"content"`
+					}
+					if rpcwire.DecodeFixed(raw, &inject) != nil {
+						return invalid("Expected a JSON object with only content")
+					}
+					input.Content = inject.Content
+				} else {
+					decoder := json.NewDecoder(bytes.NewReader(raw))
+					decoder.DisallowUnknownFields()
+					if err = decoder.Decode(target); err != nil {
+						return invalid("Invalid SessionInput JSON")
+					}
+					if decoder.Decode(new(any)) != io.EOF {
+						return invalid("Expected one SessionInput JSON value")
+					}
 				}
 				if isTransition {
 					input.InputID = string(input.ExplicitID)
@@ -252,7 +281,12 @@ func (o *options) sessionCommands() *cobra.Command {
 				if err := runtime.ValidateConfigChange(change); err != nil {
 					return invalid("Invalid Session configuration change")
 				}
-				call = func(ctx context.Context, out any) error { return o.client.SetSessionConfig(ctx, ref, change, out) }
+				call = func(ctx context.Context, out any) error {
+					if o.sessionV7 {
+						return o.client.SetSessionConfigV7(ctx, v7Ref, change, out)
+					}
+					return o.client.SetSessionConfig(ctx, ref, change, out)
+				}
 			case "cancel-load":
 				if loadID == "" || !utf8.ValidString(loadID) {
 					return invalid("Load ID is required and must be valid UTF-8")
@@ -319,7 +353,27 @@ func (o *options) sessionCommands() *cobra.Command {
 					return o.client.History(ctx, ref, store.HistoryQuery{Limit: limit, After: after}, out)
 				}
 			case "inject":
-				call = func(ctx context.Context, out any) error { return o.client.Inject(ctx, ref, *initial, out) }
+				call = func(ctx context.Context, out any) error {
+					if o.sessionV7 {
+						return o.client.InjectV7(ctx, v7Ref, initial.Content, out)
+					}
+					return o.client.Inject(ctx, ref, *initial, out)
+				}
+			case "answer":
+				if interaction == "" || !utf8.ValidString(interaction) {
+					return invalid("Invalid interaction reference")
+				}
+				raw, err := readFile(cmd, answerFile)
+				if err != nil {
+					return err
+				}
+				var answer any
+				if rpcwire.DecodeStrict(raw, &answer) != nil || events.CheckDynamicJSON(answer) != nil {
+					return invalid("Expected one JSON answer")
+				}
+				call = func(ctx context.Context, out any) error {
+					return o.client.AnswerV7(ctx, v7Ref, interaction, answer, out)
+				}
 			case "prompt":
 				input := (runtime.Input{InputID: inputID, Content: []events.ContentBlock{events.Text(text)}}).WithID()
 				if err := runtime.ValidateInput(input); err != nil {
@@ -367,7 +421,12 @@ func (o *options) sessionCommands() *cobra.Command {
 				}
 				return nil
 			case "cancel":
-				call = func(ctx context.Context, out any) error { return o.client.Cancel(ctx, ref, out) }
+				call = func(ctx context.Context, out any) error {
+					if o.sessionV7 {
+						return o.client.CancelV7(ctx, v7Ref, out)
+					}
+					return o.client.Cancel(ctx, ref, out)
+				}
 			case "watch":
 				return o.watch(cmd, ref)
 			}

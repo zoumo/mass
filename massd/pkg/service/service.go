@@ -302,30 +302,31 @@ func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runt
 }
 
 func (s *Service) AnswerInteraction(ctx context.Context, ref resource.SessionRef, interaction string, answer any) (runtime.InteractionReceipt, error) {
+	notSent := runtime.InteractionReceipt{Interaction: interaction, Evidence: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	if err := ctx.Err(); err != nil {
-		return runtime.InteractionReceipt{}, err
+		return notSent, err
 	}
 	r, resolveErr := s.readSession(ref)
 	if resolveErr != nil {
-		return runtime.InteractionReceipt{}, resolveErr
+		return notSent, resolveErr
 	}
 	ref = resource.SessionRef{SessionID: r.Status.SessionID}
 	if interaction == "" || !utf8.ValidString(interaction) {
-		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid interaction reference")
+		return notSent, runtime.InvalidArgument("invalid interaction reference")
 	}
 	if err := events.CheckDynamicJSON(answer); err != nil {
-		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid JSON answer")
+		return notSent, runtime.InvalidArgument("invalid JSON answer")
 	}
 	raw, err := json.Marshal(answer)
 	if err != nil {
-		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid JSON answer")
+		return notSent, runtime.InvalidArgument("invalid JSON answer")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	if err = decoder.Decode(&answer); err != nil {
-		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid JSON answer")
+		return notSent, runtime.InvalidArgument("invalid JSON answer")
 	}
-	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.answer", route: &r}, runtime.InteractionReceipt{}, func(owner context.Context, run *runBinding, lane *lane) (runtime.InteractionReceipt, error) {
+	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.answer", route: &r}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InteractionReceipt, error) {
 		evidence, err := lane.binding.AnswerInteraction(owner, interaction, answer)
 		return runtime.InteractionReceipt{Interaction: interaction, Evidence: evidence}, err
 	})

@@ -45,6 +45,7 @@ type options struct {
 	subscriptionQueue int
 	client            *client.Client
 	runtimeV7         bool
+	sessionV7         bool
 }
 
 // Run executes one command. It writes results to stdout and diagnostics to stderr.
@@ -225,8 +226,20 @@ func group(name, short string) *cobra.Command {
 
 func (o *options) result(cmd *cobra.Command, op, name string, call func(context.Context, any) error) error {
 	var raw json.RawMessage
-	if err := o.request(cmd, op, call, &raw); err != nil {
-		if op == "session.inject" && len(raw) > 0 {
+	var receipt *client.ReceiptError
+	if err := o.request(cmd, op, func(ctx context.Context, out any) error {
+		err := call(ctx, out)
+		receipt, _ = errors.AsType[*client.ReceiptError](err)
+		return err
+	}, &raw); err != nil {
+		if receipt != nil {
+			var encodeErr error
+			raw, encodeErr = json.Marshal(receipt.Receipt)
+			if encodeErr != nil {
+				return encodeErr
+			}
+		}
+		if (receipt != nil || op == "session.inject") && len(raw) > 0 {
 			if printErr := o.print(cmd.OutOrStdout(), raw, false); printErr != nil {
 				return printErr
 			}
