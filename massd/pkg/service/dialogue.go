@@ -340,18 +340,18 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 			entry.ErrorCode, entry.ErrorReason = classified.Code, classified.Reason
 		}
 	}
+	receipt := agentrelay.MapInputReceipt(result.Receipt)
+	receipt.InputID = input.InputID
 	lane.ledger.mu.Lock()
 	defer lane.ledger.mu.Unlock()
 	if _, err := s.writeInputJournal(session, entry); err != nil {
 		s.fail(lane, err)
-		return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_result_not_committed", "Input result was not durably committed; do not resend")
+		return receipt, unknownOutcome("input_result_not_committed", "Input result was not durably committed; do not resend")
 	}
 	history.recordInput(entry)
 	if entry.Submitted != nil {
 		submitted = &entry
 	}
-	receipt := agentrelay.MapInputReceipt(result.Receipt)
-	receipt.InputID = input.InputID
 	return receipt, dispatchErr
 }
 

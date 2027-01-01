@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:17:19+08:00"
+  at: "2027-01-01T20:26:38+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -185,6 +185,18 @@ runtime/update 仍完整替换 spec；create/resume/load 使用 Runtime Session 
 [SessionIdentityMethods](jsonrpc-session-v7.tsp) 定义 v7 的身份与生命周期方法。命名参数对象使用固定键，拒绝重复、未知键、旧别名、混合引用与显式空引用。创建使用顶层 `metadata` 与 `spec`，不接受初始输入或 `spec.archived`。读取、关闭、归档、取消归档统一使用 `sessionRef`；关闭可带 `precondition.resourceVersion`，归档可带 `force`。这五个方法成功时直接返回 Session。
 
 Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当前原生 ID 在 `status.agent.sessionId`，未知时省略。公共 Session 不暴露 UID、`status.sessionId`、`status.nativeId` 或私有恢复记录。两种引用的解析和永久名称规则见 [Session v7 身份](../modules/service/session.md#v7-session-身份与永久名称)。本节的字段定义不改变本文 v6 方法和握手合同。
+
+## v7 独立 Prompt
+
+[PromptMethods](jsonrpc-session-v7.tsp) 的 `session/prompt` 直接接收 `{sessionRef, content, promptId?, purpose?, precondition?}`。只接受上节的两种互斥引用；不接受 v6 的 `session` 或 `input` 包装。内容为非空有序内容块数组。省略 `promptId` 时分配新 ID；显式 ID 必须满足 `[A-Za-z0-9_-]{1,128}`。省略 `purpose` 时为 `user`；显式值须为 `user`、`internal`、`command` 或 `context`。固定参数及前置条件不接受显式 null、空值、未知键或大小写变体；无效 wire 形状在准入前返回 Invalid params。
+
+`precondition` 从同一快照取得，提供时须完整包含 `{namespace, name, agent: {runtimeRef: {name}, sessionId}}`。两种寻址形式都先解析 Session，再同时核对永久名称和当前原生目标；前置条件不是备用引用。值不匹配时返回 `conflict/prompt_precondition_failed`。省略前置条件时仍固定本次解析的路由，不能转投并发换入的目标。
+
+成功直接返回 `result: {promptId, evidence, submission?}`。已取得回执的确定失败或结果未知走 `error.data: {code, reason, message, receipt}`，其中 `receipt` 与成功结构相同。回执不含 outcome、result、内嵌 error 或 nativeRecorded。仅保留已知的原生提交 ID，未知时省略。
+
+`evidence.sent` 表示完整写出，`evidence.accepted` 表示明确接纳，均必填，各自为 `yes`、`no` 或 `unknown`。已知未完整写出或明确不接纳用对应的 `no`；不能以写出证据推断接纳，也不能把未知当拒绝。断线、超时或没有响应不证明未派发。
+
+v7 不提供 `session/inputEvidence`、`session/promptEvidence` 或等价查询。恢复方可用原 ID 再调用 prompt，遵守[去重与恢复规则](../modules/service/session.md#v7-prompt-去重与恢复)；没有记录时允许产生额外输入。此声明不改变 v6 握手或 v6 方法。
 
 ## v6 可选扩展
 

@@ -146,6 +146,19 @@ const privateGoTests = [
     privateAccess: 'Call the isolated v7 Session handlers with real Service and metadata authorities before wire cutover.',
     moveWhen: 'The public v7 WebSocket runs the same identity and lifecycle assertions.',
   })),
+  ...[
+    'TestPromptV7WireValidationAndDeduplication',
+    'TestPromptV7LostReplyAndRestart',
+    'TestPromptV7FailureEvidence',
+  ].map(test => ({
+    package: 'massd/pkg/transport',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'massd v7 Prompt',
+    privateAccess: 'Mount the isolated v7 Prompt dispatcher over WebSocket before wire cutover.',
+    moveWhen: 'The public v7 WebSocket runs the same Prompt and recovery assertions.',
+  })),
 ]
 
 export { privateGoTests }

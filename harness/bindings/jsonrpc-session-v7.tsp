@@ -82,3 +82,44 @@ interface SessionIdentityMethods {
   `session/archive`(sessionRef: SessionRef, force?: boolean): Session;
   `session/unarchive`(sessionRef: SessionRef): Session;
 }
+
+/** 调用者从同一 Session 快照保留永久名称与当前原生目标。 */
+model PromptPrecondition {
+  `namespace`: NamespaceName;
+  name: ResourceName;
+  agent: {
+    runtimeRef: RuntimeRef;
+    sessionId: AgentSDK.NonEmptyString;
+  };
+}
+
+alias EvidenceValue = "yes" | "no" | "unknown";
+
+model DispatchEvidence {
+  /** 原生请求是否完整写出。 */
+  sent: EvidenceValue;
+
+  /** 原生端是否明确接纳；与写出分开判断。 */
+  accepted: EvidenceValue;
+}
+
+model PromptReceipt {
+  promptId: InputId;
+  evidence: DispatchEvidence;
+  submission?: AgentSDK.NonEmptyString;
+}
+
+@error
+model PromptFailure extends OperationError {
+  receipt: PromptReceipt;
+}
+
+interface PromptMethods {
+  `session/prompt`(
+    sessionRef: SessionRef,
+    @minItems(1) content: ContentBlock[],
+    promptId?: InputId,
+    purpose?: AgentSDK.UserInputPurpose = "user",
+    precondition?: PromptPrecondition,
+  ): PromptReceipt | PromptFailure;
+}
