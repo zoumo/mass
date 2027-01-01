@@ -11,7 +11,6 @@ export type SessionEvent = {
   time: string
   itemId?: string
   _meta?: { codex?: { sourceThreadId?: string; parentThreadId?: string }; claude?: { agentId?: string; parentToolUseId?: string } }
-  replay?: { loadId: string; nativeRecordId?: string; nativeParentId?: string }
   native?: { agentType: string; raw: Record<string, unknown> }
   payload: Record<string, unknown>
 }

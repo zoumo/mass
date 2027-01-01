@@ -63,12 +63,11 @@ type observedSessionRef struct {
 }
 
 type ObservedEventBase struct {
-	Replay     *events.ReplaySource `json:"replay,omitempty"`
-	Agent      *events.AgentOrigin  `json:"agent,omitempty"`
-	EventID    string               `json:"eventId"`
-	SessionRef observedSessionRef   `json:"sessionRef"`
-	Time       time.Time            `json:"time"`
-	Meta       map[string]any       `json:"_meta,omitempty"`
+	Agent      *events.AgentOrigin `json:"agent,omitempty"`
+	EventID    string              `json:"eventId"`
+	SessionRef observedSessionRef  `json:"sessionRef"`
+	Time       time.Time           `json:"time"`
+	Meta       map[string]any      `json:"_meta,omitempty"`
 }
 
 func eventSessionRef(event events.SessionEvent) observedSessionRef {
@@ -77,7 +76,7 @@ func eventSessionRef(event events.SessionEvent) observedSessionRef {
 
 func observeEvent(event events.SessionEvent) ObservedEventBase {
 	return ObservedEventBase{
-		Replay: event.Replay, Agent: event.Agent, EventID: event.EventID,
+		Agent: event.Agent, EventID: event.EventID,
 		SessionRef: eventSessionRef(event), Time: event.Time, Meta: event.Meta,
 	}
 }
@@ -122,6 +121,12 @@ type historyEvent struct {
 	ItemID  string         `json:"itemId" minLength:"1"`
 	Type    string         `json:"type" enum:"dialogue.user,agent.message,agent.thinking,agent.tool_call,agent.tool_result,session.history_coverage"`
 	Payload events.Payload `json:"payload"`
+}
+
+func projectHistoryEvent(event events.SessionEvent) historyEvent {
+	return historyEvent{
+		ObservedEventBase: observeEvent(event), ItemID: event.ItemID, Type: event.Type(), Payload: event.Payload(),
+	}
 }
 
 type historyEventSchema struct {
@@ -321,9 +326,7 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 			s.fail(w, model.Problem("conflict", "Session history identity does not match"))
 			return
 		}
-		projected.Events = append(projected.Events, historyEvent{
-			ObservedEventBase: observeEvent(event), ItemID: event.ItemID, Type: event.Type(), Payload: event.Payload(),
-		})
+		projected.Events = append(projected.Events, projectHistoryEvent(event))
 	}
 	if err := chat.requireCurrent(ctx); err != nil {
 		s.fail(w, err)

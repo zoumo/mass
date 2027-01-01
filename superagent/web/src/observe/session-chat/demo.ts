@@ -61,9 +61,6 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
       if (request?.toolCallId) payload.request = { ...request, toolCallId: `${run}-${request.toolCallId}` }
       const itemId = sample.type.endsWith('_chunk') ? crypto.randomUUID() : sample.itemId && `${run}-${sample.itemId}`
       const row = event(sample.type, payload, itemId)
-      if ('replay' in sample && sample.replay) {
-        row.replay = { ...sample.replay, loadId: `${run}-${sample.replay.loadId}` }
-      }
       if ('native' in sample && sample.native) row.native = sample.native
       emit(row)
     }

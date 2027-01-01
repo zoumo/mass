@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,6 +31,20 @@ import (
 )
 
 type observeV7Socket struct{ *websocket.Conn }
+
+func observeV7URL(endpoint *httptest.Server) string {
+	return "ws" + strings.TrimPrefix(endpoint.URL, "http") + rpcwire.WebSocketPath
+}
+
+func serveV7Fixture(t *testing.T, api API) *httptest.Server {
+	t.Helper()
+	server, err := New(api, Options{WriteTimeout: time.Second, ServerVersion: "test"})
+	require.NoError(t, err)
+	endpoint := httptest.NewServer(server)
+	t.Cleanup(endpoint.Close)
+	t.Cleanup(server.Shutdown)
+	return endpoint
+}
 
 type observeV7Frame struct {
 	ID     string            `json:"id"`

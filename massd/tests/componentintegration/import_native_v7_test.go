@@ -1,4 +1,4 @@
-package transport
+package componentintegration_test
 
 import (
 	"bytes"
@@ -104,15 +104,12 @@ func TestImportNativeV7CodexReadOnlyPages(t *testing.T) {
 		}
 	}))
 	t.Cleanup(peer.Close)
-	api, _, _ := newObserveV7Fixture(t, "sqlite", map[string]runtime.CoreFactory{"codex": codex.Factory{}})
-	_, err := api.CreateRuntime(resource.Runtime{
+	client := openV7Client(t, openV7Endpoint(t, "sqlite", map[string]runtime.CoreFactory{"codex": codex.Factory{}}))
+	require.NoError(t, client.CreateRuntime(t.Context(), resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec:     resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": "ws" + strings.TrimPrefix(peer.URL, "http")}}},
-	})
-	require.NoError(t, err)
-	_, err = api.StartRuntime(t.Context(), "agent")
-	require.NoError(t, err)
-	client := newLifecycleV7Client(t, servePromptV7Test(t, api))
+	}, nil))
+	require.NoError(t, client.StartRuntime(t.Context(), "agent", nil))
 	metadata := resource.Metadata{Namespace: "demo", Name: "imported"}
 	spec := resource.SessionSpec{RuntimeRef: "agent", Cwd: "/remote"}
 	for _, test := range []struct{ id, code string }{
@@ -122,8 +119,10 @@ func TestImportNativeV7CodexReadOnlyPages(t *testing.T) {
 		var issue *runtime.OperationError
 		require.ErrorAs(t, err, &issue, test.id)
 		require.Equal(t, test.code, issue.Code, test.id)
-		_, err = api.GetSession(resource.SessionRef{NativeID: test.id})
-		require.ErrorIs(t, err, store.ErrNotFound)
+		_, err = client.GetSessionV7(t.Context(), resource.SessionRef{NativeID: test.id})
+		var notFound *runtime.OperationError
+		require.ErrorAs(t, err, &notFound)
+		require.Equal(t, "not_found", notFound.Code)
 	}
 	for _, test := range []struct {
 		id    string
@@ -133,7 +132,7 @@ func TestImportNativeV7CodexReadOnlyPages(t *testing.T) {
 		imported, err := client.ImportSessionV7(t.Context(), metadata, spec, test.id)
 		require.NoError(t, err)
 		require.EqualValues(t, "offline", imported.Status.State)
-		page, err := api.ListHistoryEvents(resource.SessionRef{NativeID: test.id}, store.HistoryQuery{Limit: 200})
+		page, err := client.HistoryV7(t.Context(), resource.SessionRef{NativeID: test.id}, store.HistoryQuery{Limit: 200})
 		require.NoError(t, err)
 		require.Len(t, page.Events, test.count)
 		if test.count != 0 {
@@ -144,7 +143,7 @@ func TestImportNativeV7CodexReadOnlyPages(t *testing.T) {
 }
 
 func TestImportNativeV7ClaudeReadsProjectWithoutProcess(t *testing.T) {
-	api, _, _ := newObserveV7Fixture(t, "sqlite", map[string]runtime.CoreFactory{"claude": claude.Factory{}})
+	client := openV7Client(t, openV7Endpoint(t, "sqlite", map[string]runtime.CoreFactory{"claude": claude.Factory{}}))
 	config := t.TempDir()
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -169,16 +168,13 @@ func TestImportNativeV7ClaudeReadsProjectWithoutProcess(t *testing.T) {
 		require.NoError(t, json.NewEncoder(&data).Encode(row))
 	}
 	require.NoError(t, os.WriteFile(transcript, bytes.ReplaceAll(data.Bytes(), []byte(cwd), []byte("/different")), 0o600))
-	_, err = api.CreateRuntime(resource.Runtime{
+	require.NoError(t, client.CreateRuntime(t.Context(), resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
 			"launch": map[string]any{"executable": "/usr/bin/false", "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config})},
 		}},
-	})
-	require.NoError(t, err)
-	_, err = api.StartRuntime(t.Context(), "agent")
-	require.NoError(t, err)
-	client := newLifecycleV7Client(t, servePromptV7Test(t, api))
+	}, nil))
+	require.NoError(t, client.StartRuntime(t.Context(), "agent", nil))
 	metadata := resource.Metadata{Namespace: "demo", Name: "imported"}
 	spec := resource.SessionSpec{RuntimeRef: "agent", Cwd: cwd, DisableNativeEvents: true}
 	_, err = client.ImportSessionV7(t.Context(), metadata, spec, id)
@@ -190,7 +186,7 @@ func TestImportNativeV7ClaudeReadsProjectWithoutProcess(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, "offline", imported.Status.State)
 	require.True(t, imported.Spec.DisableNativeEvents)
-	page, err := api.ListHistoryEvents(resource.SessionRef{NativeID: id}, store.HistoryQuery{})
+	page, err := client.HistoryV7(t.Context(), resource.SessionRef{NativeID: id}, store.HistoryQuery{})
 	require.NoError(t, err)
 	require.Len(t, page.Events, 4)
 	require.Equal(t, "first", page.Events[0].Payload().(agent.DialogueUser).NativeItemID)
