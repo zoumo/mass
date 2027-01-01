@@ -21,13 +21,23 @@ type ImportHistory struct {
 	Facts    []ImportFact
 }
 
+type ImportAssistantSource string
+
+const (
+	ImportAssistantMainline   ImportAssistantSource = "mainline"
+	ImportAssistantSynthetic  ImportAssistantSource = "synthetic"
+	ImportAssistantSubtask    ImportAssistantSource = "subtask"
+	ImportAssistantUnverified ImportAssistantSource = "unverified"
+)
+
 type ImportFact struct {
-	RecordID string
-	ParentID string
-	Ordinal  int
-	Time     time.Time
-	Meta     map[string]any
-	Payload  agent.Payload
+	RecordID        string
+	ParentID        string
+	Ordinal         int
+	Time            time.Time
+	AssistantSource ImportAssistantSource
+	Meta            map[string]any
+	Payload         agent.Payload
 }
 
 func ImportMissing() error {
