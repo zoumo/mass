@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T21:01:30+08:00"
+  at: "2027-01-01T21:22:32+08:00"
 ---
 
 # massctl 模块设计
@@ -105,6 +105,8 @@ Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建�
 ```sh
 massctl -o json session handoff review -n demo --to codex --model MODEL_ID --effort high --text '继续' --input-id continue-1
 ```
+
+独立 v7 绑定的 `session handoff NAME_OR_ID --to RUNTIME` 使用永久名称（带 `-n`）或当前原生 ID，只接受目标的 `--model` 和 `--effort` 配置，不接受输入或 `--without-history`。命令只新建交接目标；JSON 保留 `session` 和可选 `warnings`，警告亦写入 stderr。之后通过独立 Prompt 发问，详见 [v7 交接](../../bindings/jsonrpc.md#v7-交接)。
 
 session prompt 的首版输入范围已确认：仅提供 --text TEXT，将文本构造为 SessionInput 中的一个 text ContentBlock；不提供 --input-file、--input-json、多模态内容输入或隐式 stdin 读取。此限制属于 CLI 首版范围，不缩减 Service/JSON-RPC 的 SessionInput 合同。answer 延后讨论，首版不暴露命令，不将先前建议的参数作为已确认合同。
 

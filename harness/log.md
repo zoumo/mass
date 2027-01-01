@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+- [TypeSpec v0.3.62](typespec/README.md)：[v7 交接](bindings/jsonrpc.md#v7-交接)每次新建且零发送，含同 Runtime；原子更新原生寻址，待释放旧端仍防双控。首个合格独立 Prompt 默认携带可转交背景。无新表，不改变 v6 握手。
+
 - [TypeSpec v0.3.61](typespec/README.md)：[v7 Session 操作回执](bindings/jsonrpc.md#v7-session-操作回执)覆盖 inject、answer、cancel 和 setConfig。统一三态发送与接纳证据，业务错误保留已知回执；取消控制与工作结束、配置接纳与持久化分别报告。不改变 v6 握手或持久格式。
 
 - [TypeSpec v0.3.60](typespec/README.md)：[v7 创建与恢复](bindings/jsonrpc.md#v7-创建与恢复)只返回 Session，不接收首问。凭据轮换按永久名称和资源版本保护，不暴露 UID。需要发问的 Go 与 massctl 调用方从同一就绪快照构造独立 Prompt 前置条件。不改变 v6 握手。

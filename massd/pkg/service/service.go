@@ -65,6 +65,7 @@ type RuntimeService interface {
 }
 type SessionService interface {
 	HandoffSession(context.Context, resource.SessionRef, resource.SessionHandoff) (resource.SessionTransition, error)
+	HandoffSessionV7(context.Context, resource.SessionRef, resource.SessionHandoffTarget) (resource.SessionTransition, error)
 	Inject(context.Context, resource.SessionRef, runtime.Input) (runtime.InjectReceipt, error)
 	SetSessionConfig(context.Context, resource.SessionRef, runtime.ConfigChange) (resource.ConfigUpdated, error)
 	ResolveSession(namespace, nameOrID string) (resource.SessionRef, error)
@@ -100,6 +101,7 @@ type runBinding struct {
 	err           error
 	pending       map[string]*opening
 	lanes         map[string]*lane
+	retired       map[*sessionBinding]*lane
 	op            sync.Mutex
 	admission     sync.RWMutex
 	started       bool
@@ -1024,7 +1026,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		route := e.Route()
 		s.mu.Lock()
 		pending := run.pending[addressKey(runtime.Address{Namespace: route.Namespace, SessionName: route.SessionName})]
-		l := run.lanes[binding.sessionID]
+		l := run.laneForBinding(binding)
 		if pending != nil && pending.binding == binding && (pending.buffering || l == nil) {
 			if pending.discard {
 				s.mu.Unlock()
@@ -1083,7 +1085,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			retained.diagnostic = pendingDiagnostic
 			backpressure := !businessOverload && !l.overloaded
 			retained.backpressure = backpressure
-			settling := run.lanes[binding.sessionID] == l &&
+			settling := run.laneForBinding(binding) == l &&
 				(l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery)
 			s.mu.Unlock()
 			if !backpressure && !settling {
@@ -1648,6 +1650,9 @@ func (retained *retainedDelivery) destination(run *runBinding) *lane {
 	}
 	route := retained.entry.item.Route()
 	l := run.lanes[route.SessionID]
+	if old := run.retired[retained.binding]; old != nil {
+		l = old
+	}
 	if l != nil && !l.source.SameRun(route.Source) {
 		l = nil
 	}

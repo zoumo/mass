@@ -85,6 +85,36 @@ func (c *Client) ResumeSessionV7(ctx context.Context, ref resource.SessionRef, o
 	return result, nil
 }
 
+func (c *Client) HandoffSessionV7(ctx context.Context, ref resource.SessionRef, target resource.SessionHandoffTarget) (rpcwire.SessionHandoffV7, error) {
+	sessionRef, err := encodeSessionRefV7(ref)
+	if err != nil || !validSegment(target.RuntimeRef) ||
+		(&runtime.InitialSessionConfig{Model: target.Model, Effort: target.Effort}).Validate() != nil {
+		return rpcwire.SessionHandoffV7{}, invalid()
+	}
+	var params struct {
+		SessionRef sessionRefV7 `json:"sessionRef"`
+		Target     struct {
+			RuntimeRef rpcwire.RuntimeRef `json:"runtimeRef"`
+			Model      string             `json:"model,omitempty"`
+			Effort     string             `json:"effort,omitempty"`
+		} `json:"target"`
+	}
+	params.SessionRef = sessionRef
+	params.Target.RuntimeRef.Name, params.Target.Model, params.Target.Effort = target.RuntimeRef, target.Model, target.Effort
+	var result rpcwire.SessionHandoffV7
+	if err := c.callWork(ctx, "session/handoff", params, &result); err != nil {
+		return rpcwire.SessionHandoffV7{}, err
+	}
+	session := result.Session
+	if !validSegment(session.Metadata.Name) || !validSegment(session.Metadata.Namespace) ||
+		session.Status.Agent.RuntimeRef != params.Target.RuntimeRef || session.Spec.RuntimeRef != params.Target.RuntimeRef ||
+		resource.ValidateSessionID(session.Status.Agent.SessionID) != nil || ref.NativeID == session.Status.Agent.SessionID ||
+		ref.NativeID == "" && (ref.Name != session.Metadata.Name || ref.Namespace != session.Metadata.Namespace) {
+		return rpcwire.SessionHandoffV7{}, unconfirmedWork()
+	}
+	return result, nil
+}
+
 func (c *Client) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *rpcwire.PromptPrecondition) (rpcwire.PromptReceipt, error) {
 	target, err := encodeSessionRefV7(ref)
 	if err != nil {

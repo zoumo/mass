@@ -19,11 +19,13 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 )
@@ -86,6 +88,66 @@ func TestSessionAnnotationsSurviveMetaStoreReopen(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, map[string]string{titleKey: "新 标题", "keep": "original"}, saved.Metadata.Annotations)
 			require.Equal(t, renamed, saved)
+		})
+	}
+}
+
+func TestSessionHandoffRetiredNativeReservationSurvivesStartup(t *testing.T) {
+	for _, authority := range []string{"file", "sqlite"} {
+		t.Run(authority, func(t *testing.T) {
+			meta, dir := open(t, authority)
+			owner, err := meta.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "codex"}, Spec: resource.RuntimeSpec{Type: "codex"}})
+			require.NoError(t, err)
+			initial := session("demo", "one", "old-native")
+			initial.Status.State = events.Idle
+			initial.Recovery.RuntimeUID = owner.Metadata.UID
+			initial, err = meta.CreateSession(initial)
+			require.NoError(t, err)
+			current := initial
+			current.Status.NativeID = "current-native"
+			current.Recovery.Route++
+			current.Recovery.Retired = map[uint64]resource.RetiredSessionTarget{
+				initial.Recovery.Route: {RuntimeRef: owner.Metadata.Name, RuntimeUID: owner.Metadata.UID, NativeID: initial.Status.NativeID},
+			}
+			current, err = meta.UpdateSession(current)
+			require.NoError(t, err)
+			require.NoError(t, meta.Close())
+
+			reopened, err := backend.Open(dir, metastore.Config{Backend: authority}, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+			history, err := eventfile.Open(dir, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, history.Close()) })
+			api := service.NewWithOptions(reopened, history, runtime.NewCoreRegistry(nil), service.Options{})
+			require.NoError(t, api.Prepare(t.Context()))
+
+			nativeRef := resource.SessionRef{NativeID: initial.Status.NativeID}
+			_, err = reopened.GetSession(nativeRef)
+			require.ErrorIs(t, err, store.ErrNotFound)
+			current, err = reopened.GetSession(resource.SessionRef{NativeID: current.Status.NativeID})
+			require.NoError(t, err)
+			require.Equal(t, initial.Metadata.UID, current.Metadata.UID)
+			require.Equal(t, "state_unconfirmed_after_restart", current.Status.Reason)
+			retired, exists := current.Recovery.Retired[initial.Recovery.Route]
+			require.True(t, exists)
+			require.False(t, retired.ReleaseConfirmed)
+
+			claim := session("demo", "claim", initial.Status.NativeID)
+			claim.Status.SessionID = uuid.NewString()
+			claim.Status.State = "opening"
+			claim.Recovery.ImportPending = true
+			_, err = reopened.CreateSession(claim)
+			require.ErrorIs(t, err, store.ErrConflict)
+
+			retired.ReleaseConfirmed = true
+			current.Recovery.Retired[initial.Recovery.Route] = retired
+			_, err = reopened.UpdateSession(current)
+			require.NoError(t, err)
+			imported, err := reopened.CreateSession(claim)
+			require.NoError(t, err)
+			require.NotEqual(t, initial.Metadata.UID, imported.Metadata.UID)
+			require.True(t, imported.Recovery.ImportPending)
 		})
 	}
 }

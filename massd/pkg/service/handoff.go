@@ -26,6 +26,17 @@ func sameSessionRoute(before, after resource.Session) bool {
 }
 
 func (s *Service) HandoffSession(ctx context.Context, ref resource.SessionRef, options resource.SessionHandoff) (resource.SessionTransition, error) {
+	return s.startHandoff(ctx, ref, options, false)
+}
+
+func (s *Service) HandoffSessionV7(ctx context.Context, ref resource.SessionRef, target resource.SessionHandoffTarget) (resource.SessionTransition, error) {
+	if ref.SessionID != "" {
+		return resource.SessionTransition{}, runtime.InvalidArgument("internal Session ID is not a v7 reference")
+	}
+	return s.startHandoff(ctx, ref, resource.SessionHandoff{Target: target}, true)
+}
+
+func (s *Service) startHandoff(ctx context.Context, ref resource.SessionRef, options resource.SessionHandoff, fresh bool) (resource.SessionTransition, error) {
 	if err := ctx.Err(); err != nil {
 		return resource.SessionTransition{}, err
 	}
@@ -53,21 +64,26 @@ func (s *Service) HandoffSession(ctx context.Context, ref resource.SessionRef, o
 			return resource.SessionTransition{}, resumeCapacityExceeded()
 		}
 		defer func() { <-s.resumeSlots }()
-		return s.handoffSession(owner, original, options)
+		return s.handoffSession(owner, original, options, fresh)
 	})
 }
 
-func (s *Service) handoffSession(ctx context.Context, original resource.Session, options resource.SessionHandoff) (result resource.SessionTransition, resultErr error) {
+func (s *Service) handoffSession(ctx context.Context, original resource.Session, options resource.SessionHandoff, fresh bool) (result resource.SessionTransition, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.handoff")
 	defer func() { finishOperation(span, resultErr, "") }()
 	var retired handoffSource
+	var sourceUnconfirmed bool
 	var inputLane *lane
 	defer func() {
 		if resultErr != nil {
 			return
 		}
 		if options.Prompt == nil || inputLane == nil {
-			result.Warnings = appendSourceCleanupWarning(result.Warnings, s.stopHandoffSource(ctx, retired))
+			cleanup := s.stopHandoffSource(ctx, retired)
+			if sourceUnconfirmed {
+				cleanup = "unconfirmed"
+			}
+			result.Warnings = appendSourceCleanupWarning(result.Warnings, cleanup)
 			return
 		}
 		cleanup := make(chan string, 1)
@@ -94,7 +110,7 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 		current.Status.State == "closing" || current.Status.State == "opening" || unresolvedHistoryLoad(current) {
 		return resource.SessionTransition{}, runtime.FailedPrecondition("handoff requires an unmanaged, unarchived session with no unsettled lifecycle operation")
 	}
-	if current.Spec.RuntimeRef == options.Target.RuntimeRef {
+	if !fresh && current.Spec.RuntimeRef == options.Target.RuntimeRef {
 		result := resource.SessionTransition{Session: current}
 		if !handoffConfigMatches(current.Spec.Config, options) {
 			return resource.SessionTransition{}, &runtime.OperationError{
@@ -119,7 +135,7 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	key := addressKey(address)
 	s.mu.Lock()
 	source := s.runs[current.Spec.RuntimeRef]
-	unsettled := source != nil && source.pending[key] != nil
+	unsettled := source != nil && (source.pending[key] != nil || fresh && source.stopping)
 	s.mu.Unlock()
 	if unsettled {
 		return resource.SessionTransition{}, runtime.FailedPrecondition("source has an unsettled lifecycle operation")
@@ -141,7 +157,11 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 			return resource.SessionTransition{}, err
 		}
 	}
-	saved, returning := current.Recovery.Previous[options.Target.RuntimeRef]
+	var saved resource.SessionTarget
+	var returning bool
+	if !fresh {
+		saved, returning = current.Recovery.Previous[options.Target.RuntimeRef]
+	}
 	if returning && (saved.RuntimeUID != target.Metadata.UID || saved.RuntimeGeneration != target.Metadata.Generation) {
 		return resource.SessionTransition{}, runtime.FailedPrecondition("saved target runtime identity or configuration changed")
 	}
@@ -162,6 +182,9 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 		return resource.SessionTransition{}, handoffConflict()
 	}
 	spec := runtime.SessionSpec{Cwd: current.Spec.Cwd}
+	if fresh {
+		spec.DisableNativeEvents = current.Spec.DisableNativeEvents
+	}
 	if returning {
 		spec = saved.Spec
 	}
@@ -195,15 +218,17 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 
 	s.mu.Lock()
 	existing := run.lanes[id]
+	sameRuntimeSource := fresh && current.Spec.RuntimeRef == options.Target.RuntimeRef && existing != nil &&
+		!existing.parked && existing.route == current.Recovery.Route
 	if s.closing || s.runs[options.Target.RuntimeRef] != run || run.stopping || run.admissionError() != nil ||
-		run.pending[key] != nil || existing == nil && len(run.pending)+len(run.lanes) >= queueCapacity ||
-		existing != nil && (!returning || !canReactivateHandoffLane(existing, saved.NativeID)) {
+		run.pending[key] != nil || (existing == nil || fresh) && len(run.pending)+len(run.lanes)+len(run.retired) >= queueCapacity ||
+		existing != nil && !sameRuntimeSource && (!returning || !canReactivateHandoffLane(existing, saved.NativeID)) {
 		s.mu.Unlock()
 		return resource.SessionTransition{}, handoffConflict()
 	}
 	s.mu.Unlock()
 
-	if existing != nil && configChanged {
+	if existing != nil && !fresh && configChanged {
 		return resource.SessionTransition{}, &runtime.OperationError{
 			Code: "conflict", Reason: "handoff_target_still_attached", Message: "Target attachment is still open; wait for it to release before changing its configuration",
 		}
@@ -216,7 +241,7 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	var op *opening
 	var binding *sessionBinding
 	var native runtime.SessionInfo
-	if existing != nil {
+	if existing != nil && !fresh {
 		binding = existing.binding
 		native = runtime.SessionInfo{SessionID: saved.NativeID, Source: existing.source}
 		if caps := existing.session.Status.Capabilities; caps != nil {
@@ -257,30 +282,26 @@ func (s *Service) handoffSession(ctx context.Context, original resource.Session,
 	}
 
 	state := binding.openingState(native.Source)
-	_, tail, historyErr := s.history.CommittedBounds(id, "")
-	window := resource.HandoffHistory{After: saved.Through, Through: tail}
-	if !options.WithoutHistory && historyErr == nil && tail > saved.Through {
-		if event, err := s.history.ReadCommitted(id, tail); err == nil {
-			window.EndEventID = event.EventID
-		}
-	}
+	window, tail, historyErr := s.handoffWindow(current, native.SessionID, saved.Through)
 	var warnings []resource.SessionWarning
 	if options.WithoutHistory {
-		window.After = window.Through
-	} else if historyErr != nil || s.handoffPrefixFor(current, native.SessionID, window) == "" {
-		window = resource.HandoffHistory{After: saved.Through, Through: saved.Through}
+		window = resource.HandoffHistory{After: tail, Through: tail}
+	} else if historyErr != nil || !fresh && window.EndEventID == "" {
 		warnings = append(warnings, resource.SessionWarning{
 			Code: resource.SessionWarningHistoryUnavailable, Message: "Continuation history is unavailable",
 		})
 	}
 
 	s.mu.Lock()
-	savedSession, activated, failure := s.commitHandoff(ref, current, options, run, existing, op, native, spec, state, window, tail)
+	if source := s.runs[current.Spec.RuntimeRef]; source != nil {
+		if old := source.lanes[id]; old != nil {
+			retired = handoffSource{run: source, lane: old, route: old.route}
+		}
+	}
+	savedSession, activated, failure := s.commitHandoff(ref, current, options, run, existing, op, native, spec, state, window, tail, fresh)
 	if failure == nil {
-		if source := s.runs[current.Spec.RuntimeRef]; source != nil {
-			if old := source.lanes[id]; old != nil {
-				retired = handoffSource{run: source, lane: old, route: old.route}
-			}
+		if fresh && retired.lane == nil {
+			sourceUnconfirmed = !savedSession.Recovery.Retired[current.Recovery.Route].ReleaseConfirmed
 		}
 		s.scheduleIdleLocked(ctx, run, activated)
 	}
@@ -362,11 +383,13 @@ func canReactivateHandoffLane(l *lane, nativeID string) bool {
 
 func (s *Service) commitHandoff(ref resource.SessionRef, original resource.Session, options resource.SessionHandoff, run *runBinding,
 	existing *lane, op *opening, native runtime.SessionInfo, spec runtime.SessionSpec, state events.SessionState,
-	window resource.HandoffHistory, tail uint64,
+	window resource.HandoffHistory, tail uint64, fresh bool,
 ) (resource.Session, *lane, error) {
 	id := ref.SessionID
+	source := s.runs[original.Spec.RuntimeRef]
 	if s.closing || s.runs[options.Target.RuntimeRef] != run || run.stopping || run.admissionError() != nil ||
-		run.lanes[id] != existing || existing != nil && !canReactivateHandoffLane(existing, native.SessionID) {
+		run.lanes[id] != existing || !fresh && existing != nil && !canReactivateHandoffLane(existing, native.SessionID) ||
+		fresh && source != nil && source.stopping {
 		return resource.Session{}, nil, handoffConflict()
 	}
 	var buffered []events.StreamItem
@@ -398,27 +421,40 @@ func (s *Service) commitHandoff(ref resource.SessionRef, original resource.Sessi
 		}
 		next := current
 		next.Spec.RuntimeRef, next.Spec.SessionSpec = options.Target.RuntimeRef, spec
-		next.Recovery.Previous = maps.Clone(current.Recovery.Previous)
-		if next.Recovery.Previous == nil {
-			next.Recovery.Previous = make(map[string]resource.SessionTarget)
-		}
-		previous := next.Recovery.Previous[options.Target.RuntimeRef]
-		delete(next.Recovery.Previous, options.Target.RuntimeRef)
-		through := tail
-		if current.Recovery.Route != 0 {
-			through = current.Recovery.HandoffHistory.After
-		}
-		next.Recovery.Previous[current.Spec.RuntimeRef] = resource.SessionTarget{
-			NativeID: current.Status.NativeID, RuntimeUID: current.Recovery.RuntimeUID, Spec: current.Spec.SessionSpec,
-			RuntimeGeneration: max(current.Recovery.RuntimeGeneration, current.Status.RuntimeGeneration),
-			Anchor:            current.Recovery.Anchor, Through: through,
+		next.Recovery.HandoffHistory = window
+		if fresh {
+			next.Recovery.Retired = maps.Clone(current.Recovery.Retired)
+			if next.Recovery.Retired == nil {
+				next.Recovery.Retired = make(map[uint64]resource.RetiredSessionTarget)
+			}
+			next.Recovery.Retired[current.Recovery.Route] = resource.RetiredSessionTarget{
+				NativeID: current.Status.NativeID, RuntimeUID: current.Recovery.RuntimeUID, RuntimeRef: current.Spec.RuntimeRef,
+				ReleaseConfirmed: current.Status.State == "offline" && (source == nil || source.lanes[id] == nil),
+			}
+			next.Recovery.Anchor = nil
+		} else {
+			next.Recovery.Previous = maps.Clone(current.Recovery.Previous)
+			if next.Recovery.Previous == nil {
+				next.Recovery.Previous = make(map[string]resource.SessionTarget)
+			}
+			previous := next.Recovery.Previous[options.Target.RuntimeRef]
+			delete(next.Recovery.Previous, options.Target.RuntimeRef)
+			through := tail
+			if current.Recovery.Route != 0 {
+				through = current.Recovery.HandoffHistory.After
+			}
+			next.Recovery.Previous[current.Spec.RuntimeRef] = resource.SessionTarget{
+				NativeID: current.Status.NativeID, RuntimeUID: current.Recovery.RuntimeUID, Spec: current.Spec.SessionSpec,
+				RuntimeGeneration: max(current.Recovery.RuntimeGeneration, current.Status.RuntimeGeneration),
+				Anchor:            current.Recovery.Anchor, Through: through,
+			}
+			next.Recovery.Anchor = previous.Anchor
 		}
 		next.Recovery.Route++
 		next.Recovery.RuntimeUID, next.Recovery.RuntimeGeneration = run.runtimeUID, run.generation
 		if current.Recovery.LocalCwd == "" {
 			next.Recovery.LocalCwd = native.LocalCwd
 		}
-		next.Recovery.Anchor, next.Recovery.HandoffHistory = previous.Anchor, window
 		next.Status = resource.SessionStatus{
 			SessionID: id, NativeID: native.SessionID, State: state,
 			AppliedGeneration: current.Metadata.Generation + 1, RuntimeGeneration: run.generation,
@@ -442,18 +478,25 @@ func (s *Service) commitHandoff(ref resource.SessionRef, original resource.Sessi
 			if shared := s.sessionDialogueLocked(id); shared != nil {
 				active.ledger = shared
 			}
-			run.lanes[id] = active
 			delete(run.pending, addressKey(op.address))
 			if retained := op.retainedTail(); retained != nil {
 				retained.resumeLocked()
 			}
 		}
-		if source := s.runs[current.Spec.RuntimeRef]; source != nil && source.lanes[id] != nil {
+		if source != nil && source.lanes[id] != nil {
 			old := source.lanes[id]
 			old.parked = true
 			stopIdleTimerLocked(old)
 			s.clearContextBindingLocked(old)
+			if fresh {
+				if source.retired == nil {
+					source.retired = make(map[*sessionBinding]*lane)
+				}
+				source.retired[old.binding] = old
+				delete(source.lanes, id)
+			}
 		}
+		run.lanes[id] = active
 		active.parked = false
 		active.route = saved.Recovery.Route
 		s.bindContextLocked(run, active)

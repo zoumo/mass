@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T21:01:30+08:00"
+  at: "2027-01-01T21:22:32+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -193,6 +193,12 @@ Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当�
 普通恢复不重复打开有效的在线附着，离线恢复接回原生 ID。`systemPrompt` 只在打开新附着时生效；省略沿用保存值，空串清空本次附加指令。`credentialRotation` 必须按永久名称调用，且不允许同时提供 `systemPrompt`。轮换参数为 `{resourceVersion, previousPath, previous, next}`，不接收 `sessionUid`。见[离线凭据轮换](../modules/service/session.md#离线凭据轮换)。
 
 创建和恢复只管理生命周期，正常就绪为 `idle`，不伪造状态或派发任何输入。需要发问的调用者从同一就绪快照构造[独立 Prompt](#v7-独立-prompt)的永久名称和原生目标前置条件。第二次调用失败或结果未知不得重做生命周期；重试只处理 Prompt，并保留原 ID 和目标前置条件。
+
+## v7 交接
+
+`session/handoff` 接收 `{sessionRef, target}`，其中 `target` 为 `{runtimeRef: {name}, model?, effort?}`。固定字段精确匹配；拒绝旧版 `session`、`prompt`、`withoutHistory` 或字符串 Runtime 引用。成功结果为 `{session, warnings?}`，`session.status.agent` 是已提交的新目标，不含内部 UID、输入回执或子操作错误。
+
+每次交接均新建原生会话且不发送业务输入。旧 ID 在原子换绑后不再定位原 Session；后续发问从返回快照取永久名称与预期原生目标，按独立 Prompt 调用。背景、告警和旧 ID 释放规则见 [v7 Session 交接](../modules/service/session.md#v7-session-交接)。本绑定不改变 v6 握手。
 
 ## v7 独立 Prompt
 

@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"maps"
 	"time"
 
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -41,18 +43,26 @@ func (s *Service) stopHandoffSource(ctx context.Context, source handoffSource) s
 }
 
 func (s *Service) releaseHandoffSource(ctx context.Context, source handoffSource) string {
+	return s.settleHandoffSource(ctx, source, false)
+}
+
+func (s *Service) settleHandoffSource(ctx context.Context, source handoffSource, stopping bool) string {
 	run, old := source.run, source.lane
 	id := old.session.Status.SessionID
 	s.mu.Lock()
-	if s.runs[run.runtimeName] != run || run.lanes[id] != old || !old.parked || old.route != source.route {
+	detached := run.retired[old.binding] == old
+	if s.runs[run.runtimeName] != run || !detached && run.lanes[id] != old || !old.parked || old.route != source.route {
 		s.mu.Unlock()
 		return "notNeeded"
 	}
-	if ctx.Err() != nil || s.closing || run.stopping || old.closing || old.handoffCleaning || !run.admission.TryRLock() {
+	if ctx.Err() != nil || old.closing || old.handoffCleaning ||
+		!stopping && (s.closing || run.stopping || !run.admission.TryRLock()) {
 		s.mu.Unlock()
 		return "unconfirmed"
 	}
-	defer run.admission.RUnlock()
+	if !stopping {
+		defer run.admission.RUnlock()
+	}
 	old.handoffCleaning = true
 	defer func() {
 		s.mu.Lock()
@@ -88,10 +98,26 @@ func (s *Service) releaseHandoffSource(ctx context.Context, source handoffSource
 	if s.drainLane(ctx, old) != nil {
 		return "unconfirmed"
 	}
+	if detached {
+		saved, err := s.updateSession(resource.SessionRef{SessionID: id}, func(current *resource.Session) bool {
+			target := current.Recovery.Retired[source.route]
+			if target.NativeID != old.session.Status.NativeID || target.RuntimeUID != old.session.Recovery.RuntimeUID ||
+				target.RuntimeRef != run.runtimeName || target.ReleaseConfirmed {
+				return false
+			}
+			target.ReleaseConfirmed = true
+			current.Recovery.Retired = maps.Clone(current.Recovery.Retired)
+			current.Recovery.Retired[source.route] = target
+			return true
+		})
+		if err != nil || !saved.Recovery.Retired[source.route].ReleaseConfirmed {
+			return "unconfirmed"
+		}
+	}
 	s.mu.Lock()
 	s.retireLane(run, old)
 	s.mu.Unlock()
-	if !stopped || err != nil {
+	if !detached && (!stopped || err != nil) {
 		return "unconfirmed"
 	}
 	return "released"

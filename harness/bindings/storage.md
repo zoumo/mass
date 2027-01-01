@@ -9,7 +9,7 @@ sources:
     title: 两条独立持久化路径
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:33:59+08:00"
+  at: "2027-01-01T21:22:32+08:00"
 ---
 
 # 持久化承载
@@ -28,7 +28,7 @@ SQLite 权威库使用格式 6。`runtime` 和 `session` 表都包含 `NOT NULL`
 
 两种后端都在内部 Session payload 中保存 `metadata.uid == status.sessionId` 及独立的 `status.nativeId`，不采用 v7 公共投影作为落盘编码。同一权威库中，非空 `nativeId` 跨 Runtime 全局排重，离线和归档 Session 仍占用该原生 ID。私有 `_recovery` 保存 `runtimeUid`、可选的原生覆盖 `anchor` 及已提交的输入意图 `inputJournalHead`。后者是持久 WAL 内私有意图的 eventId，用来发现 EventStore 回退或错配，不证明原生历史覆盖。该对象不进入公开资源。
 
-[交接](../modules/service/session.md#session-handoff)在同一次条件写入中更换当前路由和原生 ID，同时更新 SQLite 查询列。旧原生目标的配置、Runtime UID、代次及 WAL 位置保留于 `_recovery.previous`。未确认释放的旧目标仍参与排重；`releaseConfirmed` 只能从未确认推进到确认，确认后保留历史但不再占用该原生 ID。私有 `route` 区分路由代次，`handoffHistory` 保存首问扫描范围，正文只在既有 WAL 中。首问在派发前与输入尾锚一同消费该范围。
+[交接](../modules/service/session.md#v7-session-交接)在同一次条件写入中更换当前路由和原生 ID，同时更新 SQLite 查询列。v7 将旧目标的原生 ID、Runtime 名称与 UID 保留在 `_recovery.retired`，按原 `route` 代次区分多次交接；旧 v6 `_recovery.previous` 继续按 Runtime 保存可接回的目标。未确认释放的旧目标仍参与排重；`releaseConfirmed` 只能从未确认推进到确认，确认后保留历史但不再占用该原生 ID。没有新表或索引。私有 `handoffHistory` 保存首问扫描范围，正文只在既有 WAL 中。v7 在派发前将该范围与输入尝试 ID 绑定，并与输入尾锚一起落盘。只有账本明确证明该尝试未交付或被拒绝，才允许在原目标上重新使用范围；缺少结果也视作未知。
 
 私有 `_recovery.importPending` 标记导入占位，只允许处于 opening、有原生 ID、未归档且无已提交路由的记录。占位参加名称和原生 ID 排重；确认失败时可比较资源版本删除。完成后变为 offline，同时清除标记，此状态转换不可逆。没有该标记的 Session 不可删除。
 

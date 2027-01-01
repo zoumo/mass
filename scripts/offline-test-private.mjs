@@ -205,6 +205,19 @@ const privateGoTests = [
     privateAccess: 'Mount the isolated v7 Session dispatcher over WebSocket with a real Service before wire cutover.',
     moveWhen: 'The released v7 endpoint exercises the same dispatch and receipt assertions.',
   })),
+  ...[
+    'TestHandoffV7FreshBindingAndNativeReservation',
+    'TestHandoffV7ContextOnEligiblePrompt',
+    'TestHandoffV7FencesConcurrentPromptAndOldEvents',
+  ].map(test => ({
+    package: 'massd/pkg/transport',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'massd v7 Session handoff',
+    privateAccess: 'Mount the isolated v7 Session dispatcher and exercise ownership and history with controlled Runtime peers.',
+    moveWhen: 'The public v7 WebSocket exercises the same handoff, history and target-fencing assertions.',
+  })),
 ]
 
 export { privateGoTests }

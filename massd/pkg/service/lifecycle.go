@@ -397,6 +397,18 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 			}
 		}
 	}
+	s.mu.Lock()
+	retired := make([]handoffSource, 0, len(run.retired))
+	for _, old := range run.retired {
+		old.processExited = old.processExited || process != nil || run.processExited
+		retired = append(retired, handoffSource{run: run, lane: old, route: old.route})
+	}
+	s.mu.Unlock()
+	for _, source := range retired {
+		if s.settleHandoffSource(ctx, source, true) == "unconfirmed" {
+			return r, unknownOutcome("handoff_source_release_unconfirmed", "The previous attachment has not been released")
+		}
+	}
 	type statusSample struct {
 		lane    *lane
 		binding *sessionBinding
@@ -1161,7 +1173,9 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 		}
 	}
 	pending := run.pending[addressKey(runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name})]
-	available := run.started && live && !l.parked && l.route == r.Recovery.Route && !l.releasing && pending == nil
+	otherAttachment := pending != nil && pending.handoff && l != nil &&
+		pending.requested.Recovery.Route == l.route && pending.binding != l.binding
+	available := run.started && live && !l.parked && l.route == r.Recovery.Route && !l.releasing && (pending == nil || otherAttachment)
 	if l != nil && l.load != nil && !l.load.complete.Load() {
 		available = false
 	}
@@ -1635,6 +1649,9 @@ func stopWaitAbandoned() error {
 func (s *Service) retireLane(run *runBinding, l *lane) {
 	stopIdleTimerLocked(l)
 	s.clearContextBindingLocked(l)
-	delete(run.lanes, l.session.Status.SessionID)
+	if run.lanes[l.session.Status.SessionID] == l {
+		delete(run.lanes, l.session.Status.SessionID)
+	}
+	delete(run.retired, l.binding)
 	l.queue.close()
 }

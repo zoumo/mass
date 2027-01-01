@@ -102,7 +102,7 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 		return s.runs[l.session.Spec.RuntimeRef] == run && run.lanes[id] == l && l.source.SameRun(source)
 	}
 	s.mu.Lock()
-	if currentLocked() && l.parked {
+	if l.parked && s.runs[run.runtimeName] == run && (currentLocked() || run.retired[l.binding] == l) && l.source.SameRun(source) {
 		l.processExited = true
 		old := handoffSource{run: run, lane: l, route: l.route}
 		s.mu.Unlock()

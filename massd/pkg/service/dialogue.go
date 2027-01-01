@@ -37,6 +37,13 @@ func (s *Service) sessionDialogueLocked(id string) *dialogueState {
 			return lane.ledger
 		}
 	}
+	for _, run := range s.runs {
+		for _, old := range run.retired {
+			if old.session.Status.SessionID == id {
+				return old.ledger
+			}
+		}
+	}
 	return nil
 }
 
@@ -272,26 +279,33 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		NativeID: session.Status.NativeID, Generation: session.Metadata.Generation,
 	}
 	window := session.Recovery.HandoffHistory
-	useHistory := input.Purpose == agent.UserInputPurposeUser && window.Through > window.After &&
-		(input.Content[0].Text == nil || handoffUserText(input.Content[:1]) != "")
+	freshHandoff := len(session.Recovery.Retired) != 0
+	available := window.AttemptID == "" || history.handoffAttemptNotDelivered(window.AttemptID)
 	var prefix string
-	if useHistory {
-		prefix = s.handoffPrefix(session, window)
-	}
-	switch {
-	case provider == "claude":
-		encoded, err := agent.EncodeUserSubmitContent(entry.Request.Original, prefix)
-		if err == nil {
-			entry.WireDigest = dialogueContentDigest(encoded)
+	if available && input.Purpose == agent.UserInputPurposeUser && window.Through > window.After &&
+		(input.Content[0].Text == nil || handoffUserText(input.Content[:1]) != "") {
+		prefix, err = s.handoffPrefixFor(session, session.Status.NativeID, window)
+		if err != nil && freshHandoff {
+			lane.ledger.mu.Unlock()
+			return unsent, runtime.FailedPrecondition("handoff history could not be read")
 		}
-	case provider == "codex" && prefix != "":
+	}
+	if provider == "codex" && prefix != "" {
 		prefix = handoffHeader + codexHandoffMarker + entry.Request.AttemptID + "\n" + strings.TrimPrefix(prefix, handoffHeader)
-		encoded, err := agent.EncodeUserSubmitContent(entry.Request.Original, prefix)
+	}
+	var encoded []events.ContentBlock
+	if prefix != "" || provider == "claude" {
+		encoded, err = agent.EncodeUserSubmitContent(entry.Request.Original, prefix)
 		if err != nil {
 			lane.ledger.mu.Unlock()
 			return unsent, agentrelay.MapError(err)
 		}
-		entry.CodexHandoffDigest = codexHandoffDigest(encoded)
+		switch provider {
+		case "claude":
+			entry.WireDigest = dialogueContentDigest(encoded)
+		case "codex":
+			entry.CodexHandoffDigest = codexHandoffDigest(encoded)
+		}
 	}
 	head, err := s.writeInputJournal(session, entry)
 	if err != nil {
@@ -304,8 +318,12 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 			return false
 		}
 		current.Recovery.InputJournalHead = head
-		if useHistory {
-			current.Recovery.HandoffHistory.After = window.Through
+		if prefix != "" {
+			if freshHandoff {
+				current.Recovery.HandoffHistory.AttemptID = entry.Request.AttemptID
+			} else {
+				current.Recovery.HandoffHistory.After = window.Through
+			}
 		}
 		return true
 	})
@@ -325,9 +343,7 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		result, dispatchErr = sdk.SubmitUserInput(ctx, request)
 	} else {
 		if prefix != "" {
-			if encoded, err := agent.EncodeUserSubmitContent(input.Content, prefix); err == nil {
-				input.Content = encoded
-			}
+			input.Content = encoded
 		}
 		receipt, err := lane.binding.SendPrompt(ctx, input)
 		result.Receipt = agent.InputReceipt{
@@ -361,6 +377,17 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		submitted = &entry
 	}
 	return receipt, dispatchErr
+}
+
+func (history *dialogueHistory) handoffAttemptNotDelivered(attemptID string) bool {
+	entry := history.inputs[history.attempts[attemptID]]
+	if entry.Request.AttemptID != attemptID || entry.Result == nil || entry.Result.Result == agent.InputApplied {
+		return false
+	}
+	evidence := entry.Result.Acceptance
+	return (evidence.NativeAccepted == nil || !*evidence.NativeAccepted) &&
+		(evidence.Sent != nil && !*evidence.Sent ||
+			entry.Result.Result == agent.InputNotApplied && evidence.NativeAccepted != nil && !*evidence.NativeAccepted)
 }
 
 func (s *Service) finishDialogueReservation(ctx context.Context, lane *lane, submitted *events.InputJournal) {
@@ -498,6 +525,13 @@ func (s *Service) recoverDialogue(session resource.Session) error {
 		entry := history.inputs[submission.inputID]
 		original := session
 		if entry.NativeID != session.Status.NativeID {
+			for _, target := range session.Recovery.Retired {
+				if target.NativeID == entry.NativeID {
+					original.Status.NativeID = target.NativeID
+					original.Recovery.RuntimeUID = target.RuntimeUID
+					break
+				}
+			}
 			for _, target := range session.Recovery.Previous {
 				if target.NativeID == entry.NativeID {
 					original.Status.NativeID = target.NativeID

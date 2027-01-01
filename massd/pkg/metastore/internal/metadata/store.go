@@ -173,6 +173,11 @@ func sessionNativeIDs(session resource.Session) map[string]struct{} {
 			ids[target.NativeID] = struct{}{}
 		}
 	}
+	for _, target := range session.Recovery.Retired {
+		if !target.ReleaseConfirmed {
+			ids[target.NativeID] = struct{}{}
+		}
+	}
 	return ids
 }
 
@@ -185,6 +190,15 @@ func validateTargets(session resource.Session) error {
 		if name == "" || name == session.Spec.RuntimeRef || target.RuntimeUID == "" ||
 			target.Spec.Cwd != session.Spec.Cwd || resource.ValidateSessionID(target.NativeID) != nil {
 			return errors.New("invalid retained session target")
+		}
+		if !target.ReleaseConfirmed {
+			reservations++
+		}
+	}
+	for route, target := range session.Recovery.Retired {
+		if route >= session.Recovery.Route || target.RuntimeRef == "" || target.RuntimeUID == "" ||
+			resource.ValidateSessionID(target.NativeID) != nil {
+			return errors.New("invalid retired session target")
 		}
 		if !target.ReleaseConfirmed {
 			reservations++
@@ -400,7 +414,7 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 }
 
 func initialSession(r resource.Session) (resource.Metadata, error) {
-	if !validSessionIdentity(r) || r.Recovery.Route != 0 || len(r.Recovery.Previous) != 0 {
+	if !validSessionIdentity(r) || r.Recovery.Route != 0 || len(r.Recovery.Previous) != 0 || len(r.Recovery.Retired) != 0 {
 		return r.Metadata, runtime.InvalidArgument("invalid session identity")
 	}
 	metadata, err := initial(r.Metadata)
@@ -525,7 +539,26 @@ func updatedSession(old, r resource.Session) (resource.Metadata, bool, error) {
 		(!old.Recovery.ImportPending || r.Status.State != "offline") {
 		return r.Metadata, false, runtime.FailedPrecondition("invalid session import transition")
 	}
-	if old.Spec.RuntimeRef != r.Spec.RuntimeRef {
+	if len(r.Recovery.Retired) > len(old.Recovery.Retired) {
+		retired := r.Recovery.Retired[old.Recovery.Route]
+		if old.Recovery.ImportPending || r.Recovery.Route != old.Recovery.Route+1 || old.Spec.Cwd != r.Spec.Cwd ||
+			retired.RuntimeRef != old.Spec.RuntimeRef || retired.RuntimeUID != old.Recovery.RuntimeUID ||
+			retired.NativeID != old.Status.NativeID || retired.ReleaseConfirmed && old.Status.State != "offline" ||
+			r.Status.NativeID == "" || r.Status.NativeID == old.Status.NativeID || r.Recovery.RuntimeUID == "" ||
+			!fileio.Equal(old.Recovery.Previous, r.Recovery.Previous) {
+			return r.Metadata, false, errors.New("invalid fresh session target change")
+		}
+		for _, prior := range old.Recovery.Retired {
+			if prior.NativeID == r.Status.NativeID {
+				return r.Metadata, false, store.ErrConflict
+			}
+		}
+		for _, prior := range old.Recovery.Previous {
+			if prior.NativeID == r.Status.NativeID {
+				return r.Metadata, false, store.ErrConflict
+			}
+		}
+	} else if old.Spec.RuntimeRef != r.Spec.RuntimeRef {
 		previous := r.Recovery.Previous[old.Spec.RuntimeRef]
 		target, returning := old.Recovery.Previous[r.Spec.RuntimeRef]
 		if r.Recovery.Route != old.Recovery.Route+1 || old.Spec.Cwd != r.Spec.Cwd ||
@@ -543,10 +576,27 @@ func updatedSession(old, r resource.Session) (resource.Metadata, bool, error) {
 		!validReleaseUpdates(old.Recovery.Previous, r.Recovery.Previous) {
 		return r.Metadata, false, errors.New("session target is immutable outside handoff")
 	}
+	retiredCount := len(old.Recovery.Retired)
+	if _, added := r.Recovery.Retired[old.Recovery.Route]; added {
+		retiredCount++
+	}
+	if len(r.Recovery.Retired) != retiredCount {
+		return r.Metadata, false, errors.New("unrelated retired session target changed")
+	}
+	for route, target := range old.Recovery.Retired {
+		saved, ok := r.Recovery.Retired[route]
+		if !ok || target.ReleaseConfirmed && !saved.ReleaseConfirmed {
+			return r.Metadata, false, errors.New("retired session target changed")
+		}
+		target.ReleaseConfirmed = saved.ReleaseConfirmed
+		if saved != target {
+			return r.Metadata, false, errors.New("retired session target changed")
+		}
+	}
 	changed := !fileio.Equal(storedSession(old), storedSession(r))
 	// Visibility changes the resource version but not the execution configuration.
 	old.Spec.Archived = r.Spec.Archived
-	metadata, err := updated(old.Metadata, r.Metadata, !fileio.Equal(old.Spec, r.Spec), changed)
+	metadata, err := updated(old.Metadata, r.Metadata, old.Recovery.Route != r.Recovery.Route || !fileio.Equal(old.Spec, r.Spec), changed)
 	if err != nil {
 		return metadata, false, err
 	}

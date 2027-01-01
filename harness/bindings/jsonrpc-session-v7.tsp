@@ -79,6 +79,20 @@ model SessionCredentialRotation {
   next: CredentialBinding;
 }
 
+model SessionHandoffTarget {
+  runtimeRef: RuntimeRef;
+
+  /** 目标原生字面值；省略或空串使用目标默认值。 */
+  `model`?: string;
+
+  effort?: string;
+}
+
+model SessionHandoff {
+  session: Session;
+  warnings?: SessionWarning[];
+}
+
 /** v7 身份及生命周期方法。命名参数直接映射为 params 对象。 */
 interface SessionIdentityMethods {
   /** 不接收或派发业务输入。 */
@@ -97,6 +111,11 @@ interface SessionIdentityMethods {
     /** 仅按永久名称调用，且与 systemPrompt 互斥。 */
     credentialRotation?: SessionCredentialRotation,
   ): Session;
+  /** 始终新建原生会话，不接收或派发业务输入；旧目标停止寻址。 */
+  `session/handoff`(
+    sessionRef: SessionRef,
+    target: SessionHandoffTarget,
+  ): SessionHandoff;
   `session/close`(
     sessionRef: SessionRef,
     precondition?: SessionClosePrecondition,
