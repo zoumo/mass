@@ -7,8 +7,8 @@ const privateGoTests = [
     level: 'Component Integration Testing',
     configuration: 'go-race',
     module: 'MASS v7 native import',
-    privateAccess: 'Seed legacy metadata and an unclassified WAL prefix before reopening the same stores and using the production transport.',
-    moveWhen: 'A public fixture can provide the same legacy history before restart and assert retained evidence and the first Handoff Prompt.',
+    privateAccess: 'Seed legacy metadata and a WAL prefix without user or assistant provenance before reopening the same stores and using the production transport.',
+    moveWhen: 'A public fixture can provide the same legacy history before restart and assert retained user and assistant evidence and the first Handoff Prompt.',
   },
   {
     package: 'massd/pkg/transport',
