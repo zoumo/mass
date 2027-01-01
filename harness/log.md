@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2027-01-01
+
+- [TypeSpec v0.3.56](typespec/README.md)：定义 [v7 Runtime 请求绑定](bindings/jsonrpc.md#v7-runtime-绑定)。创建参数展开为 metadata、spec，单 Runtime 操作使用 `{name}`，固定键精确匹配，重复键在派发前拒绝。此合同尚未启用，不改变 v6 握手、方法集或持久格式。
+
 ## 2026-12-31
 
 - [JSON-RPC 绑定](bindings/jsonrpc.md#基础规则)区分顶层操作错误与结果中的子操作错误；明确恢复和交接拒绝显式非法的 `prompt.inputId`。沿用 v6 和既有 TypeSpec 输入声明。

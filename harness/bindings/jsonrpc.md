@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T01:57:39+08:00"
+  at: "2027-01-01T20:08:21+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -189,6 +189,22 @@ runtime/update 仍完整替换 spec；create/resume/load 使用 Runtime Session 
 该方法沿用 Runtime 寻址、认证和业务错误映射。省略 `refresh` 等同 `false`；`null` 或非布尔值返回 `-32602`。调用可能启动 Runtime，详见 [Service 模型发现合同](../modules/service/design.md#runtime-模型发现)。
 
 未实现扩展的 v6 服务端返回 `-32601`（Method not found），不启动 Runtime。已实现的服务端用 `result.status` 报告 `available`、`unsupported` 或 `unavailable`，仅 `available` 带 `models`（可以是 `[]`）。客户端不把协议错误误判为业务 `unsupported`；扩展缺失仍可使用必选方法和手动模型配置。其他版本握手失败不属于扩展缺失。
+
+## v7 Runtime 绑定
+
+[TypeSpec](runtime-v7.tsp) 定义尚未启用的 v7 Runtime 请求，不改变现行 v6 握手、方法集或参数。分页列表不由本节定义。
+
+| method | params | result |
+|---|---|---|
+| `runtime/create` | `{metadata, spec}` | Runtime |
+| `runtime/get`、`runtime/start`、`runtime/stop` | `{runtimeRef}` | Runtime |
+| `runtime/update` | `{runtimeRef, spec}` | Runtime |
+| `runtime/delete` | `{runtimeRef}` | null |
+| `runtime/listModels` | `{runtimeRef, refresh?}` | RuntimeModelCatalog |
+
+`runtimeRef` 必须是仅包含非空名称的 `{name}`，不接受字符串简写。create 的 `metadata` 和 `spec` 直接位于 `params`，不接受 `input` 包装或只读字段。create 和 update 均要求完整 spec（包括 `type` 和非 null 的 `config`）；update 替换整个 spec，不是合并。仍有持久 Session 引用（含归档）时不能删除。模型查询的 `refresh` 省略时为 `false`，显式 `null` 无效；`unsupported` 不等于 `available` 加空 `models`。业务条件沿用 [RuntimeService](../modules/service/runtime-service.tsp)。
+
+固定结构的键精确区分大小写，拒绝未知键、大小写变体及正名与变体混用，且不受键顺序影响。例如同时使用 `runtimeRef` 与 `runtimeref` 返回 Invalid params（`-32602`）。任何对象内重复的 JSON 键（含开放配置）按信封校验返回 Invalid Request（`-32600`）；两类错误均在业务派发前返回，不触发驱动或修改资源。允许的动态配置键保留大小写和数值精度，再按 Runtime 类型校验；不能无损处理时明确失败。
 
 ## 回执、超时与重试
 

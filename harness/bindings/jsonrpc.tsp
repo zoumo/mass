@@ -1,4 +1,5 @@
 import "../modules/service/main.tsp";
+import "./runtime-v7.tsp";
 
 namespace MASS.Design.RPC;
 
