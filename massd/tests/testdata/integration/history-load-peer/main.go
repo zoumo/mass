@@ -22,6 +22,7 @@ func main() {
 	mode := os.Getenv("LOAD_MODE")
 	cursorMode := strings.HasPrefix(mode, "cursor-")
 	earlyLive := strings.HasPrefix(mode, "cursor-early-live")
+	pagedImport := strings.HasPrefix(mode, "import-paged")
 	const boundary = "resume/+:boundary"
 	lastItem := map[string]any{"turnId": "turn-a", "item": map[string]any{"id": "last", "type": "agentMessage", "text": "saved last"}, "completedAtMs": 17}
 	evidence := func(method string, params any) {
@@ -73,7 +74,7 @@ func main() {
 			nativeStatus["retainedExtension"] = "unchanged"
 		}
 		t := map[string]any{"id": "native-thread", "sessionId": nativeSession, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": cwd, "ephemeral": false, "modelProvider": "synthetic", "preview": "not transcript", "projectId": nil, "source": "appServer", "status": nativeStatus, "turns": []any{}}
-		if cursorMode {
+		if cursorMode || pagedImport {
 			t["historyMode"] = "paginated"
 		}
 		if strings.HasPrefix(mode, "cold") {
@@ -119,7 +120,7 @@ func main() {
 		if resumes > 0 {
 			stage = "resume"
 		}
-		if reads > 2 {
+		if reads > 2 && (resumes > 0 || reads%4 == 0) {
 			stage = "after"
 		}
 		if parts := strings.Split(mode, ":"); len(parts) == 3 && parts[1] == stage {
@@ -206,7 +207,7 @@ func main() {
 		case "thread/read":
 			reads++
 			result := thread()
-			if mode == "cold-import" && v.Params["includeTurns"] == true {
+			if strings.HasPrefix(mode, "cold-import") && v.Params["includeTurns"] == true {
 				result.(map[string]any)["turns"] = []any{
 					map[string]any{
 						"id": "turn-z", "status": "completed",
@@ -267,6 +268,58 @@ func main() {
 			}
 			respond(map[string]any{"data": data, "nextCursor": next})
 		case "thread/items/list":
+			if pagedImport {
+				if v.Params["sortDirection"] != "asc" || v.Params["turnId"] != nil {
+					panic("import must read ascending thread-level pages")
+				}
+				if v.Params["cursor"] == nil {
+					passes++
+					first := map[string]any{"turnId": "turn-z", "item": map[string]any{"id": "first", "type": "userMessage", "content": []any{map[string]any{"type": "text", "text": "saved first", "text_elements": []any{}}}}}
+					respond(map[string]any{"data": []any{first}, "nextCursor": "item/+:next"})
+					continue
+				}
+				if v.Params["cursor"] != "item/+:next" {
+					panic("import changed opaque page cursor")
+				}
+				last := map[string]any{"id": "last", "type": "agentMessage", "text": "saved last"}
+				if mode == "import-paged-repeat" {
+					last["id"] = "first"
+				}
+				if mode == "import-paged-drift" && passes%2 == 0 {
+					last["text"] = "mutated"
+				}
+				if mode == "import-paged-unsupported" {
+					last = map[string]any{"id": "unsupported", "type": "sleep", "durationMs": 1}
+				}
+				data := []any{
+					map[string]any{"turnId": "turn-z", "item": map[string]any{"id": "answer", "type": "agentMessage", "text": "saved answer"}},
+					map[string]any{"turnId": "turn-a", "item": last},
+				}
+				if mode == "import-paged-rich" {
+					data = data[:1]
+					for _, item := range []map[string]any{
+						{"id": "thought", "type": "reasoning", "content": []any{"retained thought"}, "summary": []any{"separate summary"}},
+						{"id": "thought-content-only", "type": "reasoning", "content": []any{"content-only thought"}},
+						{"id": "shell", "type": "commandExecution", "command": "printf ok", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed", "aggregatedOutput": "ok", "exitCode": 0, "durationMs": 1},
+						{"id": "no-output", "type": "commandExecution", "command": "true", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed"},
+						{"id": "null-output", "type": "commandExecution", "command": "true", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed", "aggregatedOutput": nil},
+						{"id": "empty-output", "type": "commandExecution", "command": "true", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed", "aggregatedOutput": ""},
+						{"id": "truncated-output", "type": "commandExecution", "command": "no-run", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed", "aggregatedOutput": "partial", "truncated": true},
+						{"id": "mcp", "type": "mcpToolCall", "server": "synthetic", "tool": "lookup", "arguments": map[string]any{"number": 9007199254740993}, "status": "completed", "result": map[string]any{"content": []any{map[string]any{"type": "text", "text": "mcp saved"}}}},
+						{"id": "dynamic", "type": "dynamicToolCall", "tool": "lookup", "arguments": nil, "status": "completed", "success": true, "contentItems": []any{map[string]any{"type": "inputText", "text": "dynamic saved"}}},
+					} {
+						data = append(data, map[string]any{"turnId": "turn-a", "item": item})
+					}
+				}
+				result := map[string]any{"nextCursor": nil, "data": data}
+				if mode == "import-paged-omitted" {
+					delete(result, "nextCursor")
+				} else if mode == "import-paged-loop" {
+					result["nextCursor"] = "item/+:next"
+				}
+				respond(result)
+				continue
+			}
 			if cursorMode {
 				if mode == "cursor-empty" || v.Params["turnId"] != nil {
 					panic("unexpected bounded history request")

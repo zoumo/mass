@@ -88,4 +88,4 @@ Runtime 把初始 model、effort 和权限预设交给原生打开或恢复操�
 
 ## 实时原文开关
 
-`SessionSpec.disableNativeEvents` 设为 `true` 时关闭实时原文。省略或 `false` 时透传 SDK 的全部实时原文，沿用 SDK 的类型与顺序。Service 保存该值并在加载、恢复和运行时重建时传入 SDK。该开关在建立附着时确定。[实时事件](events.md)
+`SessionSpec.disableNativeEvents` 设为 `true` 时关闭实时原文。省略或 `false` 时透传 SDK 的全部实时原文，沿用 SDK 的类型与顺序。Service 保存该值并在恢复和运行时重建时传入 SDK。该开关在建立附着时确定。[实时事件](events.md)

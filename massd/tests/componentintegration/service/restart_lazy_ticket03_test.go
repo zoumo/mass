@@ -99,12 +99,6 @@ func (d *ticket03Driver) ResumeSession(ctx context.Context, id string, a runtime
 	}, nil
 }
 
-func (*ticket03Driver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return nil
-}
-
-func (*ticket03Driver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-
 func (d *ticket03Driver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	d.prompts.Add(1)
 	return runtime.InputReceipt{Submission: "ticket03", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil

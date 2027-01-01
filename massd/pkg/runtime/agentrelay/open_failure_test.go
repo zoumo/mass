@@ -27,10 +27,6 @@ func (provider openingFailureProvider) Resume(context.Context, agent.ResumeOptio
 	return nil, provider.err
 }
 
-func (provider openingFailureProvider) ResumeWithReplay(context.Context, agent.ResumeOptions) (agent.ReplaySession, error) {
-	return nil, provider.err
-}
-
 func TestOpenFailureRequiresIndependentSDKEvidence(t *testing.T) {
 	for _, test := range []struct {
 		name                               string
@@ -56,7 +52,7 @@ func TestOpenFailureRequiresIndependentSDKEvidence(t *testing.T) {
 			provider := openingFailureProvider{err: fmt.Errorf("wrapped SDK error: %w", cause)}
 			core := NewCore(provider, Options{Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
 			core.started = true
-			requests := []runtime.OpenRequest{{ResumeID: "existing"}, {ResumeID: "existing", LoadID: "load"}}
+			requests := []runtime.OpenRequest{{ResumeID: "existing"}}
 			if !test.missing {
 				requests = append(requests, runtime.OpenRequest{})
 			}

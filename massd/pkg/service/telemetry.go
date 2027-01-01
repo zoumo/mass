@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -19,7 +18,6 @@ import (
 type serviceTelemetry struct {
 	tracer       trace.Tracer
 	eventFailure metric.Int64Counter
-	loadDuration metric.Float64Histogram
 }
 
 func (s *Service) configureTelemetry(opts Options) {
@@ -31,8 +29,6 @@ func (s *Service) configureTelemetry(opts Options) {
 	}
 	meter := opts.MeterProvider.Meter("massd.service")
 	s.telemetry.eventFailure, _ = meter.Int64Counter("mass.session.event.failure", metric.WithUnit("{failure}"))
-	s.telemetry.loadDuration, _ = meter.Float64Histogram("mass.session.load.duration", metric.WithUnit("s"),
-		metric.WithExplicitBucketBoundaries(.01, .05, .1, .25, .5, 1, 2.5, 5, 10, 30, 60, 120, 300))
 	_, _ = meter.Int64ObservableGauge("mass.session.count", metric.WithUnit("{session}"),
 		metric.WithInt64Callback(s.observeSessionCount))
 }
@@ -107,8 +103,6 @@ func (s *Service) observeSessionCount(_ context.Context, observer metric.Int64Ob
 			switch {
 			case l.closing:
 				state = "closing"
-			case l.load != nil && !l.load.complete.Load():
-				state = "opening"
 			case l.stateObserved:
 				switch l.observedState {
 				case events.Idle, events.Running, events.RequiresAction:
@@ -132,12 +126,4 @@ func (t serviceTelemetry) recordEventFailure(ctx context.Context, stage string) 
 	if t.eventFailure != nil {
 		t.eventFailure.Add(ctx, 1, metric.WithAttributes(attribute.String("stage", stage)))
 	}
-}
-
-func (t serviceTelemetry) finishLoad(h *historyLoad, provider string, err error, outcome string) {
-	if t.loadDuration != nil {
-		t.loadDuration.Record(h.ctx, time.Since(h.started).Seconds(),
-			metric.WithAttributes(providerAttribute(provider), attribute.String("outcome", outcome)))
-	}
-	finishOperation(h.span, err, outcome)
 }

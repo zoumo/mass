@@ -42,7 +42,7 @@ Service 按 Session 消费各自独立的 RuntimeSession.events() 流，并在�
 
 追加失败或结果未知时，Service 保留原事件及 UUID，按原 ID 重试。后序事件不能越过同一 Session 未结算的写入。刷盘失败时保持已落盘的水位，Service 不把已经广播的事件当作持久化成功。若实时分发出错，Service 按 [Handler 失败规则](../events/design.md#handler-加入顺序与-required)结算，保留原交付记录。
 
-掉电后，实时订阅者已看到的未落盘尾部可能缺失。恢复验证及历史加载的已提交位置始终以 WAL 持久尾位为准。SQLite 对外历史由同步成功的前缀生成。
+掉电后，实时订阅者已看到的未落盘尾部可能缺失。恢复验证及导入历史的已提交位置始终以 WAL 持久尾位为准。SQLite 对外历史由同步成功的前缀生成。
 
 ## 历史与实时观察
 

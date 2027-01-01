@@ -2,11 +2,10 @@ package componentintegration_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
@@ -24,20 +23,13 @@ func TestClaudeRetainedToolsRejectReuseAfterCompletion(t *testing.T) {
 				role, block = "user", result
 			}
 			rows = append(rows, map[string]any{"type": role, "uuid": "duplicate-row", "parentUuid": "result-row", "message": map[string]any{"role": role, "content": []any{block}}})
-			svc, _, cwd, _ := ticket07HTTP(t, "", rows)
-			_, ref := ticket07Load(t, svc, cwd)
-			status := ticket07Status(t, svc, ref, "failed")
-			require.Eventually(t, func() bool {
-				return fixture.SaveResult(&status)(svc.GetSession(ref)) == nil && status.Status.HistoryLoad.CleanupCompleted
-			}, 5*time.Second, time.Millisecond)
-			require.False(t, status.Status.HistoryLoad.DeliveryCompleted)
-			page := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{}, status.Status.HistoryLoad.LastCommittedEventID)
-			require.Len(t, page.Events, 3, "only the first call and its first result may be committed")
-			require.IsType(t, events.ToolCall{}, page.Events[1].Payload())
-			got := page.Events[2].Payload().(events.ToolResult)
-			require.Equal(t, "Bash", got.ToolName)
-			require.Equal(t, []events.ContentBlock{events.Text("retained output")}, got.Content)
-			require.Equal(t, "result-row", page.Events[2].Replay.NativeRecordID)
+			svc, _, cwd, evidence := ticket07HTTP(t, "", rows)
+			_, err := claudeImport(t, svc, cwd)
+			require.Error(t, err)
+			require.NoFileExists(t, evidence)
+			ref := resource.SessionRef{NativeID: fixture.ClaudeLoadID}
+			_, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+			require.ErrorIs(t, err, store.ErrNotFound, "a corrupt source publishes no partial history")
 		})
 	}
 }

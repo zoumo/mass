@@ -187,7 +187,6 @@ type lane struct {
 	pendingRequests     map[agent.InteractionRef]struct{}
 	configMu            sync.Mutex
 	unconfirmedConfig   map[agent.ConfigID]struct{}
-	load                *historyLoad
 	admission           sync.RWMutex
 	releasing           bool
 	processExited       bool
@@ -1039,25 +1038,13 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			s.mu.Unlock()
 			continue
 		}
-		var started *events.LoadControl
-		if l.load != nil && l.source == (events.Source{}) && l.load.source == (events.Source{}) {
-			p := e.Control
-			if p != nil && route.Source.SameRun(route.Source) && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && route.Namespace == l.session.Metadata.Namespace && route.SessionName == l.session.Metadata.Name {
-				l.source = route.Source
-				l.load.source = l.source
-				s.bindContextLocked(run, l)
-				if p.Phase == "started" && p.Validate() == nil {
-					started = p
-				}
-			}
-		}
 		if !l.source.SameRun(route.Source) || !sessionRouteMatches(route, l.session) {
 			// Old run facts cannot mutate or poison the current lane.
 			s.mu.Unlock()
 			continue
 		}
 		entry := s.admitDeliveryLocked(l, e)
-		if update, ok := e.Event.Payload().(events.StateUpdate); e.Control == nil && ok && e.Event.Replay == nil && e.Event.Validate() == nil {
+		if update, ok := e.Event.Payload().(events.StateUpdate); ok && e.Event.Replay == nil && e.Event.Validate() == nil {
 			if sdkStatusIdle(update.SessionStatus) {
 				s.scheduleIdleLocked(ctx, run, l)
 			} else if l.idleTimer != nil {
@@ -1065,7 +1052,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 				// if the SDK has already returned to idle.
 				stopIdleTimerLocked(l)
 			}
-		} else if _, ok := e.Event.Payload().(events.InteractionClosed); ok && e.Control == nil && e.Event.Replay == nil {
+		} else if _, ok := e.Event.Payload().(events.InteractionClosed); ok && e.Event.Replay == nil {
 			s.scheduleIdleLocked(ctx, run, l)
 		}
 		// Normal delivery has 128 queued slots. The same channel reserves a
@@ -1089,23 +1076,6 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		} else {
 			s.mu.Unlock()
 		}
-		if started != nil {
-			s.watchSession(ctx, run, l, binding.sessionID, started.Source)
-		}
-		if marker := e.Control; marker != nil && marker.Phase == "native_completed" && l.load != nil && marker.LoadID == l.load.id && marker.Validate() == nil {
-			// The reader may run ahead of a blocked append or required handler.
-			// Record native exhaustion without granting local delivery authority.
-			h := l.load
-			h.mu.Lock()
-			if !h.nativeTerminal && !h.complete.Load() {
-				h.status.NativeCompleted = true
-				if h.status.Error == nil {
-					h.status.Phase = "native_completed"
-				}
-				_ = s.writeLoad(l)
-			}
-			h.mu.Unlock()
-		}
 	}
 }
 
@@ -1122,11 +1092,7 @@ func (s *Service) checkDeliveryBudgetLocked(ctx context.Context, run *runBinding
 		EventID: uuid.NewString(), Namespace: l.session.Metadata.Namespace, SessionName: l.session.Metadata.Name,
 		SessionID: l.session.Status.SessionID, Time: time.Now(),
 	}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, l.source)
-	if l.load != nil && !l.load.complete.Load() {
-		go s.failLoad(ctx, run, l, "failed", runtime.Exhausted(sessionDeliveryOverloaded))
-	} else {
-		go s.closeOverloaded(ctx, run, l.session.Status.SessionID, l.source)
-	}
+	go s.closeOverloaded(ctx, run, l.session.Status.SessionID, l.source)
 	if err == nil && !l.offer(delivery{item: events.StreamItem{Event: diagnostic}}) {
 		return overBudget, &diagnostic
 	}
@@ -1200,7 +1166,6 @@ func (s *Service) holdHistoryFailure(ctx context.Context, run *runBinding, l *la
 		close(l.deliveryFailed)
 	}
 	s.mu.Unlock()
-	s.failLoad(ctx, run, l, "failed", err)
 	for {
 		response := <-retry.request
 		err = retryOperation()
@@ -1235,7 +1200,6 @@ func (s *Service) prepareDialogueDelivery(ctx context.Context, run *runBinding, 
 
 func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	defer close(l.done)
-	publicationFailed := false
 	var ready []delivery
 	var publishFacts map[string]struct{}
 	var deferred *delivery
@@ -1272,13 +1236,6 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			close(entry.barrier)
 			continue
 		}
-		if control := entry.item.Control; control != nil {
-			s.loadMarker(ctx, run, l, *control)
-			s.mu.Lock()
-			s.scheduleIdleLocked(ctx, run, l)
-			s.mu.Unlock()
-			continue
-		}
 		e := entry.item.Event
 		if imported.contains(e, run.provider) {
 			continue
@@ -1307,11 +1264,10 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		}
 		if err := e.Validate(); err != nil {
 			s.fail(l, err)
-			s.failLoad(ctx, run, l, "failed", err)
 			continue
 		}
-		if err := s.validateLoadEvent(l, e); err != nil {
-			s.failLoad(ctx, run, l, "failed", err)
+		if e.Replay != nil {
+			s.fail(l, runtime.FailedPrecondition("replay is not allowed on a live Session stream"))
 			continue
 		}
 		if e.Type() == string(agent.EventUserMessage) {
@@ -1320,7 +1276,6 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			})
 			if err != nil {
 				s.fail(l, err)
-				s.failLoad(ctx, run, l, "failed", err)
 				continue
 			}
 			if projected == nil {
@@ -1414,36 +1369,23 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		s.mu.Lock()
 		parked := l.parked
 		s.mu.Unlock()
-		if !publicationFailed && (!parked || e.Persistent() && e.Type() != string(agent.EventInteractionRequested)) {
+		if !parked || e.Persistent() && e.Type() != string(agent.EventInteractionRequested) {
 			err := s.publish(l.session, e)
 			// A required handler may have partially delivered this UUID. Never
-			// retry it or let later load facts overtake its failed publication.
+			// retry it.
 			if err != nil {
 				s.telemetry.recordEventFailure(ctx, "realtime_publish")
 				slog.Warn("realtime publication failed", "error", err, "session_id", e.SessionID)
 				s.mu.Lock()
 				l.publicationErr = errors.Join(l.publicationErr, err)
 				s.mu.Unlock()
-				if l.load != nil && !l.load.complete.Load() {
-					publicationFailed = true
-				}
-				s.failLoad(ctx, run, l, "failed", err)
-			}
-		}
-		if l.load != nil && e.Persistent() && e.Replay != nil {
-			l.load.mu.Lock()
-			l.load.status.LastCommittedEventID = e.EventID
-			statusErr := s.writeLoad(l)
-			l.load.mu.Unlock()
-			if statusErr != nil {
-				s.failLoad(ctx, run, l, "failed", statusErr)
 			}
 		}
 
 		if request, ok := e.Payload().(events.InteractionRequested); ok && s.policy != nil {
 			run.admission.RLock()
 			s.mu.Lock()
-			allowed := !l.parked && !s.closing && !run.stopping && !l.closing && !l.releasing && !s.sessionCloseAcceptedLocked(e.SessionID) && l.err == nil && (l.load == nil || l.load.complete.Load()) && l.source.SameRun(e.Source())
+			allowed := !l.parked && !s.closing && !run.stopping && !l.closing && !l.releasing && !s.sessionCloseAcceptedLocked(e.SessionID) && l.err == nil && l.source.SameRun(e.Source())
 			if allowed {
 				l.admission.RLock()
 			}
@@ -1545,27 +1487,7 @@ func (s *Service) ReconcileHistory(ctx context.Context, ref resource.SessionRef)
 	}
 	retry := l.historyRetry
 	s.mu.Unlock()
-	if err := retry.reconcile(ctx); err != nil {
-		return err
-	}
-	if l.load != nil {
-		// Explicit local reconciliation does not repeat native cleanup.
-		// Re-evaluate its delivery proof after the original queue drains.
-		settleCtx := context.WithoutCancel(ctx)
-		go func() {
-			<-l.load.cleanupDone
-			if s.drainLane(settleCtx, l) != nil {
-				return
-			}
-			l.load.mu.Lock()
-			defer l.load.mu.Unlock()
-			if l.load.cleanupErr == nil {
-				l.load.status.CleanupCompleted = true
-				_ = s.writeLoad(l)
-			}
-		}()
-	}
-	return nil
+	return retry.reconcile(ctx)
 }
 
 func (s *Service) retryLaneHistory(ctx context.Context, l *lane) error {
@@ -1784,7 +1706,7 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 	}); err != nil {
 		return err
 	}
-	if err := l.binding.release(ctx, false); err != nil {
+	if err := l.binding.release(ctx); err != nil {
 		return err
 	}
 	_, err := s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{

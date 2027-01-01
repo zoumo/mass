@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"maps"
 	"strings"
 	"sync"
 	"unicode"
@@ -29,26 +28,14 @@ type Config struct {
 	Source       events.Source
 	Sink         Sink
 	Interactions *Interactions
-	Replay       *ReplayConfig
 	// ExpectedEOF identifies a transport EOF requested by the Session owner.
 	// A nil predicate treats EOF as a normal end of observation.
 	ExpectedEOF func() bool
 }
 
-// ReplayConfig binds the prefix to a load. Complete enqueues the internal
-// marker before the relay forwards any live event.
-type ReplayConfig struct {
-	Context       context.Context
-	LoadID        string
-	KeepNativeRaw bool
-	Complete      func(context.Context) error
-}
-
 type Relay struct {
-	cancel     context.CancelFunc
-	done       chan struct{}
-	replayDone chan struct{}
-	replayErr  error // Set before replayDone closes.
+	cancel context.CancelFunc
+	done   chan struct{}
 
 	mu          sync.Mutex
 	err         error
@@ -64,9 +51,6 @@ func Start(ctx context.Context, config Config) (*Relay, error) {
 		config.Sink == nil {
 		return nil, runtime.InvalidArgument("invalid agent relay configuration")
 	}
-	if replay := config.Replay; replay != nil && (replay.Context == nil || replay.LoadID == "" || replay.Complete == nil) {
-		return nil, runtime.InvalidArgument("invalid agent replay configuration")
-	}
 	stream, err := config.Session.Events()
 	if err != nil {
 		return nil, MapError(err)
@@ -76,9 +60,6 @@ func Start(ctx context.Context, config Config) (*Relay, error) {
 	}
 	relayCtx, cancel := context.WithCancel(ctx)
 	relay := &Relay{cancel: cancel, done: make(chan struct{})}
-	if config.Replay != nil {
-		relay.replayDone = make(chan struct{})
-	}
 	go relay.consume(relayCtx, config, stream)
 	return relay, nil
 }
@@ -86,17 +67,6 @@ func Start(ctx context.Context, config Config) (*Relay, error) {
 func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventStream) {
 	defer close(r.done)
 	defer r.cancel()
-	if config.Replay != nil {
-		verifyEmptyTail := r.consumeReplay(ctx, config, stream)
-		r.replayErr = r.Err()
-		close(r.replayDone)
-		if verifyEmptyTail {
-			r.verifyCanceledReplayTail(ctx, stream)
-		}
-		if r.replayErr != nil {
-			return
-		}
-	}
 	for {
 		event, err := stream.Next(ctx)
 		if err != nil {
@@ -138,107 +108,6 @@ func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventSt
 			return
 		}
 	}
-}
-
-// Only the replay prefix uses the load context. A canceled handoff needs a
-// separate check that the SDK stream ends without undispatched live events.
-//
-//nolint:contextcheck // Replay uses the stored load owner context for its prefix.
-func (r *Relay) consumeReplay(life context.Context, config Config, stream agent.EventStream) (verifyEmptyTail bool) {
-	replay := config.Replay
-	ctx, cancel := context.WithCancel(replay.Context)
-	defer cancel()
-	stop := context.AfterFunc(life, cancel)
-	defer stop()
-	for {
-		event, err := stream.Next(ctx)
-		marker := err == nil && event.Type() == agent.EventReplayCompleted
-		if canceled := ctx.Err(); canceled != nil && !marker {
-			r.setErr(canceled)
-			return false
-		}
-		if errors.Is(err, io.EOF) {
-			r.setErr(runtime.FailedPrecondition("agent event stream ended before replay completion"))
-			return false
-		}
-		if err != nil {
-			r.setErr(MapError(err))
-			return false
-		}
-		if event.SessionID != config.Session.ID() {
-			r.setDeliveryErr(runtime.FailedPrecondition("agent event session identity mismatch"), true)
-			return false
-		}
-		if marker {
-			if err := event.Validate(); err != nil {
-				r.setDeliveryErr(MapError(err), true)
-				return false
-			}
-			if canceled := ctx.Err(); canceled != nil {
-				return r.failReplayHandoff(life, replay.Context, canceled)
-			}
-			if err := replay.Complete(ctx); err != nil {
-				return r.failReplayHandoff(life, replay.Context, err)
-			}
-			return false
-		}
-		if event.Replay == nil {
-			r.setDeliveryErr(runtime.FailedPrecondition("agent live event arrived before replay completion"), true)
-			return false
-		}
-		mapped, err := mapEvent(config.Address, config.Source, event, replay)
-		if err != nil {
-			r.setDeliveryErr(err, true)
-			return false
-		}
-		if err := config.Sink(ctx, mapped); err != nil {
-			if ctx.Err() != nil {
-				r.setErr(ctx.Err())
-			} else {
-				r.setDeliveryErr(err, true)
-			}
-			return false
-		}
-	}
-}
-
-func (r *Relay) failReplayHandoff(life, load context.Context, err error) bool {
-	if canceled := load.Err(); canceled != nil && errors.Is(err, canceled) && life.Err() == nil {
-		r.setErr(err)
-		return true
-	}
-	r.setDeliveryErr(err, true)
-	return false
-}
-
-func (r *Relay) verifyCanceledReplayTail(ctx context.Context, stream agent.EventStream) {
-	// WaitReplay has returned cancellation, so the owner can close the SDK
-	// session and let this read settle. A live event cannot be forwarded
-	// without the internal marker. EOF confirms there was nothing to deliver.
-	_, err := stream.Next(ctx)
-	if errors.Is(err, io.EOF) {
-		return
-	}
-	if err == nil {
-		err = runtime.FailedPrecondition("live event left undelivered after replay cancellation")
-	} else {
-		err = MapError(err)
-	}
-	r.setDeliveryErr(errors.Join(r.replayErr, err), false)
-}
-
-// WaitReplay settles when the internal marker is enqueued or replay fails.
-// Once the marker is sent, cancellation of the load context cannot stop live delivery.
-func (r *Relay) WaitReplay() error {
-	if r.replayDone != nil {
-		<-r.replayDone
-		return r.replayErr
-	}
-	<-r.done
-	if err := r.Err(); err != nil {
-		return err
-	}
-	return runtime.FailedPrecondition("agent replay did not complete")
 }
 
 func (r *Relay) Done() <-chan struct{} { return r.done }
@@ -290,10 +159,6 @@ func (r *Relay) setDeliveryErr(err error, publish bool) {
 }
 
 // MapEvent adds the MASS address and source to an SDK event.
-func MapEvent(address runtime.Address, source events.Source, event agent.Event) (events.SessionEvent, error) {
-	return mapEvent(address, source, event, nil)
-}
-
 func PendingInteractions(native agent.Session, address runtime.Address, source events.Source) ([]events.SessionEvent, bool, error) {
 	reader, ok := native.(agent.PendingInteractionReader)
 	if !ok {
@@ -323,7 +188,7 @@ func PendingInteractions(native agent.Session, address runtime.Address, source e
 	return result, true, nil
 }
 
-func mapEvent(address runtime.Address, source events.Source, event agent.Event, replay *ReplayConfig) (events.SessionEvent, error) {
+func MapEvent(address runtime.Address, source events.Source, event agent.Event) (events.SessionEvent, error) {
 	if err := event.Validate(); err != nil {
 		return events.SessionEvent{}, MapError(err)
 	}
@@ -337,37 +202,13 @@ func mapEvent(address runtime.Address, source events.Source, event agent.Event, 
 		Native:      event.Native,
 	}
 	meta := event.Meta
-	if native := event.Replay; native != nil {
-		if replay == nil {
-			return events.SessionEvent{}, runtime.FailedPrecondition("agent history lacks a load binding")
-		}
-		base.Replay = &events.ReplaySource{
-			LoadID:         replay.LoadID,
-			NativeRecordID: native.NativeRecordID,
-			NativeParentID: native.NativeParentID,
-		}
+	if event.Replay != nil {
+		return events.SessionEvent{}, runtime.FailedPrecondition("agent history is not allowed on a live Session stream")
 	}
 	if event.Type() == agent.EventUserMessage {
 		base.Native = nil
 		base.Meta = userSourceMetadata(event.Meta)
-		if event.Replay != nil {
-			if timeSource, ok := event.Meta["timeSource"].(string); ok && timeSource != "" {
-				if base.Meta == nil {
-					base.Meta = make(map[string]any)
-				}
-				base.Meta["timeSource"] = timeSource
-			}
-		}
 		return events.NewUserObservation(base, source, event), nil
-	}
-	if native := event.Replay; native != nil {
-		meta = make(map[string]any, len(event.Meta)+2)
-		maps.Copy(meta, event.Meta)
-		meta["native"] = native.Native
-		if replay.KeepNativeRaw {
-			// Preserve the original Claude JSONL alongside decoded evidence.
-			meta["nativeRaw"] = string(native.Native)
-		}
 	}
 	if meta != nil {
 		normalized, err := normalizeJSON(meta)
@@ -492,12 +333,6 @@ func MapInteractionReceipt(receipt agent.InteractionReceipt) runtime.Interaction
 		Interaction: string(receipt.Interaction),
 		Evidence:    MapAcceptance(receipt.Acceptance),
 	}
-}
-
-func SessionEnded(parent context.Context, session agent.Session) bool {
-	ctx, cancel := context.WithCancel(parent)
-	cancel()
-	return !errors.Is(session.Wait(ctx), context.Canceled)
 }
 
 func MapCancelReceipt(receipt agent.InterruptReceipt) runtime.CancelReceipt {

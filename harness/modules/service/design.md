@@ -177,7 +177,7 @@ barrier、排空证明或其他协调手段可作为 Service 的 internal seam�
 
 单 Session 异常不能通过停止健康共享运行掩盖；其他 Runtime 独立。远程 Core.stop 只释放本实例拥有的连接与任务，不能宣称停止了远端共享服务。
 
-Codex 共享 app-server 意外退出时，Service 核对通知所属的 Core 和当前运行，随即启动上述停止流程。零个 Session 时也能观察退出。在途创建、恢复与加载由原操作结算；已有回执与已提交事件保留，未确认身份的创建不会产生 Session。已绑定 Session 完成释放后写入 `offline/session_owner_released`，原先离线的 Session 保留原记录。部分写入失败时，该运行保持 `stopping`，后续显式停止沿用原责任继续清理。
+Codex 共享 app-server 意外退出时，Service 核对通知所属的 Core 和当前运行，随即启动上述停止流程。零个 Session 时也能观察退出。在途创建、恢复与导入由原操作结算；已有回执与已提交事件保留，未确认身份的创建不会产生 Session。已绑定 Session 完成释放后写入 `offline/session_owner_released`，原先离线的 Session 保留原记录。部分写入失败时，该运行保持 `stopping`，后续显式停止沿用原责任继续清理。
 
 全部释放后，单独 start 只启动 Runtime。显式恢复使用原身份和生效选项重建指定 Session；多个 Session 并发恢复时共享同一次 Runtime 启动。旧输入与交互均不会自动重放。
 

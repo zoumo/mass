@@ -39,7 +39,7 @@ const sessionUid = "62d289d3-3bf8-49a7-ad55-8b00cc0f0f24";
 model SessionEventExamples {
   address: SessionEventAddress;
   sessionUid: AgentSDK.NonEmptyString;
-  replayAddress: HistoryEventAddress;
+  replayAddress: LegacyHistoryEventAddress;
   user: OmitProperties<AgentSDK.DialogueUser, "content">;
   coverage: HistoryCoverageEvent;
 }

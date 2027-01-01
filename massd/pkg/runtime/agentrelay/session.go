@@ -103,9 +103,6 @@ func (session *Session) Open(ctx context.Context, request runtime.OpenRequest) (
 func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (runtime.SessionInfo, error) {
 	var info runtime.SessionInfo
 	spec, core := request.Spec, session.core
-	if request.LoadID != "" && (request.ResumeID == "" || request.InitialInput != nil || request.OverridePrompt) {
-		return info, runtime.InvalidArgument("invalid replay request")
-	}
 	if request.ResumeID != "" && request.InitialInput != nil {
 		return info, runtime.InvalidArgument("resume input requires a committed session")
 	}
@@ -157,16 +154,10 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 	var native agent.Session
 	var err error
 	dispatch := ctx
-	if core.options.SharedConnection && request.LoadID == "" {
+	if core.options.SharedConnection {
 		dispatch = context.WithoutCancel(ctx)
 	}
 	switch {
-	case request.LoadID != "":
-		provider, ok := core.provider.(agent.ReplayCore)
-		if !ok {
-			return info, runtime.Unsupported()
-		}
-		native, err = provider.ResumeWithReplay(ctx, resume)
 	case request.ResumeID == "":
 		native, err = core.provider.Open(dispatch, options)
 	case request.OverridePrompt && core.options.Override != nil:
@@ -208,41 +199,17 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 	if recovered, ok := native.(agent.RecoverableSession); ok {
 		report := recovered.Coverage()
 		info.HistoryCoverage = &report
-	} else if request.ResumeID != "" && request.RecoverHistory && request.LoadID == "" {
+	} else if request.ResumeID != "" && request.RecoverHistory {
 		info.HistoryCoverage = &agent.HistoryCoverageReport{
 			Status: agent.HistoryCoverageUnknown, GapReason: "delivery_boundary_unverified",
 		}
 	}
-	var replay *ReplayConfig
-	if request.LoadID != "" {
-		source := native.(agent.ReplaySession).ReplaySource()
-		if source.SessionID != id || source.Scope != agent.HistoryMainSession {
-			return info, runtime.FailedPrecondition("history source mismatch")
-		}
-		route := events.StreamRoute{Namespace: session.address.Namespace, SessionName: session.address.SessionName, SessionID: id, Source: session.source}
-		control := events.LoadControl{StreamRoute: route, LoadID: request.LoadID, Phase: "started", ResumedSession: &events.ResumedSession{
-			SessionID: id, LocalCwd: info.LocalCwd, Capabilities: info.Capabilities, EffectiveTools: info.EffectiveTools,
-		}}
-		if err := session.pipe.SendLoadControl(ctx, control); err != nil {
-			return info, err
-		}
-		replay = &ReplayConfig{Context: ctx, LoadID: request.LoadID, KeepNativeRaw: core.options.KeepNativeRaw, Complete: func(ctx context.Context) error {
-			if SessionEnded(ctx, native) {
-				return runtime.FailedPrecondition("resumed session ended")
-			}
-			control.Phase = "native_completed"
-			return session.pipe.SendLoadControl(ctx, control)
-		}}
-	}
-	relay, err := Start(context.WithoutCancel(ctx), Config{Session: native, Address: session.address, Source: session.source, Interactions: &session.interactions, Replay: replay, ExpectedEOF: session.closing.Load, Sink: session.pipe.Send})
+	relay, err := Start(context.WithoutCancel(ctx), Config{Session: native, Address: session.address, Source: session.source, Interactions: &session.interactions, ExpectedEOF: session.closing.Load, Sink: session.pipe.Send})
 	if err != nil {
 		return info, err
 	}
 	session.relay = relay
 	go func() { <-relay.Done(); session.pipe.End(relay.StreamError()) }()
-	if replay != nil {
-		return info, relay.WaitReplay()
-	}
 	if request.InitialInput == nil {
 		return info, nil
 	}
@@ -267,8 +234,6 @@ func (session *Session) release() {
 		session.owned = false
 	}
 }
-
-func (session *Session) CancelHistoryLoad(ctx context.Context) error { return session.Close(ctx) }
 
 // NativeCloseInitiated reports whether native close/release succeeded and
 // subsequent stream EOF or Wait completion belongs to that shutdown.

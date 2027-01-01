@@ -198,7 +198,7 @@ RuntimeSession.wait 返回终态时只封闭对应绑定，沿用显式 close �
 
 ### Claude Session 进程意外退出
 
-Service 从 [Runtime](../runtime/design.md#生命周期与失败) 收到进程退出证据后，核对当前运行和 Session 事件来源，封闭该绑定的准入。清理沿用同一 Session 的关闭流程。已接纳的操作保留原有结果，未完成的历史加载保留已提交的事实和错误。Service 不推断 Turn 已终止。旧输入不重放，旧交互不能转交给新绑定。
+Service 从 [Runtime](../runtime/design.md#生命周期与失败) 收到进程退出证据后，核对当前运行和 Session 事件来源，封闭该绑定的准入。清理沿用同一 Session 的关闭流程。已接纳的操作保留原有结果，存量未完成的历史加载记录保留已提交的事实和错误。Service 不推断 Turn 已终止。旧输入不重放，旧交互不能转交给新绑定。
 
 Service 在确认 SDK 释放并完成本地交付后写入 `offline` 和 `session_owner_released`，移除旧绑定。调用方可用原 Session ID 显式 resume。释放或交付尚未确认时，已接纳的关闭保持 `closing`，允许后续显式清理推进。所属 Runtime 保持运行，同级 Session 可继续工作。意外退出不会触发自动恢复或启动。
 
@@ -357,7 +357,7 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 
 [^idle-session-close]: 负责人在 2026-11-06 确认 close/offline、空闲自动 close、按需启动和重启状态校正的终态范围。
 
-## 从原生会话加载历史
+## 从原生会话导入历史
 
 [同步导入](import.md)验证已知原生身份与历史，提交后返回离线 Session，恢复后才可继续输入。
 

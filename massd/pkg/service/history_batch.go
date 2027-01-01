@@ -33,7 +33,7 @@ func (s *Service) collectHistory(l *lane, first delivery, imported importOverlap
 	var followers []delivery
 	for len(facts) < historyBatchFacts && len(followers)+1 < historyBatchEvents {
 		s.mu.Lock()
-		if l.closing || !l.source.SameRun(source) || (l.load != nil && !l.load.complete.Load()) || len(l.queue.items) == 0 {
+		if l.closing || !l.source.SameRun(source) || len(l.queue.items) == 0 {
 			s.mu.Unlock()
 			break
 		}
@@ -65,7 +65,7 @@ func (s *Service) collectHistory(l *lane, first delivery, imported importOverlap
 
 func batchContent(entry delivery, source events.Source) bool {
 	e := entry.item.Event
-	if entry.barrier != nil || entry.submitted != nil || entry.item.Control != nil || e.Replay != nil {
+	if entry.barrier != nil || entry.submitted != nil || e.Replay != nil {
 		return false
 	}
 	if _, recovered := recoveredClaudeMessage(e); recovered {

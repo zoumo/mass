@@ -17,7 +17,7 @@ func TestInitialSessionConfigurationServiceRejectsBeforeEffects(t *testing.T) {
 			request := resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "configured"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work", Config: config}}}
 			_, err := svc.CreateSession(context.Background(), request)
 			require.Error(t, err)
-			_, err = svc.LoadSession(context.Background(), resource.SessionLoad{Metadata: request.Metadata, RuntimeRef: "agent", Cwd: "/work", SessionID: "native", Config: config})
+			_, err = svc.ImportSession(context.Background(), request.Metadata, request.Spec, "native")
 			require.Error(t, err)
 		}
 	}

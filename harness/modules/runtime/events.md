@@ -18,7 +18,7 @@ sources:
 
 SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。SDK 生成交互结算事件。MASS 在转发时附加应用寻址，历史导入时附加来源。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
 
-实时订阅使用 [SessionEvent](session-events.tsp)，包含持久事实与 SDK 实时通知。历史页用同一扁平信封的 [HistoryEvent](session-events.tsp)，只含完整对话、工具事实和覆盖状态。顶层 `native` 仅用于实时转发，`replay` 仅用于显式加载。[^direction]
+实时订阅使用 [SessionEvent](session-events.tsp)，包含持久事实与 SDK 实时通知。历史页用同一扁平信封的 [HistoryEvent](session-events.tsp)，只含完整对话、工具事实和覆盖状态。顶层 `native` 仅用于实时转发，旧 WAL 的 `replay` 只用于兼容解码。[^direction]
 
 ## 职责归属
 
@@ -40,7 +40,7 @@ URL 接受回执送达后，交互保持待决。SDK 将原生完成观察关联
 
 ### 顺序与来源
 
-同一对象按接纳顺序交付事实、加载控制与实时观察。不同对象间没有业务顺序。原生身份确定前由适配器有界暂存，完整事件由 Service 按[原绑定核验](../service/session.md#事件路由)。SDK 自愈期间保留对象和来源，不能重放已提交的命令。
+同一对象按接纳顺序交付事实与实时观察。不同对象间没有业务顺序。原生身份确定前由适配器有界暂存，完整事件由 Service 按[原绑定核验](../service/session.md#事件路由)。SDK 自愈期间保留对象和来源，不能重放已提交的命令。
 
 多个客户端共享同一原生 Session 时，即使本地从未提交输入或已观察到 `idle`，当前来源交付的其他客户端新 Turn 仍按序转发。收到有效的前台活动通知时，按[状态投影](#状态投影)处理并撤销旧空闲期限。该观察不能补作本地[输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，也不授予[交互回答权](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#交互与回答权限)。
 
@@ -48,7 +48,7 @@ URL 接受回执送达后，交互保持待决。SDK 将原生完成观察关联
 
 每个会话独立限流、排队和排空。队列满时，保留原会话已经取出的事实并等待交接，或明确报告失败并保留责任。完整事实不能静默丢弃。预览可按有界策略丢弃。慢会话不得暂停其他对象的读取或关闭。外部订阅由 Broadcast 隔离。
 
-独立原生观察与业务事件共用按序交付的有界队列。独立原生观察占用队列容量，业务过载只计入业务事件和加载控制。队列已满时，若下一条是独立原生观察，或队列中的业务事件和加载控制尚未达到过载阈值，原绑定暂存这一条事件并暂停读取。队列腾位后先按原顺序交付该事件，再继续读取。此规则也适用于没有订阅者的会话。关闭会话时由原绑定继续排空。
+独立原生观察与业务事件共用按序交付的有界队列。独立原生观察占用队列容量，业务过载只计入业务事件。队列已满时，若下一条是独立原生观察，或队列中的业务事件尚未达到过载阈值，原绑定暂存这一条事件并暂停读取。队列腾位后先按原顺序交付该事件，再继续读取。此规则也适用于没有订阅者的会话。关闭会话时由原绑定继续排空。
 
 ### 生命周期
 
@@ -72,7 +72,7 @@ EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 s
 | --- | --- |
 | `namespace`、`sessionName` | 使用原运行绑定中的名称，随事件发布和保存。 |
 | `sessionId` | 公开信封始终用 S。SDK 观察中的原生标识仅用于校验及投影。 |
-| `replay` | 显式 load 的来源，包含 loadId 和可证明的原生记录身份。 |
+| `replay` | 旧 WAL 的加载来源，仅供兼容解码。 |
 | `eventId`、`time` | 转发时沿用 SDK 分配的事件 UUID 与时间，包括交互结算事件。 |
 | `_meta` | 实时及历史内容分支使用 SDK 的 JSON 对象。编码遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
 
@@ -119,6 +119,6 @@ SDK 将原生记录转换为完整内容事件。MASS 沿用 SDK 的 `eventId`�
 `_meta.timeSource`。同一原生记录可以产生多条事实，每条使用独立的 `eventId`。
 MASS 在 `replay.nativeRecordId` 和 `replay.nativeParentId` 中保存原生记录身份，
 在 `_meta.native` 中保存原生记录。Claude 的原始 JSONL 行同时保存在 `_meta.nativeRaw`。
-Runtime 将 SDK 回放完成标记转换为内部加载信号。公共 SessionEvent 使用 SDK 的普通事件集合。
+v7 运行流不接纳旧回放信号。公共 SessionEvent 使用 SDK 的普通事件集合。
 已废弃的旧事件格式（例如已移除的 `agent.plan`，以及缺失 `provider`/`toolName` 或使用 `payload.id` 且无 `toolCallId` 的旧 `agent.tool_call` / `agent.tool_result` 记录）不再按原格式兼容读取，而是在解码前分类为不支持的旧 schema（`legacy_event_schema`），与有效新格式记录及损坏 WAL 数据明确区分（不得仅因缺失或无效的 `toolCallId` 将其他合法结构误判为旧 schema）。
 [SDK 历史回放](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史)

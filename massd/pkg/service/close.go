@@ -433,25 +433,13 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	if mode == archiveForce {
 		interruptForArchive(ctx, l.binding)
 	}
-	loadClosed, err := s.closeHistoryLoad(ctx, run, l, true)
-	if err != nil {
-		l.load.mu.Lock()
-		nativeReleaseFailed = l.load.cleanupErr != nil
-		l.load.mu.Unlock()
-		return r, failLaneClose(err)
-	}
-	if loadClosed {
-		s.mu.Lock()
-		l.nativeClosed = true
-		s.mu.Unlock()
-	}
 	s.mu.Lock()
 	nativeClosed, nativeCloseErr := l.nativeClosed, l.nativeCloseErr
 	s.mu.Unlock()
 	if !nativeClosed {
 		finish = closetrace.Start(ctx, "session_close")
 
-		closeErr := l.binding.release(ctx, false)
+		closeErr := l.binding.release(ctx)
 		exited := l.binding.exited(ctx)
 		finish(closeErr)
 		nativeCloseErr = closeErr
@@ -519,7 +507,7 @@ func (s *Service) closePendingTarget(ctx context.Context, run *runBinding, pendi
 		return nil
 	}
 	finish := closetrace.Start(ctx, "session_close")
-	err := pending.binding.release(ctx, false)
+	err := pending.binding.release(ctx)
 	finish(err)
 	exited := pending.binding.exited(ctx)
 	s.mu.Lock()
@@ -649,69 +637,6 @@ func openingSettled(op *opening) bool {
 		return op.released || err == nil || errors.Is(err, runtime.ErrResourcesReleased)
 	}
 	return op.released
-}
-
-// A close during history load terminates that operation's local responsibility
-// instead of opening another native target. A successful load cleanup has
-// already released its own connection, so no second SDK close is required.
-func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane, retryCleanup bool) (_ bool, err error) {
-	h := l.load
-	if h == nil || h.complete.Load() {
-		return false, nil
-	}
-	finish := closetrace.Start(ctx, "history_load_cleanup")
-	defer func() { finish(err) }()
-	s.mu.Lock()
-	loadOwnsBinding := h.source == l.source
-	processExited := l.processExited
-	s.mu.Unlock()
-	if !loadOwnsBinding {
-		return false, nil
-	}
-	if processExited {
-		s.failLoad(ctx, run, l, "failed", runtime.FailedPrecondition("native process exited during history load"))
-	} else {
-		s.failLoad(ctx, run, l, "canceled", runtime.FailedPrecondition("session closed during history load"))
-	}
-	h.mu.Lock()
-	launched := h.cleanupStarted
-	h.mu.Unlock()
-	if !launched {
-		return false, nil
-	}
-	select {
-	case <-h.cleanupDone:
-	case <-ctx.Done():
-		return false, ctx.Err()
-	}
-	h.mu.Lock()
-	cleanupErr := h.cleanupErr
-	settled := h.status.CleanupCompleted && h.cleanupStatusErr == nil
-	h.mu.Unlock()
-	if settled {
-		return true, nil
-	}
-	if cleanupErr != nil {
-		// Normal runtime stop observes the original load cleanup result.
-		// A Session close or proven process exit can settle it explicitly.
-		if !retryCleanup && !processExited {
-			return false, cleanupErr
-		}
-		if err := s.cancelBoundHistoryLoad(ctx, run, l); err != nil {
-			return false, err
-		}
-		h.mu.Lock()
-		h.cleanupErr = nil
-		h.mu.Unlock()
-	}
-	if err := s.drainLane(ctx, l); err != nil {
-		return false, err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.status.CleanupCompleted = true
-	h.cleanupStatusErr = s.writeLoad(l)
-	return h.cleanupStatusErr == nil, h.cleanupStatusErr
 }
 
 func (s *Service) failClose(ctx context.Context, ref resource.SessionRef, cause error) error {

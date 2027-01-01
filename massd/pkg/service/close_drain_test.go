@@ -22,11 +22,10 @@ import (
 
 type drainTestProvider struct {
 	agent.Core
-	session        *drainTestNativeSession
-	openEntered    chan struct{}
-	openRelease    chan struct{}
-	openOnce       sync.Once
-	replayProvider bool
+	session     *drainTestNativeSession
+	openEntered chan struct{}
+	openRelease chan struct{}
+	openOnce    sync.Once
 }
 
 func (p *drainTestProvider) Start(context.Context) (agent.Capabilities, error) {
@@ -49,14 +48,6 @@ func (p *drainTestProvider) Open(ctx context.Context, _ agent.OpenOptions) (agen
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-	}
-	return p.session, nil
-}
-
-func (p *drainTestProvider) ResumeWithReplay(ctx context.Context, _ agent.ResumeOptions) (agent.ReplaySession, error) {
-	_, err := p.Open(ctx, agent.OpenOptions{})
-	if err != nil {
-		return nil, err
 	}
 	return p.session, nil
 }
@@ -85,10 +76,7 @@ func newDrainTestNativeSession(id string) *drainTestNativeSession {
 	}
 }
 
-func (s *drainTestNativeSession) ID() string { return s.id }
-func (s *drainTestNativeSession) ReplaySource() agent.HistorySource {
-	return agent.HistorySource{SessionID: s.id, Scope: agent.HistoryMainSession}
-}
+func (s *drainTestNativeSession) ID() string                         { return s.id }
 func (*drainTestNativeSession) Capabilities() agent.Capabilities     { return agent.Capabilities{} }
 func (*drainTestNativeSession) EffectiveTools() agent.EffectiveTools { return agent.EffectiveTools{} }
 func (s *drainTestNativeSession) Events() (agent.EventStream, error) { return s, nil }
@@ -234,18 +222,15 @@ func newDrainService(t *testing.T, core runtime.Core, expectCleanShutdown bool) 
 func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		load   bool
 		cancel bool
 	}{
 		{name: "close-flush-timeout"},
 		{name: "close-flush-canceled", cancel: true},
-		{name: "cancel-load-flush-timeout", load: true},
-		{name: "cancel-load-flush-canceled", load: true, cancel: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const id = "11111111-1111-4111-8111-111111111111"
 			native := newDrainTestNativeSession(id)
-			provider := &drainTestProvider{session: native, replayProvider: tc.load}
+			provider := &drainTestProvider{session: native}
 			relayCore := agentrelay.NewCore(provider, agentrelay.Options{
 				Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil },
 			})
@@ -263,40 +248,25 @@ func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *te
 			svc, ctx := newDrainService(t, wrappedCore, true)
 			var ref resource.SessionRef
 
-			if tc.load {
-				native.events <- agent.Event{
-					EventID:   uuid.NewString(),
-					SessionID: id,
-					Time:      time.Now(),
-					Payload:   agent.ReplayCompletedPayload{Verification: "replay boundary"},
-				}
-				loaded, err := svc.LoadSession(ctx, resource.SessionLoad{
-					Metadata:   resource.Metadata{Namespace: "one", Name: "demo"},
-					RuntimeRef: "agent", SessionID: id, Cwd: t.TempDir(),
-				})
-				require.NoError(t, err)
-				ref.SessionID = loaded.Session.Status.SessionID
-			} else {
-				created, err := svc.CreateSession(ctx, resource.Session{
-					Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
-					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-				})
-				require.NoError(t, err)
-				require.Equal(t, id, created.Status.NativeID)
-				ref.SessionID = created.Status.SessionID
-				native.events <- agent.Event{
-					EventID:   uuid.NewString(),
-					SessionID: id,
-					Time:      time.Now(),
-					ItemID:    "msg-1",
-					Payload: agent.AgentMessage{
-						MessageID: "msg-1",
-						Content:   []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: "hello"}}},
-					},
-				}
+			created, err := svc.CreateSession(ctx, resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+			})
+			require.NoError(t, err)
+			require.Equal(t, id, created.Status.NativeID)
+			ref.SessionID = created.Status.SessionID
+			native.events <- agent.Event{
+				EventID:   uuid.NewString(),
+				SessionID: id,
+				Time:      time.Now(),
+				ItemID:    "msg-1",
+				Payload: agent.AgentMessage{
+					MessageID: "msg-1",
+					Content:   []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: "hello"}}},
+				},
 			}
 
-			// Wait until Service.consume delivered item 1 (started control for load, or msg-1 for close)
+			// Wait until Service.consume delivered item 1
 			// and is blocked right before calling Next() to acknowledge its routing.
 			select {
 			case <-gateReady:
@@ -308,18 +278,6 @@ func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *te
 			run := svc.runs["agent"]
 			l := run.lanes[ref.SessionID]
 			svc.mu.Unlock()
-
-			if tc.load {
-				l.load.mu.Lock()
-				l.load.cleanupStarted = true
-				l.load.mu.Unlock()
-				<-l.load.done
-				// Prevent auto-completion while ackGate blocks routing.
-				l.load.mu.Lock()
-				l.load.status.Phase = "canceled"
-				l.load.status.Error = &runtime.OperationError{Code: "failed_precondition", Reason: "history_load_canceled", Message: "History load canceled"}
-				l.load.mu.Unlock()
-			}
 
 			var attemptCtx context.Context
 			var cancelAttempt context.CancelFunc
@@ -335,11 +293,7 @@ func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *te
 			defer cancelAttempt()
 
 			var firstErr error
-			if tc.load {
-				firstErr = svc.cancelBoundHistoryLoad(attemptCtx, run, l)
-			} else {
-				_, firstErr = svc.closeResolvedSession(attemptCtx, l.session, nil, nil, nil, closeOnly)
-			}
+			_, firstErr = svc.closeResolvedSession(attemptCtx, l.session, nil, nil, nil, closeOnly)
 			require.Error(t, firstErr)
 			require.EqualValues(t, 1, native.closes.Load(), "native release must succeed before Flush timeout/cancel")
 			require.True(t, l.binding.releasing.Load(), "releasing must stay true after native close started")
@@ -367,194 +321,110 @@ func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *te
 			require.NotEqual(t, sessionObservationLost, current.Status.Reason)
 
 			// Retry completion without re-releasing the native session.
-			if tc.load {
-				require.NoError(t, svc.cancelBoundHistoryLoad(ctx, run, l))
-				require.NoError(t, svc.drainLane(ctx, l))
-				l.load.mu.Lock()
-				l.load.status.CleanupCompleted = true
-				l.load.cleanupStatusErr = svc.writeLoad(l)
-				close(l.load.cleanupDone)
-				l.load.mu.Unlock()
-				closed, err := svc.CloseSession(ctx, ref)
-				require.NoError(t, err)
-				require.Equal(t, events.SessionState("offline"), closed.Status.State)
-			} else {
-				closed, err := svc.CloseSession(ctx, ref)
-				require.NoError(t, err)
-				require.Equal(t, events.SessionState("offline"), closed.Status.State)
-				require.Equal(t, resource.SessionReasonOwnerReleased, closed.Status.Reason)
-			}
+			closed, err := svc.CloseSession(ctx, ref)
+			require.NoError(t, err)
+			require.Equal(t, events.SessionState("offline"), closed.Status.State)
+			require.Equal(t, resource.SessionReasonOwnerReleased, closed.Status.Reason)
 			require.EqualValues(t, 1, native.closes.Load(), "retry must not re-release native session")
 		})
 	}
 }
 
 func TestReleasePreCloseFailureSurfacesErrorAndPreservesUnexpectedExitDetection(t *testing.T) {
-	for _, load := range []bool{false, true} {
-		name := "close"
-		if load {
-			name = "cancel-load"
-		}
-		t.Run(name, func(t *testing.T) {
-			const id = "22222222-2222-4222-8222-222222222222"
-			native := newDrainTestNativeSession(id)
-			native.keepStreamOpen.Store(true)
-			closeErr := errors.New("real native close failure")
-			var wrappedErr error = &agent.Error{Code: agent.ErrorUnavailable, Reason: "close_refused", Cause: closeErr}
-			native.closeErr.Store(&wrappedErr)
+	t.Run("close", func(t *testing.T) {
+		const id = "22222222-2222-4222-8222-222222222222"
+		native := newDrainTestNativeSession(id)
+		native.keepStreamOpen.Store(true)
+		closeErr := errors.New("real native close failure")
+		var wrappedErr error = &agent.Error{Code: agent.ErrorUnavailable, Reason: "close_refused", Cause: closeErr}
+		native.closeErr.Store(&wrappedErr)
 
-			provider := &drainTestProvider{session: native, replayProvider: load}
-			relayCore := agentrelay.NewCore(provider, agentrelay.Options{
-				Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil },
-			})
-			var gateReady, ackGate chan struct{}
-			var unblockAck func()
-			var core runtime.Core = relayCore
-			if load {
-				gateReady = make(chan struct{})
-				ackGate = make(chan struct{})
-				unblockAck = sync.OnceFunc(func() { close(ackGate) })
-				defer unblockAck()
-				core = &ackBlockingCore{
-					Core: relayCore,
-					session: &ackBlockingSession{
-						stream: &ackBlockingStream{gateReady: gateReady, ackGate: ackGate},
-					},
-				}
-			}
-			svc, ctx := newDrainService(t, core, false)
-			var ref resource.SessionRef
-
-			if load {
-				native.events <- agent.Event{
-					EventID:   uuid.NewString(),
-					SessionID: id,
-					Time:      time.Now(),
-					Payload:   agent.ReplayCompletedPayload{Verification: "replay boundary"},
-				}
-				loaded, err := svc.LoadSession(ctx, resource.SessionLoad{
-					Metadata:   resource.Metadata{Namespace: "one", Name: "demo"},
-					RuntimeRef: "agent", SessionID: id, Cwd: t.TempDir(),
-				})
-				require.NoError(t, err)
-				ref.SessionID = loaded.Session.Status.SessionID
-				select {
-				case <-gateReady:
-				case <-time.After(2 * time.Second):
-					t.Fatal("consume did not reach route ack gate")
-				}
-			} else {
-				created, err := svc.CreateSession(ctx, resource.Session{
-					Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
-					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-				})
-				require.NoError(t, err)
-				ref.SessionID = created.Status.SessionID
-			}
-
-			svc.mu.Lock()
-			run := svc.runs["agent"]
-			l := run.lanes[ref.SessionID]
-			svc.mu.Unlock()
-
-			if load {
-				l.load.mu.Lock()
-				l.load.cleanupStarted = true
-				l.load.mu.Unlock()
-				<-l.load.done
-			}
-
-			err := l.binding.release(ctx, load)
-			require.ErrorIs(t, err, closeErr)
-			require.NotErrorIs(t, err, runtime.ErrNativeCloseInitiated)
-			require.False(t, l.binding.releasing.Load(), "pre-close failure must reset releasing to false")
-
-			// Now simulate unexpected EOF and terminal exit while live.
-			native.closeErr.Store(nil)
-			close(native.eofGate)
-			close(native.waitGate)
-			if unblockAck != nil {
-				unblockAck()
-			}
-
-			require.Eventually(t, func() bool {
-				svc.mu.Lock()
-				defer svc.mu.Unlock()
-				return l.err != nil
-			}, 2*time.Second, time.Millisecond)
-			svc.mu.Lock()
-			laneErr := l.err
-			svc.mu.Unlock()
-			var opErr *runtime.OperationError
-			require.ErrorAs(t, laneErr, &opErr)
-			require.Equal(t, "session_stream_unexpected_eof", opErr.Reason)
-
-			if load {
-				l.load.mu.Lock()
-				l.load.status.Phase = "failed"
-				l.load.status.CleanupCompleted = true
-				l.load.cleanupStatusErr = svc.writeLoad(l)
-				close(l.load.cleanupDone)
-				l.load.mu.Unlock()
-				require.Eventually(t, func() bool {
-					current, getErr := svc.GetSession(ref)
-					return getErr == nil && current.Status.HistoryLoad != nil && current.Status.HistoryLoad.Phase == "failed" && current.Status.HistoryLoad.CleanupCompleted
-				}, 2*time.Second, time.Millisecond)
-			} else {
-				require.Eventually(t, func() bool {
-					svc.mu.Lock()
-					defer svc.mu.Unlock()
-					return l.processExited
-				}, 2*time.Second, time.Millisecond, "unexpected exit after pre-close failure must trigger releaseExitedSession")
-				require.Eventually(t, func() bool {
-					current, getErr := svc.GetSession(ref)
-					return getErr == nil && current.Status.State == "closing" && current.Status.Reason == sessionCloseFailed
-				}, 2*time.Second, time.Millisecond)
-			}
+		provider := &drainTestProvider{session: native}
+		relayCore := agentrelay.NewCore(provider, agentrelay.Options{
+			Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil },
 		})
-	}
+		svc, ctx := newDrainService(t, relayCore, false)
+		var ref resource.SessionRef
 
-	for _, load := range []bool{false, true} {
-		name := "pre-open-timeout-close"
-		if load {
-			name = "pre-open-timeout-cancel-load"
-		}
-		t.Run(name, func(t *testing.T) {
-			const id = "33333333-3333-4333-8333-333333333333"
-			native := newDrainTestNativeSession(id)
-			provider := &drainTestProvider{
-				session:        native,
-				openEntered:    make(chan struct{}),
-				openRelease:    make(chan struct{}),
-				replayProvider: load,
-			}
-			unblockOpen := sync.OnceFunc(func() { close(provider.openRelease) })
-			defer unblockOpen()
-			relayCore := agentrelay.NewCore(provider, agentrelay.Options{
-				Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil },
-			})
-			_, ctx := newDrainService(t, relayCore, true)
-			session := relayCore.NewSession(runtime.Address{Namespace: "one", SessionName: "pending"})
-			binding := &sessionBinding{Session: session, readerDone: make(chan struct{})}
-			openDone := make(chan struct{})
-			go func() {
-				defer close(openDone)
-				_, _ = session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: t.TempDir()}})
-			}()
-			<-provider.openEntered
-
-			timeoutCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
-			defer cancel()
-			err := binding.release(timeoutCtx, load)
-			require.ErrorIs(t, err, context.DeadlineExceeded)
-			require.NotErrorIs(t, err, runtime.ErrNativeCloseInitiated)
-			require.False(t, binding.releasing.Load(), "ctx.Err() before native close must reset releasing")
-
-			unblockOpen()
-			<-openDone
-			require.NoError(t, binding.Close(ctx))
+		created, err := svc.CreateSession(ctx, resource.Session{
+			Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
 		})
-	}
+		require.NoError(t, err)
+		ref.SessionID = created.Status.SessionID
+
+		svc.mu.Lock()
+		run := svc.runs["agent"]
+		l := run.lanes[ref.SessionID]
+		svc.mu.Unlock()
+
+		err = l.binding.release(ctx)
+		require.ErrorIs(t, err, closeErr)
+		require.NotErrorIs(t, err, runtime.ErrNativeCloseInitiated)
+		require.False(t, l.binding.releasing.Load(), "pre-close failure must reset releasing to false")
+
+		// Now simulate unexpected EOF and terminal exit while live.
+		native.closeErr.Store(nil)
+		close(native.eofGate)
+		close(native.waitGate)
+
+		require.Eventually(t, func() bool {
+			svc.mu.Lock()
+			defer svc.mu.Unlock()
+			return l.err != nil
+		}, 2*time.Second, time.Millisecond)
+		svc.mu.Lock()
+		laneErr := l.err
+		svc.mu.Unlock()
+		var opErr *runtime.OperationError
+		require.ErrorAs(t, laneErr, &opErr)
+		require.Equal(t, "session_stream_unexpected_eof", opErr.Reason)
+
+		require.Eventually(t, func() bool {
+			svc.mu.Lock()
+			defer svc.mu.Unlock()
+			return l.processExited
+		}, 2*time.Second, time.Millisecond, "unexpected exit after pre-close failure must trigger releaseExitedSession")
+		require.Eventually(t, func() bool {
+			current, getErr := svc.GetSession(ref)
+			return getErr == nil && current.Status.State == "closing" && current.Status.Reason == sessionCloseFailed
+		}, 2*time.Second, time.Millisecond)
+	})
+
+	t.Run("pre-open-timeout-close", func(t *testing.T) {
+		const id = "33333333-3333-4333-8333-333333333333"
+		native := newDrainTestNativeSession(id)
+		provider := &drainTestProvider{
+			session:     native,
+			openEntered: make(chan struct{}),
+			openRelease: make(chan struct{}),
+		}
+		unblockOpen := sync.OnceFunc(func() { close(provider.openRelease) })
+		defer unblockOpen()
+		relayCore := agentrelay.NewCore(provider, agentrelay.Options{
+			Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil },
+		})
+		_, ctx := newDrainService(t, relayCore, true)
+		session := relayCore.NewSession(runtime.Address{Namespace: "one", SessionName: "pending"})
+		binding := &sessionBinding{Session: session, readerDone: make(chan struct{})}
+		openDone := make(chan struct{})
+		go func() {
+			defer close(openDone)
+			_, _ = session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: t.TempDir()}})
+		}()
+		<-provider.openEntered
+
+		timeoutCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+		defer cancel()
+		err := binding.release(timeoutCtx)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NotErrorIs(t, err, runtime.ErrNativeCloseInitiated)
+		require.False(t, binding.releasing.Load(), "ctx.Err() before native close must reset releasing")
+
+		unblockOpen()
+		<-openDone
+		require.NoError(t, binding.Close(ctx))
+	})
 }
 
 func (*drainTestNativeSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

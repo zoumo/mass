@@ -520,25 +520,23 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			f.data = t.TempDir()
 
 			ticket20Open(t, f, true)
-			accepted, err := f.svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "default", Name: "imported"}, RuntimeRef: "agent", Cwd: f.work, SessionID: f.nativeID})
+			saved, err := f.svc.ImportSession(fixture.Context(t), resource.Metadata{Namespace: "default", Name: "imported"},
+				resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: f.work}}, f.nativeID)
 			require.NoError(t, err)
-			require.Equal(t, f.nativeID, accepted.Session.Status.NativeID)
-			require.NotEqual(t, f.ref.SessionID, accepted.Session.Status.SessionID)
-			f.ref = resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-			var state resource.Session
-			require.Eventually(t, func() bool {
-				state, err = f.svc.GetSession(f.ref)
-				return err == nil && (state.Status.HistoryLoad.Phase == "completed" || state.Status.HistoryLoad.Phase == "failed")
-			}, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, "completed", state.Status.HistoryLoad.Phase, "%+v", state.Status.HistoryLoad)
-			require.True(t, state.Status.HistoryLoad.DeliveryCompleted)
-			page := awaitServiceHistory(t, f.svc, f.ref, state.Status.HistoryLoad.LastCommittedEventID)
+			require.Equal(t, f.nativeID, saved.Status.NativeID)
+			require.NotEqual(t, f.ref.SessionID, saved.Status.SessionID)
+			require.EqualValues(t, "offline", saved.Status.State)
+			f.ref = resource.SessionRef{SessionID: saved.Status.SessionID}
+			page, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
+			require.NoError(t, err)
 			require.Len(t, page.Events, 8)
 			for i, text := range []string{"original input", "new explicit input", "after restart", "second opt-in"} {
 				require.Equal(t, events.Text(text), page.Events[2*i].Payload().(agent.DialogueUser).Content[0])
 				require.Equal(t, events.Text(text), page.Events[2*i+1].Payload().(events.AgentMessage).Content[0])
 			}
-			_, err = f.svc.SendPrompt(fixture.Context(t), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("after native load")}})
+			_, err = f.svc.ResumeSession(fixture.Context(t), f.ref)
+			require.NoError(t, err)
+			_, err = f.svc.SendPrompt(fixture.Context(t), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("after native import")}})
 			require.NoError(t, err)
 			ticket20Wait(t, f, 5)
 			f.close()
@@ -549,7 +547,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 					texts = append(texts, call.Params["text"].(string))
 				}
 			}
-			require.Equal(t, []string{"original input", "new explicit input", "after restart", "second opt-in", "after native load"}, texts)
+			require.Equal(t, []string{"original input", "new explicit input", "after restart", "second opt-in", "after native import"}, texts)
 			ticket20Released(t, f)
 		})
 	}

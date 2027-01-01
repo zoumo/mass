@@ -41,7 +41,7 @@ Claude 限制内置的文件读写、搜索和命令工具。Codex 限制本地 
 
 ### disableSubagents
 
-`disableSubagents` 默认为 `false`，沿用 SDK 的默认行为，不强制开启或关闭原生派生。设为 `true` 时，Runtime 为本次原生操作请求限制派生。每次恢复或加载历史时，Runtime 都重新传入合并后的值。该字段不进入 `effectiveTools` 或能力快照。
+`disableSubagents` 默认为 `false`，沿用 SDK 的默认行为，不强制开启或关闭原生派生。设为 `true` 时，Runtime 为本次原生操作请求限制派生。每次恢复时，Runtime 都重新传入合并后的值。该字段不进入 `effectiveTools` 或能力快照。
 
 - Codex 在 `thread/start` 或 `thread/resume` 中发送 `features.multi_agent=false` 和 `features.multi_agent_v2.enabled=false`，不调用 `config/read`。热恢复已加载的 thread 时，Codex 可能沿用旧配置。操作成功只证明请求已经提交且附着完成，不证明限制实际生效。
 - Claude 在本次启动时禁用 `Agent`、`Task` 和 `Workflow` 工具。普通 Skill 和 slash command 仍可用。带有 `context: fork` 的 Skill 仍能派生子 Agent。

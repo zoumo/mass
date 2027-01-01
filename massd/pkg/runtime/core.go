@@ -28,7 +28,6 @@ type ArchiveInterrupter interface {
 type OpenRequest struct {
 	Spec             SessionSpec
 	ResumeID         string
-	LoadID           string
 	InitialInput     *Input
 	OverridePrompt   bool
 	RecoverHistory   bool
@@ -44,7 +43,6 @@ type Session interface {
 	Open(context.Context, OpenRequest) (SessionInfo, error)
 	Wait(context.Context) error
 	Close(context.Context) error
-	CancelHistoryLoad(context.Context) error
 	SendPrompt(context.Context, Input) (InputReceipt, error)
 	Inject(context.Context, Input) (InjectReceipt, error)
 	Cancel(context.Context) (CancelReceipt, error)

@@ -93,10 +93,6 @@ func (d *raceStateDriver) source(id string) events.Source {
 	return d.sources[id]
 }
 
-func (*raceStateDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return nil
-}
-func (*raceStateDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (*raceStateDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{}, nil
 }

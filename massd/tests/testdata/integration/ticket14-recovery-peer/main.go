@@ -230,7 +230,22 @@ func main() {
 			reply(result)
 			notify("thread/status/changed", map[string]any{"threadId": sessionID, "status": map[string]any{"type": "idle"}})
 		case "thread/read":
-			reply(map[string]any{"thread": thread()})
+			snapshot := thread()
+			if p["includeTurns"] == true {
+				turns := make([]any, 0, len(saved))
+				for index, content := range saved {
+					position := index + 1
+					turns = append(turns, map[string]any{
+						"id": fmt.Sprintf("turn-%d", position), "status": "completed", "itemsView": "full",
+						"items": []any{
+							map[string]any{"id": fmt.Sprintf("user-%d", position), "type": "userMessage", "content": []any{map[string]any{"type": "text", "text": content, "text_elements": []any{}}}},
+							map[string]any{"id": fmt.Sprintf("answer-%d", position), "type": "agentMessage", "text": content},
+						},
+					})
+				}
+				snapshot["turns"] = turns
+			}
+			reply(map[string]any{"thread": snapshot})
 		case "thread/turns/list":
 			turns := []any{}
 			for i := range saved {

@@ -81,7 +81,7 @@ func (binding *sessionBinding) nativeCloseInitiated() bool {
 	return ok && state.NativeCloseInitiated()
 }
 
-func (binding *sessionBinding) release(ctx context.Context, load bool) error {
+func (binding *sessionBinding) release(ctx context.Context) error {
 	binding.releaseMu.Lock()
 	defer binding.releaseMu.Unlock()
 	if !binding.released {
@@ -91,12 +91,7 @@ func (binding *sessionBinding) release(ctx context.Context, load bool) error {
 				binding.process = process
 			}
 		}
-		var err error
-		if load {
-			err = binding.CancelHistoryLoad(ctx)
-		} else {
-			err = binding.Close(ctx)
-		}
+		err := binding.Close(ctx)
 		if err != nil && !errors.Is(err, runtime.ErrResourcesReleased) {
 			if !errors.Is(err, runtime.ErrNativeCloseInitiated) && !binding.nativeCloseInitiated() {
 				binding.releasing.Store(false)
@@ -154,7 +149,6 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 			<-retained.routed
 		}
 		flushUsage()
-		s.failLoad(ctx, run, lane, "failed", cause)
 		go s.observationLost(run, lane, native)
 		return
 	}
@@ -162,7 +156,7 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 }
 
 func (s *Service) queueObservationGapLocked(run *runBinding, l *lane) *retainedDelivery {
-	if s.runs[run.runtimeName] != run || run.drained || l.load != nil && !l.load.complete.Load() {
+	if s.runs[run.runtimeName] != run || run.drained {
 		return nil
 	}
 	gap, err := coverageGap(l, "observation_interrupted")

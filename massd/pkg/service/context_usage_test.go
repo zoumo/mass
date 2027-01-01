@@ -59,15 +59,6 @@ func (d *contextUsageDriver) ResumeSession(_ context.Context, sessionID string, 
 	return d.attach(sessionID), nil
 }
 
-func (d *contextUsageDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	d.loadCalls.Add(1)
-	return errors.New("load is not supported")
-}
-
-func (d *contextUsageDriver) CancelHistoryLoad(context.Context, string, string) error {
-	return errors.New("load is not supported")
-}
-
 func (d *contextUsageDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{Result: agent.InputNotApplied}, nil
 }

@@ -58,7 +58,7 @@ func (stream readerProgressStream) Next(ctx context.Context) (events.StreamItem,
 		}
 	}
 	item, err := stream.Stream.Next(ctx)
-	if err == nil && item.Control == nil && item.Event.SessionID == "slow" && item.Event.Persistent() {
+	if err == nil && item.Event.SessionID == "slow" && item.Event.Persistent() {
 		stream.factsRead.Add(1)
 	}
 	return item, err

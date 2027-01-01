@@ -36,7 +36,7 @@ func (workspace *LocalWorkspace) prepare(request runtime.OpenRequest, options *a
 			Message: "Session has no verified local working directory",
 		}
 	}
-	unverifiedResume := request.ResumeID != "" && request.LoadID == "" && expected == "" && !workspace.NormalizeLegacyResume
+	unverifiedResume := request.ResumeID != "" && expected == "" && !workspace.NormalizeLegacyResume
 	if unverifiedResume && workspace.LaunchDir == "" {
 		return "", nil
 	}

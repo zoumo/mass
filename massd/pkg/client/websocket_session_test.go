@@ -107,10 +107,6 @@ func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.Ses
 	}
 }
 
-func (*typedSessionDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return nil
-}
-func (*typedSessionDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (d *typedSessionDriver) SendPrompt(_ context.Context, nativeID string, input runtime.Input) (runtime.InputReceipt, error) {
 	page, err := d.meta.ListSessions(resource.SessionQuery{Archive: resource.SessionArchiveAll})
 	if err != nil {

@@ -110,7 +110,6 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		Override: func(ctx context.Context, options agent.ResumeOptions) (agent.Session, error) {
 			return provider.ResumeWithSystemPromptSnapshot(ctx, options, false)
 		},
-		KeepNativeRaw:  true,
 		ClaudeReceipts: true,
 	})
 	configDir, _ := environment.LookupEnv("CLAUDE_CONFIG_DIR")

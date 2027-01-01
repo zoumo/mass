@@ -18,7 +18,6 @@ type Options struct {
 	PrepareAttachment func(context.Context, runtime.OpenRequest, *agent.OpenOptions) error
 	LocalWorkspace    *LocalWorkspace
 	Override          func(context.Context, agent.ResumeOptions) (agent.Session, error)
-	KeepNativeRaw     bool
 	ClaudeReceipts    bool
 }
 

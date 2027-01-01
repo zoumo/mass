@@ -60,7 +60,7 @@ func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery 
 	nativeRoute := item.Route()
 	item = mapSessionIdentity(item, l.session)
 	e := item.Event
-	if item.Control == nil && e.Replay == nil && l.source.SameRun(e.Source()) {
+	if e.Replay == nil && l.source.SameRun(e.Source()) {
 		s.captureContextUsageLocked(l, e)
 		switch payload := e.Payload().(type) {
 		case events.StateUpdate:
@@ -78,7 +78,7 @@ func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery 
 			delete(l.pendingRequests, payload.Interaction)
 		}
 	}
-	business := item.Control != nil || e.Type() != string(agent.EventSessionNativeEvent)
+	business := e.Type() != string(agent.EventSessionNativeEvent)
 	if business {
 		l.queue.adjustBusiness(1)
 	}
@@ -161,7 +161,7 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
 	}
 	if l.parked || run.stopping || run.admissionError() != nil || !run.started ||
 		l.closing || l.releasing || l.overloaded || l.err != nil ||
-		l.inputInFlight || len(l.pendingRequests) > 0 || (l.load != nil && !l.load.complete.Load()) {
+		l.inputInFlight || len(l.pendingRequests) > 0 {
 		return false
 	}
 	if !l.admission.TryLock() {
