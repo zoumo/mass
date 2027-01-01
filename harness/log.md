@@ -2,6 +2,7 @@
 
 ## 2027-01-02
 
+- [TypeSpec v0.3.66](typespec/README.md)：移除 Runtime 的生命周期输入校验接口及 Go 组合首问入口，创建与恢复不校验或提交 Prompt。保留独立 Prompt 回执、凭据轮换和旧输入账本读取；不改变 v7 wire 或存储格式。
 - [Core HTTP 投影](bindings/jsonrpc.md#v7-列表历史与订阅)：观察事件以结构化 `sessionRef` 表示稳定身份，保留原始 Agent 来源且不回填。Core 和 Web 保留 Prompt、Cancel、Answer 错误中的已有三态回执。不变更 MASS wire 或握手。
 
 ## 2027-01-01

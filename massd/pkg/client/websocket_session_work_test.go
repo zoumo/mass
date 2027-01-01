@@ -169,8 +169,6 @@ type typedWorkFactory struct{ driver *typedWorkDriver }
 
 func (typedWorkFactory) Validate(runtime.Config) error { return nil }
 
-func (typedWorkFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f typedWorkFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

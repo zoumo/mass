@@ -231,20 +231,6 @@ type SessionHandoffResult struct {
 
 const ManagedBindingAnnotation = "superagent.mass/binding-id"
 
-// SessionCreateInput is transient operation data, not a persistent Session.
-type SessionCreateInput struct {
-	Metadata     Metadata       `json:"metadata"`
-	Spec         SessionSpec    `json:"spec"`
-	InitialInput *runtime.Input `json:"initialInput,omitempty"`
-}
-
-// SessionCreated preserves the resource response shape without persisting receipt.
-type SessionCreated struct {
-	Session
-	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
-	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
-}
-
 // ConfigUpdated is the persistent Session and the evidence from one setConfig call.
 type ConfigUpdated struct {
 	Session Session               `json:"session"`
@@ -261,21 +247,6 @@ type CredentialBinding struct {
 func (b CredentialBinding) FileName(namespace, name string) string {
 	digest := sha256.Sum256([]byte(namespace + "\x00" + name + "\x00" + b.ID))
 	return fmt.Sprintf("g%d-%x.env", b.Generation, digest)
-}
-
-type CredentialRotation struct {
-	SessionUID      string            `json:"sessionUid"`
-	ResourceVersion string            `json:"resourceVersion"`
-	PreviousPath    string            `json:"previousPath"`
-	Previous        CredentialBinding `json:"previous"`
-	Next            CredentialBinding `json:"next"`
-}
-
-type SessionResume struct {
-	CredentialRotation *CredentialRotation `json:"credentialRotation,omitempty"`
-	// SystemPrompt overrides the saved additional instructions for this attachment.
-	SystemPrompt *string        `json:"systemPrompt,omitempty"`
-	Prompt       *runtime.Input `json:"prompt,omitempty"`
 }
 
 type CredentialRotationV7 struct {
@@ -299,52 +270,6 @@ const (
 	SessionWarningHistoryUnavailable       = "history_unavailable"
 	SessionWarningSourceCleanupUnconfirmed = "source_cleanup_unconfirmed"
 )
-
-// SessionTransition is the legacy combined resume outcome, not a durable resource.
-type SessionTransition struct {
-	Session       `json:"session"`
-	PromptReceipt *runtime.InputReceipt   `json:"promptReceipt,omitempty"`
-	PromptError   *runtime.OperationError `json:"promptError,omitempty"`
-	Warnings      []SessionWarning        `json:"warnings,omitempty"`
-}
-
-// MarshalJSON omits unknown fields on partial receipts. A definite
-// not_applied receipt retains the SDK's required empty submission.
-func (r SessionTransition) MarshalJSON() ([]byte, error) {
-	type response SessionTransition
-	return json.Marshal(struct {
-		response
-		Receipt any `json:"promptReceipt,omitempty"`
-	}{response(r), initialInputReceiptJSON(r.PromptReceipt)})
-}
-
-func initialInputReceiptJSON(receipt *runtime.InputReceipt) any {
-	if receipt == nil {
-		return nil
-	}
-	if receipt.Result != "" {
-		return receipt
-	}
-	return struct {
-		InputID    string             `json:"inputId,omitempty"`
-		Submission string             `json:"submission,omitempty"`
-		Acceptance runtime.Acceptance `json:"acceptance"`
-	}{receipt.InputID, receipt.Submission, receipt.Acceptance}
-}
-
-func InitialInputError(operation string, receipt *runtime.InputReceipt) *runtime.OperationError {
-	if receipt != nil {
-		switch receipt.Result {
-		case agent.InputNotApplied:
-			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Initial input was not applied"}
-		case agent.InputApplied:
-			if receipt.Submission != "" && (receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
-				return nil
-			}
-		}
-	}
-	return &runtime.OperationError{Code: "outcome_unknown", Reason: operation + "_input_unverified", Message: "Initial input result unconfirmed; inspect the event stream before sending again"}
-}
 
 type SessionRef struct {
 	Namespace string `json:"namespace,omitempty"`

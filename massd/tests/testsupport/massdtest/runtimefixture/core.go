@@ -107,18 +107,6 @@ func (core *Core) Wait(ctx context.Context) error {
 	}
 }
 
-func (core *Core) ValidateInitialInput(input runtime.Input) error {
-	return ValidateInitialInput(core.Scenario, input)
-}
-
-// ValidateInitialInput applies the same scenario restrictions before and after startup.
-func ValidateInitialInput(scenario Scenario, input runtime.Input) error {
-	if check, ok := scenario.(interface{ ValidateInitialInput(runtime.Input) error }); ok {
-		return check.ValidateInitialInput(input)
-	}
-	return runtime.Unsupported()
-}
-
 func (core *Core) NewSession(address runtime.Address) runtime.Session {
 	out := core.Outputs()
 	out.mu.Lock()

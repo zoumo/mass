@@ -55,7 +55,7 @@ func TestPromptV7RetainsObservedEvidenceWhenResultCannotCommit(t *testing.T) {
 	require.Equal(t, 1, dispatches)
 }
 
-func TestResumeWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
+func TestPromptRetryWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
 	release := make(chan struct{})
 	close(release)
 	driver := &plainResumeDriver{
@@ -84,14 +84,15 @@ func TestResumeWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
 	_, err = svc.sessionStatus(ref, func(current *resource.Session) { current.Recovery.InputJournalHead = head })
 	require.NoError(t, err)
 
-	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &input})
+	result, err := svc.SendPrompt(ctx, ref, input)
 	require.Zero(t, driver.opens.Load())
-	require.NoError(t, err)
-	require.Equal(t, events.SessionState("offline"), result.Status.State)
-	require.NotNil(t, result.PromptError)
-	require.Equal(t, "input_unverified", result.PromptError.Reason)
-	require.NotNil(t, result.PromptReceipt)
-	require.Equal(t, input.InputID, result.PromptReceipt.InputID)
+	var problem *runtime.OperationError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "input_unverified", problem.Reason)
+	require.Equal(t, input.InputID, result.InputID)
+	_, err = svc.ResumeSession(ctx, ref)
+	require.Error(t, err)
+	require.EqualValues(t, 1, driver.opens.Load(), "resume must not consult a previous prompt receipt")
 }
 
 func TestInputJournalRejectsRestoredEventPrefix(t *testing.T) {

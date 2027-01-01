@@ -674,7 +674,7 @@ type resumeAttempt struct {
 // A caller joining an already confirmed opening can finish its own input
 // on that exact attachment even if the first status observation is unknown.
 // A later Resume still needs a reusable observed state.
-func (s *Service) reusableLaneLocked(r resource.Session, confirmed *lane) *lane {
+func (s *Service) reusableLaneLocked(r resource.Session) *lane {
 	run := s.runs[r.Spec.RuntimeRef]
 	id := r.Status.SessionID
 	if run == nil || !run.started || run.stopping || s.closing || run.admissionError() != nil || s.sessionCloseAcceptedLocked(id) {
@@ -689,23 +689,23 @@ func (s *Service) reusableLaneLocked(r resource.Session, confirmed *lane) *lane 
 	}
 	switch r.Status.State {
 	case events.Idle, events.Running, events.RequiresAction, events.Unknown:
-		if l == confirmed || !l.stateObserved || l.observedState != events.Unknown {
+		if !l.stateObserved || l.observedState != events.Unknown {
 			return l
 		}
 	}
 	return nil
 }
 
-func (s *Service) resumeSession(ctx context.Context, r resource.Session, options resource.SessionResume, attempt *resumeAttempt) (_ resource.SessionTransition, resultErr error) {
+func (s *Service) resumeSession(ctx context.Context, r resource.Session, options resource.SessionResumeV7, attempt *resumeAttempt) (_ resource.Session, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.resume")
 	defer func() { finishOperation(span, resultErr, "") }()
 	recordSettlement := func(reason string) {
 		span.SetAttributes(attribute.String("resume.pending_settlement", reason))
 	}
 	initialTarget, runtimeName := r, r.Spec.RuntimeRef
-	reject := func(reason string) (resource.SessionTransition, error) {
+	reject := func(reason string) (resource.Session, error) {
 		span.SetAttributes(attribute.String("resume.admission_rejection", reason))
-		return resource.SessionTransition{Session: r}, resumeOwnerConflict()
+		return r, resumeOwnerConflict()
 	}
 	ref := resource.SessionRef{SessionID: r.Status.SessionID}
 	unlock, err := s.sessionOperation(ref.SessionID)
@@ -724,48 +724,43 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	r, err = s.readSession(ref)
 	if err != nil {
-		return resource.SessionTransition{Session: r}, err
+		return r, err
 	}
 	if !sameSessionRoute(initialTarget, r) {
 		return reject("session_identity_changed")
 	}
-	if result, known, err := s.resumeKnownInput(r, options.Prompt); known || err != nil {
-		return result, err
-	}
 	s.mu.Lock()
-	attempt.lane = s.reusableLaneLocked(r, nil)
+	attempt.lane = s.reusableLaneLocked(r)
 	stopping := s.closing || s.runs[runtimeName] != nil && s.runs[runtimeName].stopping
 	s.mu.Unlock()
 	if stopping {
-		return resource.SessionTransition{Session: r}, resumeRuntimeUnavailable()
+		return r, resumeRuntimeUnavailable()
 	}
 	if attempt.lane != nil {
 		if options.CredentialRotation != nil {
 			return reject("credential_rotation_online")
 		}
-		if options.Prompt == nil {
-			state, lastWork, valid := s.currentSessionState(r, attempt.lane)
-			if !valid {
-				return reject("session_owner_changed")
-			}
-			r.Status.State = state
-			r.Status.LastWorkState = lastWork
+		state, lastWork, valid := s.currentSessionState(r, attempt.lane)
+		if !valid {
+			return reject("session_owner_changed")
 		}
+		r.Status.State = state
+		r.Status.LastWorkState = lastWork
 		recordSettlement("reused")
-		return resource.SessionTransition{Session: r}, nil
+		return r, nil
 	}
 	spec := r.Spec.SessionSpec
 	if rotation := options.CredentialRotation; rotation != nil {
 		spec.MCPServers, err = rotatedCredentialServers(r, *rotation)
 		if err != nil {
-			return resource.SessionTransition{Session: r}, err
+			return r, err
 		}
 	}
 	if options.SystemPrompt != nil {
 		spec.SystemPrompt = *options.SystemPrompt
 	}
 	if err := validateSessionConfig(spec); err != nil {
-		return resource.SessionTransition{Session: r}, err
+		return r, err
 	}
 	switch r.Status.State {
 	case "offline", events.Unknown:
@@ -782,17 +777,17 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	// Read every committed page before touching the adapter or native process.
 	if r.Status.HistoryLoad != nil && r.Status.HistoryLoad.Phase != "completed" {
-		return resource.SessionTransition{Session: r}, runtime.FailedPrecondition("unresolved history load cannot be resumed or reimported")
+		return r, runtime.FailedPrecondition("unresolved history load cannot be resumed or reimported")
 	}
 	runtimeRecord, err := s.GetRuntime(r.Spec.RuntimeRef)
 	if err != nil {
-		return resource.SessionTransition{Session: r}, err
+		return r, err
 	}
 	if r.Recovery.RuntimeUID == "" || runtimeRecord.Metadata.UID != r.Recovery.RuntimeUID {
 		return reject("runtime_identity_changed")
 	}
 	if err := s.validateCommittedHistory(ctx, r); err != nil {
-		return resource.SessionTransition{Session: r}, err
+		return r, err
 	}
 	if _, err := s.StartRuntime(ctx, r.Spec.RuntimeRef); err != nil {
 		switch {
@@ -803,30 +798,24 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		default:
 			err = upstreamResumeError(err)
 		}
-		return resource.SessionTransition{Session: r}, err
+		return r, err
 	}
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
 	s.mu.Unlock()
 	if run == nil || run.runtimeUID != r.Recovery.RuntimeUID {
-		return resource.SessionTransition{Session: r}, resumeRuntimeUnavailable()
+		return r, resumeRuntimeUnavailable()
 	}
 	span.SetAttributes(providerAttribute(run.provider))
 	resolvedSpec, err := s.resolveSessionSpec(run, spec, false)
 	if err != nil {
-		return resource.SessionTransition{Session: r}, err
-	}
-	initial := options.Prompt
-	if initial != nil {
-		if err := run.core.ValidateInitialInput(*initial); err != nil {
-			return resource.SessionTransition{Session: r}, err
-		}
+		return r, err
 	}
 	run.admission.RLock()
 	defer run.admission.RUnlock()
 	r, err = s.readSession(ref)
 	if err != nil {
-		return resource.SessionTransition{Session: r}, err
+		return r, err
 	}
 	if !sameSessionRoute(initialTarget, r) {
 		return reject("session_identity_changed")
@@ -854,15 +843,15 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	if s.closing || run.stopping || !run.started || s.runs[runtimeName] != run {
 		s.mu.Unlock()
-		return resource.SessionTransition{Session: r}, resumeRuntimeUnavailable()
+		return r, resumeRuntimeUnavailable()
 	}
 	if err := run.admissionError(); err != nil {
 		s.mu.Unlock()
-		return resource.SessionTransition{Session: r}, upstreamResumeError(err)
+		return r, upstreamResumeError(err)
 	}
 	if len(run.pending)+len(run.lanes) >= queueCapacity {
 		s.mu.Unlock()
-		return resource.SessionTransition{Session: r}, resumeCapacityExceeded()
+		return r, resumeCapacityExceeded()
 	}
 	run.pending[k] = op
 	s.mu.Unlock()
@@ -889,7 +878,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		}
 		s.mu.Unlock()
 		recordSettlement("not_dispatched")
-		return resource.SessionTransition{Session: r}, err
+		return r, err
 	}
 	settleFailure := func() (resource.Session, bool, error) {
 		s.mu.Lock()
@@ -957,39 +946,39 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 			s.watchFailedResumeProcess(context.WithoutCancel(ctx), run, op, native, exitKnown)
 		}
 		if !released || deliveryPending || settlementErr != nil {
-			return resource.SessionTransition{Session: r}, unconfirmedResume(errors.Join(err, settlementErr))
+			return r, unconfirmedResume(errors.Join(err, settlementErr))
 		}
 		if public, ok := errors.AsType[*runtime.OperationError](err); ok && public.Code == "outcome_unknown" {
-			return resource.SessionTransition{Session: r}, err
+			return r, err
 		}
 		noNativeEffects := native.SessionID == "" && !buffered && !errors.Is(err, runtime.ErrWorkUnsettled)
 		if noNativeEffects {
 			switch {
 			case errors.Is(err, runtime.ErrResumeCapacity):
-				return resource.SessionTransition{Session: current}, resumeCapacityExceeded()
+				return current, resumeCapacityExceeded()
 			case errors.Is(err, runtime.ErrResumeUnavailable):
-				return resource.SessionTransition{Session: current}, resumeRuntimeUnavailable()
+				return current, resumeRuntimeUnavailable()
 			case errors.Is(err, runtime.ErrRecoveryMaterialMissing):
 				switch {
 				case op.requested.Status.State == "offline" && op.requested.Status.Reason == resource.SessionReasonRecoveryMissing:
-					return resource.SessionTransition{Session: current}, sessionRecoveryMissing()
+					return current, sessionRecoveryMissing()
 				case op.requested.Status.State == "offline" && op.requested.Status.Reason == resource.SessionReasonOwnerReleased:
 					failed, writeErr := s.sessionStatus(ref, func(r *resource.Session) {
 						r.Status.Reason = resource.SessionReasonRecoveryMissing
 					})
 					if writeErr != nil {
-						return resource.SessionTransition{Session: r}, unconfirmedResume(writeErr)
+						return r, unconfirmedResume(writeErr)
 					}
-					return resource.SessionTransition{Session: failed}, sessionRecoveryMissing()
+					return failed, sessionRecoveryMissing()
 				case op.requested.Status.State == events.Unknown:
-					return resource.SessionTransition{Session: current}, &runtime.OperationError{
+					return current, &runtime.OperationError{
 						Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing,
 						Message: "Recovery material for the original session is missing",
 					}
 				}
 			}
 		}
-		return resource.SessionTransition{Session: r}, upstreamResumeError(err)
+		return r, upstreamResumeError(err)
 	}
 	s.mu.Lock()
 	op.native = native
@@ -1005,12 +994,12 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		s.mu.Unlock()
 		_, _, settlementErr := settleFailure()
 		if cleanup != nil {
-			return resource.SessionTransition{Session: r}, errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_identity_cleanup_unknown", Message: "Unexpected resume identity cleanup remains unsettled"}, cleanup, settlementErr)
+			return r, errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_identity_cleanup_unknown", Message: "Unexpected resume identity cleanup remains unsettled"}, cleanup, settlementErr)
 		}
 		if settlementErr != nil {
-			return resource.SessionTransition{Session: r}, unconfirmedResume(errors.Join(identityErr, settlementErr))
+			return r, unconfirmedResume(errors.Join(identityErr, settlementErr))
 		}
-		return resource.SessionTransition{Session: r}, identityErr
+		return r, identityErr
 	}
 	openingState := binding.openingState(native.Source)
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
@@ -1041,7 +1030,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 			s.watchFailedResumeProcess(cleanupCtx, run, op, native, exited)
 		}
 		recordSettlement("status_commit_failed")
-		return resource.SessionTransition{Session: r}, unconfirmedResume(errors.Join(err, cleanup))
+		return r, unconfirmedResume(errors.Join(err, cleanup))
 	}
 	s.mu.Lock()
 	l := binding.openedLane(r, native.Source)
@@ -1068,24 +1057,24 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	s.watchSession(context.WithoutCancel(ctx), run, l, r.Status.SessionID, native.Source)
 	if err := s.flushOpening(ctx, run, l, op); err != nil {
 		recordSettlement("delivery_unsettled")
-		return resource.SessionTransition{Session: r}, unconfirmedResume(err)
+		return r, unconfirmedResume(err)
 	}
 	archived := r.Spec.Archived
 	if archived {
 		// Keep input admission closed until the original delivery and the
-		// visibility update have settled. Never resubmit the initial input.
+		// visibility update have settled.
 		err = s.drainLane(ctx, l)
 		s.mu.Lock()
 		err = errors.Join(err, l.err, l.publicationErr)
 		s.mu.Unlock()
 		if err != nil {
 			recordSettlement("delivery_unsettled")
-			return resource.SessionTransition{Session: r}, unconfirmedResume(err)
+			return r, unconfirmedResume(err)
 		}
 		restored, err := s.setSessionArchived(ref, false)
 		if err != nil {
 			recordSettlement("status_commit_failed")
-			return resource.SessionTransition{Session: r}, unconfirmedResume(err)
+			return r, unconfirmedResume(err)
 		}
 		r = restored
 	}
@@ -1103,11 +1092,10 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	attempt.lane = l
 	s.mu.Unlock()
 	recordSettlement("bound")
-	result := resource.SessionTransition{Session: r}
 	if resumeErr != nil {
 		resumeErr = unconfirmedResume(resumeErr)
 	}
-	return result, resumeErr
+	return r, resumeErr
 }
 
 // control holds the original Runtime operation lock through a native dispatch.
@@ -1139,7 +1127,7 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 	s.mu.Lock()
 	closeAccepted := s.sessionCloseAcceptedLocked(r.Status.SessionID)
 	l := run.lanes[r.Status.SessionID]
-	if closeAccepted || opts.expected != nil && s.reusableLaneLocked(r, opts.expected) != opts.expected {
+	if closeAccepted {
 		s.mu.Unlock()
 		run.admission.RUnlock()
 		return nil, nil, sessionResumeRequired(r.Status.State)
@@ -1314,42 +1302,14 @@ func unknownOutcome(reason, message string) *runtime.OperationError {
 // Caller cancellation abandons only the wait. A bounded original restore owner
 // keeps settling its SDK operation; no replacement resume is dispatched.
 func (s *Service) ResumeSession(ctx context.Context, ref resource.SessionRef) (resource.Session, error) {
-	result, err := s.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{})
-	return result.Session, err
-}
-
-// ResumeSessionWithOptions snapshots each caller’s input before sharing the restore.
-func (s *Service) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionTransition, error) {
-	if options.CredentialRotation != nil {
-		if options.Prompt != nil || options.SystemPrompt != nil || ref.SessionID == "" {
-			return resource.SessionTransition{}, runtime.InvalidArgument("credential rotation requires a Session ID and excludes prompt and systemPrompt")
-		}
-		rotation := *options.CredentialRotation
-		options.CredentialRotation = &rotation
-	}
-	if options.Prompt != nil {
-		input, err := runtime.CopyInput(*options.Prompt)
-		if err != nil {
-			return resource.SessionTransition{}, err
-		}
-		options.Prompt = new(input.WithID())
-	}
-	if options.SystemPrompt != nil {
-		prompt := *options.SystemPrompt
-		options.SystemPrompt = &prompt
-	}
-	return s.resumeSessionOwned(ctx, ref, options)
-}
-
-func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionTransition, error) {
 	if err := ctx.Err(); err != nil {
-		return resource.SessionTransition{}, err
+		return resource.Session{}, err
 	}
-	r, err := s.readSession(ref)
+	session, err := s.readSession(ref)
 	if err != nil {
-		return resource.SessionTransition{Session: r}, err
+		return session, err
 	}
-	return s.resumeSessionSnapshot(ctx, r, options)
+	return s.resumeSessionSnapshot(ctx, session, resource.SessionResumeV7{})
 }
 
 func (s *Service) ResumeSessionV7(ctx context.Context, ref resource.SessionRef, options resource.SessionResumeV7) (resource.Session, error) {
@@ -1370,22 +1330,17 @@ func (s *Service) ResumeSessionV7(ctx context.Context, ref resource.SessionRef, 
 	if err := rejectIncompleteLegacyLoad(snapshot); err != nil {
 		return resource.Session{}, err
 	}
-	var resume resource.SessionResume
 	if options.SystemPrompt != nil {
 		prompt := *options.SystemPrompt
 		if !utf8.ValidString(prompt) || strings.ContainsRune(prompt, 0) {
 			return resource.Session{}, runtime.InvalidArgument("invalid systemPrompt")
 		}
-		resume.SystemPrompt = &prompt
+		options.SystemPrompt = &prompt
 	}
 	if rotation != nil {
-		resume.CredentialRotation = &resource.CredentialRotation{
-			SessionUID: snapshot.Metadata.UID, ResourceVersion: rotation.ResourceVersion,
-			PreviousPath: rotation.PreviousPath, Previous: rotation.Previous, Next: rotation.Next,
-		}
+		options.CredentialRotation = new(*rotation)
 	}
-	result, err := s.resumeSessionSnapshot(ctx, snapshot, resume)
-	return result.Session, err
+	return s.resumeSessionSnapshot(ctx, snapshot, options)
 }
 
 func rejectIncompleteLegacyLoad(session resource.Session) error {
@@ -1398,165 +1353,62 @@ func rejectIncompleteLegacyLoad(session resource.Session) error {
 	return nil
 }
 
-func (s *Service) resumeSessionSnapshot(ctx context.Context, r resource.Session, options resource.SessionResume) (resource.SessionTransition, error) {
+func (s *Service) resumeSessionSnapshot(ctx context.Context, r resource.Session, options resource.SessionResumeV7) (resource.Session, error) {
 	id := r.Status.SessionID
-	if options.Prompt != nil {
-		if result, known, err := s.resumeKnownInput(r, options.Prompt); known || err != nil {
-			return result, err
-		}
-		rt, err := s.GetRuntime(r.Spec.RuntimeRef)
-		if err != nil {
-			return resource.SessionTransition{}, err
-		}
-		if err := s.registry.ValidateInitialInput(rt.Spec.Type, r.Spec.RuntimeRef, *options.Prompt); err != nil {
-			return resource.SessionTransition{}, err
-		}
-	}
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
 	if s.closing || run != nil && run.stopping {
 		s.mu.Unlock()
-		return resource.SessionTransition{Session: r}, resumeRuntimeUnavailable()
+		return r, resumeRuntimeUnavailable()
 	}
 	if r.Status.State == "closing" {
 		s.mu.Unlock()
-		return resource.SessionTransition{Session: r}, resumeOwnerConflict()
+		return r, resumeOwnerConflict()
 	}
-	attempt := s.resumes[id]
-	var result resource.SessionTransition
-	var err error
-	if attempt != nil {
+	if attempt := s.resumes[id]; attempt != nil {
 		s.mu.Unlock()
 		if attempt.rotating || options.CredentialRotation != nil {
-			return resource.SessionTransition{Session: r}, resumeOwnerConflict()
+			return r, resumeOwnerConflict()
 		}
-		result, err = s.waitForResume(ctx, r, attempt, options.Prompt)
-	} else {
-		select {
-		case s.resumeSlots <- struct{}{}:
-		default:
-			s.mu.Unlock()
-			return resource.SessionTransition{}, resumeCapacityExceeded()
-		}
-		attempt = &resumeAttempt{done: make(chan struct{}), rotating: options.CredentialRotation != nil}
-		s.resumes[id] = attempt
+		return s.waitForResume(ctx, r, attempt)
+	}
+	select {
+	case s.resumeSlots <- struct{}{}:
+	default:
 		s.mu.Unlock()
-		result, err = awaitSessionLifecycle(ctx, func(owner context.Context) (resource.SessionTransition, error) {
-			defer func() { <-s.resumeSlots }()
-			return s.resumeSession(owner, r, options, attempt)
-		})
-		// The original owner retains its accepted input if the caller leaves
-		// during opening. Waiters never inherit or replay that input.
-		if failure, ok := errors.AsType[*runtime.OperationError](err); ok && failure.Reason == "lifecycle_wait_abandoned" && options.Prompt != nil {
-			go func() {
-				<-attempt.done
-				if attempt.err == nil && attempt.lane != nil {
-					s.submitResumeInput(context.WithoutCancel(ctx), resource.SessionTransition{Session: r}, attempt.lane, *options.Prompt)
-				}
-			}()
-		}
+		return resource.Session{}, resumeCapacityExceeded()
 	}
-	if err != nil || options.Prompt == nil || result.PromptReceipt != nil || result.PromptError != nil {
-		return result, err
-	}
-	return s.submitResumeInput(ctx, result, attempt.lane, *options.Prompt), nil
+	attempt := &resumeAttempt{done: make(chan struct{}), rotating: options.CredentialRotation != nil}
+	s.resumes[id] = attempt
+	s.mu.Unlock()
+	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.Session, error) {
+		defer func() { <-s.resumeSlots }()
+		return s.resumeSession(owner, r, options, attempt)
+	})
 }
 
-func (s *Service) resumeKnownInput(session resource.Session, initial *runtime.Input) (resource.SessionTransition, bool, error) {
-	result := resource.SessionTransition{Session: session}
-	receipt, known, err := s.knownInitialInput(session, initial)
-	if !known {
-		return result, false, err
-	}
-	return resumeInputResult(result, receipt, err), true, nil
-}
-
-func (s *Service) knownInitialInput(session resource.Session, initial *runtime.Input) (runtime.InputReceipt, bool, error) {
-	if initial == nil || initial.InputID == "" {
-		return runtime.InputReceipt{}, false, nil
-	}
-	entry, found, err := s.findInput(session, initial.InputID)
-	if err != nil || !found {
-		return runtime.InputReceipt{}, false, err
-	}
-	input := *initial
-	if input.Purpose == "" {
-		input.Purpose = agent.UserInputPurposeUser
-	}
-	receipt, resultErr := inputResult(entry, session, input)
-	return receipt, true, resultErr
-}
-
-// Only the binding is shared. A delayed caller must never target a successor.
-func (s *Service) submitResumeInput(ctx context.Context, result resource.SessionTransition, l *lane, input runtime.Input) resource.SessionTransition {
-	var err error
-	receipt := runtime.InputReceipt{InputID: input.InputID, Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
-	if err = lockOperation(ctx, &l.resumeInput); err == nil {
-		defer l.resumeInput.Unlock()
-		receipt, err = s.sendPrompt(ctx, result.Session, input, promptAttachment{lane: l})
-		if current, readErr := s.readSession(resource.SessionRef{SessionID: result.Status.SessionID}); readErr == nil {
-			result.Session = current
-		}
-	}
-	return resumeInputResult(result, receipt, err)
-}
-
-func resumeInputResult(result resource.SessionTransition, receipt runtime.InputReceipt, err error) resource.SessionTransition {
-	result.PromptReceipt, result.PromptError = initialInputOutcome("resume", receipt, err)
-	return result
-}
-
-func initialInputOutcome(operation string, receipt runtime.InputReceipt, err error) (*runtime.InputReceipt, *runtime.OperationError) {
-	var evidence *runtime.InputReceipt
-	if receipt != (runtime.InputReceipt{}) {
-		evidence = &receipt
-	}
-	if public, ok := errors.AsType[*runtime.OperationError](err); ok {
-		return evidence, public
-	}
-	if err != nil && receipt.Acceptance.Sent != nil && !*receipt.Acceptance.Sent {
-		return evidence, &runtime.OperationError{Code: "conflict", Reason: "input_not_sent", Message: "Initial input was not sent"}
-	}
-	if err != nil {
-		return evidence, &runtime.OperationError{Code: "outcome_unknown", Reason: operation + "_input_unverified", Message: "Initial input result unconfirmed"}
-	}
-	return evidence, resource.InitialInputError(operation, evidence)
-}
-
-func (s *Service) waitForResume(ctx context.Context, r resource.Session, current *resumeAttempt, initial *runtime.Input) (resource.SessionTransition, error) {
-	id := r.Status.SessionID
+func (s *Service) waitForResume(ctx context.Context, r resource.Session, current *resumeAttempt) (resource.Session, error) {
 	select {
 	case <-ctx.Done():
-		return resource.SessionTransition{}, lifecycleWaitAbandoned()
+		return resource.Session{}, lifecycleWaitAbandoned()
 	case <-current.done:
 	}
-	latest, err := s.readSession(resource.SessionRef{SessionID: id})
+	latest, err := s.readSession(resource.SessionRef{SessionID: r.Status.SessionID})
 	if err != nil {
-		return resource.SessionTransition{}, err
+		return resource.Session{}, err
 	}
 	if !sameSessionRoute(r, latest) {
-		return resource.SessionTransition{}, resumeOwnerConflict()
-	}
-	if result, known, err := s.resumeKnownInput(latest, initial); known || err != nil {
-		return result, err
+		return resource.Session{}, resumeOwnerConflict()
 	}
 	if current.err != nil {
-		return resource.SessionTransition{Session: latest}, current.err
+		return latest, current.err
 	}
-	s.mu.Lock()
-	var confirmed *lane
-	if initial != nil {
-		confirmed = current.lane
-	}
-	valid := current.lane != nil && s.reusableLaneLocked(latest, confirmed) == current.lane
-	s.mu.Unlock()
-	if valid && initial == nil {
-		latest.Status.State, latest.Status.LastWorkState, valid = s.currentSessionState(latest, current.lane)
-	}
+	var valid bool
+	latest.Status.State, latest.Status.LastWorkState, valid = s.currentSessionState(latest, current.lane)
 	if !valid {
-		return resource.SessionTransition{}, resumeOwnerConflict()
+		return resource.Session{}, resumeOwnerConflict()
 	}
-	return resource.SessionTransition{Session: latest}, nil
+	return latest, nil
 }
 
 func lockOperation(ctx context.Context, op *sync.Mutex) error {

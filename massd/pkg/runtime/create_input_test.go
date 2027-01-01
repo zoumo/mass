@@ -32,23 +32,9 @@ func TestCopyInputSnapshotsEverySDKUnionBranch(t *testing.T) {
 	require.JSONEq(t, raw, string(encoded), "async input owns all nested union values")
 }
 
-func TestValidateTextInputRetainsSDKUnionValidation(t *testing.T) {
+func TestValidateInputRetainsSDKUnionValidation(t *testing.T) {
 	for _, block := range []agent.ContentBlock{{}, {Text: &agent.ContentBlockText{Text: "text"}, Image: &agent.ContentBlockImage{Data: "aA==", MIMEType: "image/png"}}} {
-		require.ErrorIs(t, ValidateTextInput(Input{Content: []agent.ContentBlock{block}}), ErrInvalidArgument)
+		require.ErrorIs(t, ValidateInput(Input{Content: []agent.ContentBlock{block}}), ErrInvalidArgument)
 	}
-	for _, raw := range []string{
-		`{"type":"text","text":"hello","annotations":{"audience":["user"]}}`,
-		`{"type":"image","data":"aA==","mimeType":"image/png"}`,
-		`{"type":"audio","data":"aA==","mimeType":"audio/wav"}`,
-		`{"type":"resource_link","uri":"file:///link","name":"link"}`,
-		`{"type":"resource","resource":{"uri":"file:///embedded","text":"embedded"}}`,
-	} {
-		var block agent.ContentBlock
-		require.NoError(t, json.Unmarshal([]byte(raw), &block))
-		err := ValidateTextInput(Input{Content: []agent.ContentBlock{block}})
-		var public *OperationError
-		require.ErrorAs(t, err, &public)
-		require.Equal(t, "unsupported", public.Code)
-	}
-	require.NoError(t, ValidateTextInput(Input{Content: []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: "plain"}}}}))
+	require.NoError(t, ValidateInput(Input{Content: []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: "plain"}}}}))
 }

@@ -194,7 +194,7 @@ func (fault handoffConfigWriteFault) UpdateSession(next resource.Session) (resou
 	return fault.MetaStore.UpdateSession(next)
 }
 
-func TestSessionHandoffInputAfterNativeConfigWriteFailure(t *testing.T) {
+func TestSessionHandoffConfigCorrectionBeforeIndependentPrompt(t *testing.T) {
 	svc, _, old, _ := exitFixture(t, &exitFixtureDriver{})
 	target := switchExitFixture(t, svc, old)
 	target.Spec.Config = &runtime.InitialSessionConfig{Model: "chosen-model"}
@@ -232,21 +232,6 @@ func TestSessionHandoffInputAfterNativeConfigWriteFailure(t *testing.T) {
 	}
 	require.Equal(t, "competing-model", peer.model)
 
-	input := runtime.Input{InputID: "handoff-config-race", Content: []events.ContentBlock{events.Text("Continue")}}
-	type inputResult struct {
-		receipt runtime.InputReceipt
-		err     error
-	}
-	sent := make(chan inputResult, 1)
-	go func() {
-		receipt, err := svc.sendPrompt(ctx, target, input, promptAttachment{lane: bound, requireConfirmedConfig: true})
-		sent <- inputResult{receipt, err}
-	}()
-	require.Eventually(t, func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		return bound.inputInFlight
-	}, time.Second, time.Millisecond)
 	release()
 	config := <-configured
 	require.ErrorContains(t, config.err, "config_persistence_failed")
@@ -256,32 +241,12 @@ func TestSessionHandoffInputAfterNativeConfigWriteFailure(t *testing.T) {
 	require.Equal(t, target.Metadata.Generation, current.Metadata.Generation)
 	require.Equal(t, "chosen-model", current.Spec.Config.Model)
 
-	result := <-sent
-	select {
-	case model := <-peer.outbound:
-		t.Fatalf("handoff input dispatched with native model %q, chosen model %q (error %v)", model, target.Spec.Config.Model, result.err)
-	default:
-	}
-	receipt, outcome := initialInputOutcome("handoff", result.receipt, result.err)
-	require.NotNil(t, outcome)
-	require.Equal(t, "handoff_input_config_unconfirmed", outcome.Reason)
-	require.Equal(t, new(false), receipt.Acceptance.Sent)
-	_, found, err := svc.findInput(current, input.InputID)
-	require.NoError(t, err)
-	require.False(t, found)
-	known, found, err := svc.knownInitialInput(current, &input)
-	require.NoError(t, err)
-	require.False(t, found)
-	require.Empty(t, known.InputID)
-	require.Empty(t, peer.outbound)
-	t.Log("native competing-model accepted; store remains chosen-model at the same generation; no handoff input or retry dispatched")
-
 	restored, err := svc.SetSessionConfig(ctx, ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: "chosen-model"})
 	require.NoError(t, err)
 	require.Equal(t, runtime.ConfigPersistenceUnchanged, restored.Receipt.Persistence)
 	require.Equal(t, target.Metadata.Generation, restored.Session.Metadata.Generation)
-	input.InputID = "new-explicit-user-input"
-	applied, err := svc.sendPrompt(ctx, target, input, promptAttachment{lane: bound, requireConfirmedConfig: true})
+	input := runtime.Input{InputID: "new-explicit-user-input", Content: []events.ContentBlock{events.Text("Continue")}}
+	applied, err := svc.SendPrompt(ctx, ref, input)
 	require.NoError(t, err)
 	require.Equal(t, input.InputID, applied.InputID)
 	require.Len(t, peer.outbound, 1)

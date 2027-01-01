@@ -32,8 +32,6 @@ sources:
 
 类型到具体实现的映射由运行时模块内部维护，不要求 Service 注册、获取工厂或管理插件。未知类型明确失败。
 
-validateInitialInput(type, name, input) 在恢复前按已登记的 Core 校验输入。冷启动时按类型执行同样的校验，未知类型或不支持的输入直接失败。校验不构造 Core，也不启动 Agent。
-
 validateConfig(type, config) 只校验类型与配置。create(type, name, config) 校验并登记未启动的 Core，名称取自 Runtime.metadata.name。未知类型、配置错误或重复登记均失败。只有 start 才取得运行资源。
 
 ## 当前运行的所有权

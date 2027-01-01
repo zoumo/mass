@@ -333,8 +333,7 @@ func (c *lwsCore) LocalProcess() (agent.LocalProcess, bool) {
 
 type lwsFactory struct{ driver *lwsDriver }
 
-func (lwsFactory) Validate(runtime.Config) error            { return nil }
-func (lwsFactory) ValidateInitialInput(runtime.Input) error { return nil }
+func (lwsFactory) Validate(runtime.Config) error { return nil }
 func (f lwsFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return &lwsCore{Core: runtimefixture.New(f.driver), driver: f.driver}, nil
 }

@@ -83,8 +83,6 @@ func (factory promptV7TestFactory) New(string, runtime.Config) (runtime.Core, er
 
 func (promptV7TestFactory) Validate(runtime.Config) error { return nil }
 
-func (promptV7TestFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func newPromptV7TestDriver(nativeID string) *promptV7TestDriver {
 	return &promptV7TestDriver{nativeID: nativeID, WorkDriver: &fixture.WorkDriver{Pipe: runtimefixture.NewOutputs(16)}}
 }

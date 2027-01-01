@@ -199,8 +199,7 @@ type exitFreezeFactory struct {
 	nextDriver func() *exitFreezeDriver
 }
 
-func (exitFreezeFactory) Validate(runtime.Config) error            { return nil }
-func (exitFreezeFactory) ValidateInitialInput(runtime.Input) error { return nil }
+func (exitFreezeFactory) Validate(runtime.Config) error { return nil }
 func (f exitFreezeFactory) New(string, runtime.Config) (runtime.Core, error) {
 	driver := f.driver
 	if f.nextDriver != nil {

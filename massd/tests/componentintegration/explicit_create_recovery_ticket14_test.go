@@ -104,13 +104,6 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 				return runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
 			}
 			resumeWithInput := func(svc *service.Service, text string) error {
-				if kind == "claude" {
-					resumed, err := svc.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new(input(text))})
-					if err == nil {
-						require.Nil(t, resumed.PromptError)
-					}
-					return err
-				}
 				if _, err := svc.ResumeSession(fixture.Context(t), ref); err != nil {
 					return err
 				}
@@ -120,14 +113,15 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			data := t.TempDir()
 			svc, closeFirst := open(data, true)
 			firstInput := input("first explicit input")
-			created, err := svc.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{Metadata: resource.Metadata{Namespace: "default", Name: "first"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}, InitialInput: &firstInput})
+			created, err := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "first"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}})
 			require.NoError(t, err)
 			id, nativeID = created.Status.SessionID, created.Status.NativeID
 			require.NotEqual(t, id, nativeID)
 			ref = resource.SessionRef{SessionID: id}
 			_, err = uuid.Parse(id)
 			require.NoError(t, err)
-			require.NotNil(t, created.InitialInputReceipt)
+			_, err = svc.SendPrompt(fixture.Context(t), ref, firstInput)
+			require.NoError(t, err)
 			first := waitHistory(svc, 1)
 			require.Equal(t, events.Text("first explicit input"), first.Events[0].Payload().(events.AgentMessage).Content[0])
 			_, err = svc.CloseSession(fixture.Context(t), ref)

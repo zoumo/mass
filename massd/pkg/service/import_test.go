@@ -84,8 +84,7 @@ type serviceImportFactory struct{ core *serviceImportCore }
 func (factory serviceImportFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return factory.core, nil
 }
-func (serviceImportFactory) Validate(runtime.Config) error            { return nil }
-func (serviceImportFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+func (serviceImportFactory) Validate(runtime.Config) error { return nil }
 
 func importStores(t *testing.T, dir, authority string) (backend.Store, *eventfile.Store) {
 	t.Helper()

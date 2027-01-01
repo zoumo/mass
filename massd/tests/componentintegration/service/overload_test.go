@@ -427,8 +427,6 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 
 func (f overloadFactory) Validate(runtime.Config) error { return nil }
 
-func (overloadFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f overloadFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }

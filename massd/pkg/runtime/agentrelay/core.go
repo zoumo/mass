@@ -13,7 +13,6 @@ import (
 
 type Options struct {
 	SharedConnection  bool
-	Validate          func(runtime.Input) error
 	Prepare           func(runtime.SessionSpec, *agent.OpenOptions) error
 	PrepareAttachment func(context.Context, runtime.OpenRequest, *agent.OpenOptions) error
 	LocalWorkspace    *LocalWorkspace
@@ -92,10 +91,6 @@ func localProcess(value any) (agent.LocalProcess, bool) {
 }
 
 func (core *Core) LocalProcess() (agent.LocalProcess, bool) { return localProcess(core.provider) }
-
-func (core *Core) ValidateInitialInput(input runtime.Input) error {
-	return core.options.Validate(input)
-}
 
 func (core *Core) NewSession(address runtime.Address) runtime.Session {
 	return &Session{core: core, address: address, source: events.NewSource(), pipe: events.NewEventPipe(64), opened: make(chan struct{}), ready: make(chan struct{})}

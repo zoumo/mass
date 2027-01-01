@@ -116,8 +116,7 @@ func (d *raceStateDriver) Stop(context.Context) error {
 
 type raceStateFactory struct{ driver *raceStateDriver }
 
-func (raceStateFactory) Validate(runtime.Config) error            { return nil }
-func (raceStateFactory) ValidateInitialInput(runtime.Input) error { return nil }
+func (raceStateFactory) Validate(runtime.Config) error { return nil }
 func (f raceStateFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

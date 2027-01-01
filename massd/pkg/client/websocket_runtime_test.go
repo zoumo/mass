@@ -44,8 +44,6 @@ type blockingRuntimeFactory struct{ driver *blockingRuntimeDriver }
 
 func (blockingRuntimeFactory) Validate(runtime.Config) error { return nil }
 
-func (blockingRuntimeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f blockingRuntimeFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

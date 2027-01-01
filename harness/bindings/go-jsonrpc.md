@@ -24,6 +24,8 @@ Go 调用者在开始请求前保留 `input := input.WithID()` 的结果或显�
 
 `Client.CreateSessionV7` 与 `Client.ResumeSessionV7` 返回 `jsonrpc.SessionV7` 快照，不发送输入。`resource.SessionRef.NativeID` 对应 wire 的原生 `sessionId`，内部 `SessionID` 不能作为 v7 引用。`Client.SendPromptFromSessionV7` 仅从同一 idle 快照选择永久名称与原生目标，并调用一次 `Client.SendPromptV7`。可靠重试在首发前保留 `input.WithID()` 的结果和原快照，第二步失败时只处理 Prompt。客户端同时返回错误与已有的 `PromptReceipt`，没有可靠证据时返回零值回执，不自动重发。
 
+Go Service 的创建和恢复只返回 `resource.Session`。Runtime 附着也没有输入或输入回执；驱动在独立 Prompt 路径校验与提交。历史账本仍可读取既有输入事实。
+
 `Client.HandoffSessionV7(ctx, ref, target)` 使用 `resource.SessionHandoffTarget` 选择 Runtime、模型和 effort，返回 `jsonrpc.SessionHandoffV7`（新 `Session` 快照与可选警告），不派发或自动重试。发问仍使用同一快照调用 `Client.SendPromptFromSessionV7`；按 [v7 交接](jsonrpc.md#v7-交接)处理源端释放和丢失响应。
 
 `Client.ImportSessionV7(ctx, metadata, spec, sessionID)` 绑定 [v7 同步导入](jsonrpc.md#v7-同步导入)，返回 `jsonrpc.SessionV7` 或错误。客户端核对成功结果的名称、原生 ID、Runtime 和 offline 状态，不自动恢复或重发。丢失响应时保留结果未知，调用方用原名称或原生 ID 查询。

@@ -364,10 +364,6 @@ type httpConfigFactoryWithDriver struct{ runtimefixture.Scenario }
 
 func (httpConfigFactoryWithDriver) Validate(runtime.Config) error { return nil }
 
-func (httpConfigFactoryWithDriver) ValidateInitialInput(runtime.Input) error {
-	return runtime.Unsupported()
-}
-
 func (f httpConfigFactoryWithDriver) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.Scenario), nil
 }

@@ -62,13 +62,12 @@ func ProcessExitedUnexpectedly(ctx context.Context, process agent.LocalProcess) 
 }
 
 type SessionInfo struct {
-	SessionID           string
-	LocalCwd            string
-	Capabilities        agent.Capabilities
-	EffectiveTools      agent.EffectiveTools
-	Source              events.Source
-	InitialInputReceipt *InputReceipt
-	HistoryCoverage     *agent.HistoryCoverageReport
+	SessionID       string
+	LocalCwd        string
+	Capabilities    agent.Capabilities
+	EffectiveTools  agent.EffectiveTools
+	Source          events.Source
+	HistoryCoverage *agent.HistoryCoverageReport
 }
 
 type Input struct {
@@ -163,8 +162,6 @@ type CancelReceipt struct {
 type CoreFactory interface {
 	New(string, Config) (Core, error)
 	Validate(Config) error
-	// ValidateInitialInput checks resume input before a cold Runtime starts.
-	ValidateInitialInput(Input) error
 }
 
 // Registry manages only type factories and unstarted/current Core mappings.
@@ -178,21 +175,6 @@ func NewCoreRegistry(factories map[string]CoreFactory) *Registry {
 	copied := map[string]CoreFactory{}
 	maps.Copy(copied, factories)
 	return &Registry{factories: copied, cores: map[string]Core{}}
-}
-
-// ValidateInitialInput checks provider restrictions before starting a cold Core.
-func (r *Registry) ValidateInitialInput(kind, name string, input Input) error {
-	r.mu.Lock()
-	f := r.factories[kind]
-	core := r.cores[name]
-	r.mu.Unlock()
-	if core != nil {
-		return core.ValidateInitialInput(input)
-	}
-	if f == nil {
-		return InvalidArgument("unsupported runtime type")
-	}
-	return f.ValidateInitialInput(input)
 }
 
 func (r *Registry) ValidateConfig(kind string, c Config) error {

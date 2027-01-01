@@ -10,7 +10,6 @@ import (
 
 type Core interface {
 	Start(context.Context) (agent.Capabilities, error)
-	ValidateInitialInput(Input) error
 	NewSession(Address) Session
 	Wait(context.Context) error
 	Stop(context.Context) error
@@ -29,7 +28,6 @@ type OpenRequest struct {
 	Spec             SessionSpec
 	ResumeID         string
 	LoadID           string
-	InitialInput     *Input
 	OverridePrompt   bool
 	RecoverHistory   bool
 	HistoryAnchor    *agent.HistoryCoverageAnchor

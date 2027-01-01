@@ -180,7 +180,6 @@ func TestImportV7RPCReservationsAndResume(t *testing.T) {
 	open := nextLifecycleV7Open(t, driver.lifecycleV7Driver)
 	require.Equal(t, "original", open.ResumeID)
 	require.True(t, open.Spec.DisableNativeEvents)
-	require.Nil(t, open.InitialInput)
 	require.Zero(t, driver.Calls.Load())
 	info := <-driver.owner
 	for _, record := range []string{"item-124", "new-same-text"} {
@@ -333,7 +332,6 @@ func assertHandoffThenImportV7RPC(t *testing.T, authority string) {
 	require.Equal(t, imported.Status.Agent, resumed.Status.Agent)
 	request := nextLifecycleV7Open(t, driver.lifecycleV7Driver)
 	require.Equal(t, oldNative, request.ResumeID)
-	require.Nil(t, request.InitialInput)
 	require.Zero(t, driver.Calls.Load())
 	info := <-driver.owner
 	for _, record := range []string{"item-124", "new-same-text"} {

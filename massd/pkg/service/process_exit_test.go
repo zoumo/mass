@@ -394,10 +394,6 @@ type processTestFactory struct {
 	driver runtimefixture.Scenario
 }
 
-func (f processTestFactory) ValidateInitialInput(input runtime.Input) error {
-	return runtimefixture.ValidateInitialInput(f.driver, input)
-}
-
 func (f processTestFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -608,8 +604,6 @@ func (d *failedResumeDriver) OpenSession(context.Context, runtime.Address, runti
 	return d.native, nil
 }
 
-func (*failedResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
-
 func (d *failedResumeDriver) openRestore(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.restores.Add(1)
 	if d.fact.EventID != "" {
@@ -743,7 +737,7 @@ func testStopRuntimeSettlesExitedFailedResume(t *testing.T, watcherOnly bool) {
 	subscription, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, subscription.Close()) })
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSession(ctx, ref)
 	require.ErrorContains(t, err, "outcome_unknown")
 	select {
 	case <-driver.watcherEntered:
@@ -901,7 +895,7 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSession(ctx, ref)
 	require.ErrorContains(t, err, "outcome_unknown")
 	svc.mu.Lock()
 	run := svc.runs["agent"]
@@ -983,11 +977,10 @@ func TestFailedResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 			if !late {
 				exit()
 			}
-			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("one new input")}}})
+			_, err = svc.ResumeSession(ctx, ref)
 			var public *runtime.OperationError
 			require.ErrorAs(t, err, &public)
 			require.Equal(t, "outcome_unknown", public.Code)
-			require.Nil(t, resumed.PromptReceipt)
 			if late {
 				_, err = svc.ResumeSession(ctx, ref)
 				require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
@@ -1024,9 +1017,6 @@ func (d *sharedProcessDriver) Open(ctx context.Context, address runtime.Address,
 func (d *failedResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
-	}
-	if request.InitialInput != nil {
-		return runtime.SessionInfo{}, errors.New("unexpected input before resume commit")
 	}
 	if !d.released.Load() {
 		return d.openRestore(ctx, request.ResumeID, address, request.Spec)

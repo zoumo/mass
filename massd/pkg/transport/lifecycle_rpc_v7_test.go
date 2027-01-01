@@ -43,8 +43,6 @@ func (factory lifecycleV7Factory) New(string, runtime.Config) (runtime.Core, err
 
 func (lifecycleV7Factory) Validate(runtime.Config) error { return nil }
 
-func (lifecycleV7Factory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func TestSessionV7LifecycleDoesNotSend(t *testing.T) {
 	driver, endpoint, api := openLifecycleV7Fixture(t)
 	raw := dialPromptV7Test(t, endpoint)
@@ -71,7 +69,6 @@ func TestSessionV7LifecycleDoesNotSend(t *testing.T) {
 	require.Zero(t, driver.Calls.Load())
 	first := nextLifecycleV7Open(t, driver)
 	require.Empty(t, first.ResumeID)
-	require.Nil(t, first.InitialInput)
 
 	input := runtime.Input{InputID: "earlier", Content: []events.ContentBlock{events.Text("previous input")}}
 	receipt, err := ws.SendPromptFromSessionV7(ctx, created, input)
@@ -111,7 +108,6 @@ func TestSessionV7LifecycleDoesNotSend(t *testing.T) {
 	require.True(t, reopened.OverridePrompt)
 	require.Empty(t, reopened.Spec.SystemPrompt)
 	require.Equal(t, "original", reopened.ResumeID)
-	require.Nil(t, reopened.InitialInput)
 	require.EqualValues(t, 2, driver.opens.Load())
 	require.EqualValues(t, 1, driver.Calls.Load())
 
@@ -191,7 +187,6 @@ func TestSessionV7CredentialRotation(t *testing.T) {
 	require.Equal(t, target, (*resumed.Spec.MCPServers)[0].Headers[0].ValueFrom.FileKeyRef.Path)
 	request := nextLifecycleV7Open(t, driver)
 	require.Equal(t, target, (*request.Spec.MCPServers)[0].Headers[0].ValueFrom.FileKeyRef.Path)
-	require.Nil(t, request.InitialInput)
 
 	rotation.ResourceVersion = resumed.Metadata.ResourceVersion
 	rotation.Previous, rotation.PreviousPath = next, target
