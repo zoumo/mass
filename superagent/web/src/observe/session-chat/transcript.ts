@@ -27,7 +27,7 @@ function messagePart(group: SessionEvent[]): MessagePart {
   const first = group[0]
   return {
     kind: 'message', key: recordKey(group.find(event => event.type === 'agent.message_chunk') ?? first), group,
-    streaming: !first.replay && group.every(event => event.type === 'agent.message_chunk'),
+    streaming: group.every(event => event.type === 'agent.message_chunk'),
   }
 }
 
@@ -52,7 +52,7 @@ export function transcript(events: SessionEvent[], targets?: WeakMap<SessionEven
     const notice = type === 'session.error' || (type === 'session.history_coverage' && payload.status === 'gap') || (type === 'session.state_update' &&
       (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))
     const stopped = type === 'session.state_update' && (payload.stopReason || payload.state === 'idle' || payload.state === 'offline')
-    if (!first.replay && (notice || stopped)) {
+    if (type === 'session.error' || stopped || (type === 'session.state_update' && notice)) {
       for (const [part, thread] of streaming) {
         const ref = part.group[0].sessionRef
         if (ref.namespace === namespace && ref.name === name && (!source || thread === key)) {

@@ -148,6 +148,11 @@ type HistoryRow = { id: string; kind: 'event' | 'activity' | 'tool-result' }
 type PrependView = { expanded: HistoryRow[]; anchor?: { row: HistoryRow; offset: number } }
 const emptyLive: { events: SessionEvent[]; tail: SessionEvent[] } = { events: [], tail: [] }
 
+async function readHistory(client: Client | Demo, order: 'asc' | 'desc', cursor?: string) {
+  const page = await client.history(order, cursor)
+  return { ...page, events: page.events.filter(isPersistentEvent) }
+}
+
 function historyRow(element: HTMLElement): HistoryRow {
   if (element.dataset.historyResult) return { id: element.dataset.historyResult, kind: 'tool-result' }
   return { id: element.dataset.eventId!, kind: element.hasAttribute('data-activity-anchor') ? 'activity' : 'event' }
@@ -223,7 +228,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     let foregroundUpdate: SessionEvent | undefined
     for (let position = live.length - 1; position >= 0; position--) {
       const event = live[position]
-      if (event.type !== 'session.state_update' || event.replay) continue
+      if (event.type !== 'session.state_update') continue
       stateUpdate ??= event
       if (event.payload.state !== event.payload.previousState) {
         foregroundUpdate = event
@@ -238,8 +243,8 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const running = ready && work === 'running'
   const hasDraft = Boolean(draft.trim())
   const canCancel = running && !pending.cancel && cancelAcknowledgedAt !== workStateKey
-  const closed = useMemo(() => Object.fromEntries(events.filter(event => event.type === 'session.interaction_closed').map(event =>
-    [text(event.payload.interaction), { closed: true, answered: false, outcome: text(event.payload.outcome) }])), [events])
+  const closed = useMemo(() => Object.fromEntries(live.filter(event => event.type === 'session.interaction_closed').map(event =>
+    [text(event.payload.interaction), { closed: true, answered: false, outcome: text(event.payload.outcome) }])), [live])
   const answers = useMemo(() => {
     const answers = { ...closed }
     for (const interaction of Object.keys({ ...answered, ...pending })) {
@@ -250,9 +255,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     return answers
   }, [closed, answered, pending])
   const hasBlockingInteraction = useMemo(() => work === 'requires_action' &&
-    events.some(event => event.type === 'session.interaction_requested' &&
-      !event.replay && event.payload.blocking !== false && !answers[text(event.payload.interaction)]?.closed),
-  [work, events, answers])
+    live.some(event => event.type === 'session.interaction_requested' &&
+      event.payload.blocking !== false && !answers[text(event.payload.interaction)]?.closed),
+  [work, live, answers])
 
   function invalidateHistory(current: Client | Demo, error: SessionIdentityError) {
     usage.invalidate.current()
@@ -281,7 +286,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     setLoadingOlder(true)
     setOlderError('')
     try {
-      const page = await current.history('desc', cursor)
+      const page = await readHistory(current, 'desc', cursor)
       if (client.current !== current) return
       const node = viewport.current
       if (node) {
@@ -350,7 +355,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     ))
     const receive = (event: SessionEvent) => {
       if (client.current !== current) return
-      if (event.type === 'session.usage_update' && !event.replay) usage.sync.current()
+      if (event.type === 'session.usage_update') usage.sync.current()
       if (!demo && isPersistentEvent(event)) {
         const { native, ...business } = event
         append(event)
@@ -429,7 +434,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       let cursor: string | undefined
       const updatedKeys = new Set<string>()
       for (;;) {
-        const page = await current.history('desc', cursor)
+        const page = await readHistory(current, 'desc', cursor)
         if (!canSync()) return false
         if (page.next && page.next === cursor) throw new Error('历史翻页没有有效的游标')
         const { events: updated, changedKeys } = timeline.current.refresh(page.events)
@@ -458,7 +463,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       try {
         if (!historyProgress.current || demo || access === 'history') {
           setLoading(true)
-          const page = await current.history('desc')
+          const page = await readHistory(current, 'desc')
           if (!canSync()) return
           if (!demo && access !== 'history' && !page.resumeAfter) throw new Error('首屏没有补读游标')
           if (access !== 'history' || !historyProgress.current) {
@@ -476,7 +481,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
           let more: string | undefined
           do {
             const checkpoint: string | undefined = historyProgress.current.resumeAfter
-            const page = await current.history('asc', checkpoint)
+            const page = await readHistory(current, 'asc', checkpoint)
             if (!canSync()) return
             if (!page.resumeAfter || (page.next && page.resumeAfter === checkpoint)) throw new Error('补读没有有效的游标')
             if (page.events.length || timeline.current.hasPendingPreviewMatch()) setHistory(timeline.current.page(page.events))
@@ -575,8 +580,13 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       if (input) {
         const resultReceipt = record(result)
         const evidence = record(resultReceipt.evidence)
-        if (resultReceipt.promptId !== input.id || evidence.sent !== 'yes' || evidence.accepted !== 'yes') {
-          throw new Error('无法确认提示已接纳；可对相同目标重试。')
+        const matching = resultReceipt.promptId === input.id
+        if (!matching || evidence.sent !== 'yes' || (evidence.accepted !== 'yes' && evidence.accepted !== 'unknown')) {
+          setReceipt({
+            action, value: matching ? result : undefined, promptId: input.id,
+            error: '无法确认消息已写出；可对相同目标重试。',
+          })
+          return
         }
         pendingInput.current = undefined
       }
@@ -614,8 +624,12 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     : ready ? workLabels[work] || work || '工作状态未知' : connection === 'connecting' ? '正在连接' : '已断开'
   const showWorkHint = !raw && !readOnly && ready && work !== 'idle' && !running && !hasBlockingInteraction
   const recovering = pending.prompt && ['offline', 'closing'].includes(work)
-  const receiptText = receipt && (receipt.error || (receipt.action === 'prompt' ? '已提交' : receiptLabels[result] || result || '已收到回执'))
-  const showReceipt = receipt && (receipt.error || result === 'noActiveWork' ||
+  const writtenUnconfirmed = receipt?.action === 'prompt' && !receipt.error &&
+    record(record(receipt.value).evidence).accepted === 'unknown'
+  const receiptText = receipt && (receipt.error || (receipt.action === 'prompt'
+    ? writtenUnconfirmed ? '已写出，原生接纳未知' : '已提交'
+    : receiptLabels[result] || result || '已收到回执'))
+  const showReceipt = receipt && (receipt.error || writtenUnconfirmed || result === 'noActiveWork' ||
     (result === 'controlAcknowledged' && ready && work === 'running' && cancelAcknowledgedAt === workStateKey))
   const reply = useMemo(() => ({
     answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction),

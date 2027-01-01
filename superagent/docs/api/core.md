@@ -247,6 +247,10 @@ newer events, even when there was no next page. If workspace Core confirms
 that history does not belong to the requested identity, it returns
 HTTP 503 with `retryable: false`.
 
+The history response contains durable dialogue and activity, not current
+work state, usage notifications, or actionable interactions. Web renders it as
+history; live state and pending interactions come from the current subscription.
+
 Commands are JSON objects with `action` and
 `target: {namespace, name, sessionId, bindingGeneration}`. Core rejects a
 mismatched target before sending input. `prompt` takes `text` and an optional
@@ -257,14 +261,19 @@ native target. `cancel` requires a running Session and `answer` takes
 An in-flight cancel can interrupt later work on a reopened Ticket that reuses
 the Session. See [delayed chat cancellation](../architecture/role-mcp.md#delayed-chat-cancellation).
 Control receipts report `evidence.sent` and `evidence.accepted` independently as
-`yes`, `no` or `unknown`. A prompt is confirmed only when both are `yes` and
-the receipt names that prompt. On a failed Prompt, Cancel, or Answer, Core
-includes the operation's receipt alongside `error` only when it has one.
-Web retains that receipt on the thrown control error and shows it separately
-from the error message. A retry may reuse the same Prompt ID for the same target
-and text. A missing deduplication record can cause an extra input, so a retry
-does not guarantee exactly-once delivery. Neither a missing receipt nor an
-unknown value is success. No read-only receipt query is needed.
+`yes`, `no` or `unknown`. A successful Prompt response with the matching
+`promptId` and `sent: yes` confirms writing the input when acceptance is
+`yes` or `unknown`. Web shows written input with unknown acceptance as such,
+keeps the receipt, and does not suggest sending it again. Only `accepted: yes`
+confirms native acceptance, and neither value confirms execution or completion.
+A missing or mismatched receipt does not confirm the write for this Prompt.
+On a failed Prompt, Cancel, or Answer, Core includes the operation's receipt
+alongside `error` only when it has one. Web shows that evidence separately
+from the error message and does not turn an error into success, even if its
+receipt reports `sent: yes`. An explicit retry may reuse the same Prompt ID
+for the same target and text. A missing deduplication record can cause an extra
+input, so a retry does not guarantee exactly-once delivery. No read-only receipt
+query is needed.
 When native events are enabled, live `event` frames may contain a top-level
 `native` with `agentType` and the original JSON object in `raw`. A standalone
 `session.native_event` carries a payload with `reason` set to `consumed`,

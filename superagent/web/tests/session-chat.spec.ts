@@ -112,6 +112,112 @@ async function mockSavedHistory(page: Page, id: string, saved: { eventId: string
   })
 }
 
+for (const outcome of ['written', 'error', 'wrong-id', 'missing'] as const) {
+  test(`Prompt distinguishes written evidence from ${outcome} transport outcome`, async ({ page }) => {
+    const id = 'prompt-' + outcome
+    const evidence = { sent: 'yes', accepted: 'unknown' }
+    const commands: unknown[] = []
+    await mockIssueBinding(page, id)
+    await mockSavedHistory(page, id)
+    await mockSessionStream(page)
+    await page.route(`**/session-bindings/${id}/chat`, route => {
+      const command = route.request().postDataJSON()
+      commands.push(command)
+      const receipt = { promptId: outcome === 'wrong-id' ? 'other-input' : command.promptId, evidence }
+      if (outcome === 'error') return route.fulfill({ status: 503, json: {
+        error: { code: 'outcome_unknown', message: '请求结果未知' }, receipt,
+      } })
+      return route.fulfill({ json: outcome === 'missing' ? {} : receipt })
+    })
+    await page.goto(`/console/?chat=issue&id=${id}`)
+    const draft = page.getByRole('textbox', { name: '消息' })
+    const submit = page.getByRole('button', { name: '发送' })
+    await draft.fill('发送证据')
+    await submit.click()
+    const status = page.locator('.sc-dock').getByRole('status')
+    if (outcome === 'written') {
+      await expect(status).toHaveText('已写出，原生接纳未知')
+      await expect(draft).toHaveValue('')
+      await expect(submit).toBeDisabled()
+    } else {
+      await expect(status).toHaveText(outcome === 'error' ? '请求结果未知' : /无法确认.*写出/)
+      await expect(draft).toHaveValue('发送证据')
+    }
+    expect(commands).toHaveLength(1)
+    expect(commands[0]).toMatchObject({ action: 'prompt', target: fixtureTarget(id), text: '发送证据', promptId: expect.any(String) })
+    const { promptId } = commands[0] as { promptId: string }
+    await page.getByLabel('Session 详情', { exact: true }).click()
+    await page.getByText('最近回执 · 发送', { exact: true }).click()
+    const details = page.getByText('最近回执 · 发送', { exact: true }).locator('..')
+    await expect(details).toContainText(promptId)
+    if (outcome === 'written' || outcome === 'error') {
+      await expect(details.locator('pre').last()).toContainText('"sent": "yes"')
+      await expect(details.locator('pre').last()).toContainText('"accepted": "unknown"')
+      await expect(details.locator('pre').last()).toContainText(promptId)
+    } else {
+      await expect(details.locator('pre')).toHaveCount(0)
+    }
+    if (outcome === 'written') await expect(details).not.toContainText('重试')
+    else await expect(details).not.toContainText('已写出，原生接纳未知')
+  })
+}
+
+test('History displays dialogue but cannot restore an approval or drive live controls', async ({ page }) => {
+  const id = 'history-not-live'
+  const approval = (number: number, name: string) => ({ ...message(id, number), type: 'session.interaction_requested', payload: {
+    interaction: name, request: { kind: 'permission', title: name, options: [
+      { optionId: 'once', name, kind: 'allow', scope: 'once' },
+    ] },
+  } })
+  const state = { ...message(id, 3), type: 'session.state_update', payload: { state: 'running', previousState: 'idle' } }
+  const usageUpdate = usage(id, 4, {})
+  const historical = approval(2, 'Historical approval')
+  const current = approval(5, 'Current approval')
+  const saved = [{ ...message(id, 1), type: 'dialogue.user' }, historical, state, usageUpdate]
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, saved)
+  const emit = await mockSessionStream(page)
+  let usageReads = 0
+  await page.route(`**/session-bindings/${id}/usage?*`, route => {
+    usageReads++
+    return route.fulfill({ json: { ...fixtureTarget(id), contextUsage: { usedTokens: usageReads, windowTokens: 100 } } })
+  })
+  const commands: unknown[] = []
+  await page.route(`**/session-bindings/${id}/chat`, route => {
+    commands.push(route.request().postDataJSON())
+    return route.fulfill({ json: { interaction: current.payload.interaction } })
+  })
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expect(page.getByText(id + ' message 1', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Historical approval' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '取消工作' })).toHaveCount(0)
+  await expect.poll(() => usageReads).toBe(1)
+  expect(commands).toHaveLength(0)
+
+  await emit({ ...state, eventId: 'live-running' })
+  await emit({ ...usageUpdate, eventId: 'live-usage' })
+  await emit(current)
+  await expect(page.getByRole('button', { name: '取消工作' })).toBeEnabled()
+  await expect.poll(() => usageReads).toBe(2)
+  const liveApproval = page.getByRole('button', { name: 'Current approval' })
+  await expect(liveApproval).toBeEnabled()
+  await liveApproval.click()
+  await expect.poll(() => commands).toEqual([{
+    action: 'answer', target: fixtureTarget(id), interaction: current.payload.interaction,
+    answer: { outcome: 'selected', optionId: 'once' },
+  }])
+  await emit({ ...message(id, 6), type: 'session.interaction_closed', payload: {
+    interaction: current.payload.interaction, outcome: 'answered',
+  } })
+  await expect(page.locator('.sc-interaction')).toContainText('已回答')
+  await expect(liveApproval).toBeDisabled()
+  saved.push(current)
+  await page.reload()
+  await expect(page.getByText(id + ' message 1', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /approval/ })).toHaveCount(0)
+  expect(commands).toHaveLength(1)
+})
+
 test('Session chat matches history and live by name and shows only received failure evidence', async ({ page }) => {
   const id = 'permanent-name'
   const nativeID = 'changed-native-id'
