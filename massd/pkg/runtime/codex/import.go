@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -230,8 +231,7 @@ func codexImportFacts(entry native.ThreadItemEntry, mode native.ThreadHistoryMod
 		if duration, ok := tool.DurationMs.Get(); ok {
 			call.DurationMs = new(float64(duration))
 		}
-		output, known := tool.AggregatedOutput.Get()
-		return codexImportTool(fact, call, output, known), nil
+		return codexImportTool(fact, call, tool.AggregatedOutput, tool.UnknownFields["truncated"]), nil
 	case item.MCPToolCall != nil:
 		tool := item.MCPToolCall
 		call := agent.ToolCallPayload{
@@ -239,18 +239,16 @@ func codexImportFacts(entry native.ThreadItemEntry, mode native.ThreadHistoryMod
 			RawInput: tool.Arguments, Status: string(tool.Status),
 		}
 		if failure, ok := tool.Error.Get(); ok {
-			return codexImportTool(fact, call, failure, true), nil
+			return codexImportTool(fact, call, native.Some(failure), tool.UnknownFields["truncated"]), nil
 		}
-		result, known := tool.Result.Get()
-		return codexImportTool(fact, call, result, known), nil
+		return codexImportTool(fact, call, tool.Result, tool.UnknownFields["truncated"]), nil
 	case item.DynamicToolCall != nil:
 		tool := item.DynamicToolCall
 		call := agent.ToolCallPayload{
 			ToolCallID: tool.ID, Kind: agent.ToolKindOther, ToolName: tool.Tool, Provider: agent.ToolProviderDynamic,
 			RawInput: tool.Arguments, Status: string(tool.Status),
 		}
-		output, known := tool.ContentItems.Get()
-		return codexImportTool(fact, call, output, known), nil
+		return codexImportTool(fact, call, tool.ContentItems, tool.UnknownFields["truncated"]), nil
 	case item.ContextCompaction != nil:
 		return nil, nil
 	default:
@@ -259,19 +257,26 @@ func codexImportFacts(entry native.ThreadItemEntry, mode native.ThreadHistoryMod
 	return []runtime.ImportFact{fact}, nil
 }
 
-func codexImportTool(fact runtime.ImportFact, call agent.ToolCallPayload, output any, known bool) []runtime.ImportFact {
+func codexImportTool[Output any](fact runtime.ImportFact, call agent.ToolCallPayload, output native.Optional[Output], truncated json.RawMessage) []runtime.ImportFact {
 	call.Output = &agent.ToolOutput{Availability: "unavailable", Completeness: "unknown"}
+	if bytes.Equal(bytes.TrimSpace(truncated), []byte("true")) {
+		call.Output.Completeness = "truncated"
+	}
 	fact.RecordID = call.ToolCallID
-	if !known {
+	if !output.IsSet() {
 		fact.Payload = call
 		return []runtime.ImportFact{fact}
+	}
+	var rawOutput any
+	if value, ok := output.Get(); ok {
+		rawOutput = value
 	}
 	call.Output.Availability = "provided"
 	fact.Payload = call
 	result := fact
 	result.Payload = agent.ToolResultPayload{
 		ToolCallID: call.ToolCallID, Kind: call.Kind, ToolName: call.ToolName, Provider: call.Provider,
-		Status: call.Status, RawOutput: &output, ExitCode: call.ExitCode, DurationMs: call.DurationMs, Output: call.Output,
+		Status: call.Status, RawOutput: &rawOutput, ExitCode: call.ExitCode, DurationMs: call.DurationMs, Output: call.Output,
 	}
 	return []runtime.ImportFact{fact, result}
 }

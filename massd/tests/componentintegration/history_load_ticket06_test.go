@@ -215,10 +215,22 @@ func TestCodexImportRetainsToolEvidenceAndFiveContentKinds(t *testing.T) {
 	require.Len(t, calls, 7)
 	require.Equal(t, "ok", *results["shell"].RawOutput)
 	require.Nil(t, calls["no-output"].RawOutput)
+	require.Equal(t, "unavailable", calls["no-output"].Output.Availability)
+	omitted, err := json.Marshal(calls["no-output"])
+	require.NoError(t, err)
+	require.NotContains(t, string(omitted), `"rawOutput"`)
 	require.NotContains(t, results, "no-output")
 	t.Run("null-is-present", func(t *testing.T) {
-		require.NotNil(t, results["null-output"].RawOutput, "explicit null is not omitted")
-		require.Nil(t, *results["null-output"].RawOutput)
+		result := results["null-output"]
+		require.NotNil(t, result.RawOutput, "explicit null is not omitted")
+		require.Nil(t, *result.RawOutput)
+		require.Equal(t, "provided", result.Output.Availability)
+		wire, err := json.Marshal(result)
+		require.NoError(t, err)
+		require.Contains(t, string(wire), `"rawOutput":null`)
+		var decoded events.ToolResult
+		require.NoError(t, json.Unmarshal(wire, &decoded))
+		require.Equal(t, result, decoded)
 	})
 	t.Run("empty-is-present", func(t *testing.T) {
 		require.NotNil(t, results["empty-output"].RawOutput)
@@ -229,9 +241,16 @@ func TestCodexImportRetainsToolEvidenceAndFiveContentKinds(t *testing.T) {
 		require.Equal(t, "partial", *results["truncated-output"].RawOutput)
 		require.NotNil(t, results["truncated-output"].Output)
 		require.Equal(t, "truncated", results["truncated-output"].Output.Completeness)
+		require.Equal(t, calls["truncated-output"].Output, results["truncated-output"].Output)
 	})
 	require.Contains(t, results, "mcp")
 	require.Contains(t, results, "dynamic")
+	for id, result := range results {
+		require.Contains(t, calls, id)
+		require.Equal(t, calls[id].Kind, result.Kind)
+		require.Equal(t, calls[id].ToolName, result.ToolName)
+		require.Equal(t, calls[id].Provider, result.Provider)
+	}
 	require.Equal(t, json.Number("9007199254740993"), calls["mcp"].RawInput.(map[string]any)["number"])
 	require.Equal(t, map[string][]events.ContentBlock{
 		"thought":              {events.Text("retained thought")},

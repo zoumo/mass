@@ -82,7 +82,7 @@ func (core *effortCatalogCore) ReadImportHistory(ctx context.Context, id string,
 		return result, runtime.ImportSourceChanged()
 	}
 	result.LocalCwd = cwd
-	tools := make(map[string]agent.ToolCallPayload)
+	tools := make(map[string]importTool)
 	for _, message := range first.Messages {
 		if err := ctx.Err(); err != nil {
 			return result, err
@@ -141,7 +141,12 @@ type importBlock struct {
 	IsError   bool            `json:"is_error"`
 }
 
-func claudeImportFacts(message native.SessionMessage, cwd string, tools map[string]agent.ToolCallPayload) ([]runtime.ImportFact, error) {
+type importTool struct {
+	call      agent.ToolCallPayload
+	completed bool
+}
+
+func claudeImportFacts(message native.SessionMessage, cwd string, tools map[string]importTool) ([]runtime.ImportFact, error) {
 	var envelope struct {
 		Cwd         *string `json:"cwd"`
 		AgentID     string  `json:"agentId"`
@@ -216,7 +221,7 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 			}
 			fact.Payload = agent.AgentThinking{MessageID: message.UUID, Content: []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: *block.Thinking}}}}
 		case "tool_use":
-			if content.Role != "assistant" || block.ID == "" || block.Name == "" || block.Input == nil || tools[block.ID].ToolCallID != "" {
+			if _, seen := tools[block.ID]; content.Role != "assistant" || block.ID == "" || block.Name == "" || block.Input == nil || seen {
 				return nil, runtime.ImportSourceChanged()
 			}
 			kind, provider := agent.ToolKindOther, agent.ToolProviderAgent
@@ -229,14 +234,16 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 				}
 			}
 			call := agent.ToolCallPayload{ToolCallID: block.ID, Kind: kind, ToolName: block.Name, Provider: provider, RawInput: block.Input}
-			tools[block.ID] = call
+			tools[block.ID] = importTool{call: call}
 			fact.Payload = call
 		case "tool_result":
-			call, ok := tools[block.ToolUseID]
-			if content.Role != "user" || !ok {
+			tool, ok := tools[block.ToolUseID]
+			if content.Role != "user" || !ok || tool.completed {
 				return nil, runtime.ImportSourceChanged()
 			}
-			delete(tools, block.ToolUseID)
+			tool.completed = true
+			tools[block.ToolUseID] = tool
+			call := tool.call
 			status := "completed"
 			if block.IsError {
 				status = "failed"
