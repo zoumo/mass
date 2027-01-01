@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
@@ -110,23 +111,32 @@ func servePromptV7Test(t *testing.T, api API) string {
 }
 
 type promptV7TestReply struct {
+	ID     json.RawMessage   `json:"id"`
 	Result json.RawMessage   `json:"result"`
 	Error  *rpcwire.RPCError `json:"error"`
 }
 
-func sendPromptV7TestRequest(t *testing.T, socket *websocket.Conn, method, params string) {
+func sendPromptV7TestRequest(t *testing.T, socket *websocket.Conn, method, params string) string {
 	t.Helper()
+	requestID := uuid.NewString()
 	require.NoError(t, socket.SetWriteDeadline(time.Now().Add(3*time.Second)))
 	require.NoError(t, socket.WriteMessage(websocket.TextMessage, fmt.Appendf(nil,
-		`{"jsonrpc":"2.0","id":"request","method":%q,"params":%s}`, method, params)))
+		`{"jsonrpc":"2.0","id":%q,"method":%q,"params":%s}`, requestID, method, params)))
+	return requestID
 }
 
 func callPromptV7Test(t *testing.T, socket *websocket.Conn, method, params string) promptV7TestReply {
 	t.Helper()
-	sendPromptV7TestRequest(t, socket, method, params)
+	requestID := sendPromptV7TestRequest(t, socket, method, params)
+	return readPromptV7TestReply(t, socket, method, fmt.Sprintf("%q", requestID))
+}
+
+func readPromptV7TestReply(t *testing.T, socket *websocket.Conn, method, wantID string) promptV7TestReply {
+	t.Helper()
 	require.NoError(t, socket.SetReadDeadline(time.Now().Add(3*time.Second)))
 	var reply promptV7TestReply
-	require.NoError(t, socket.ReadJSON(&reply))
+	require.NoError(t, socket.ReadJSON(&reply), "%s", method)
+	require.Equal(t, wantID, string(reply.ID), "%s response ID", method)
 	return reply
 }
 
@@ -140,6 +150,11 @@ func dialPromptV7Test(t *testing.T, endpoint string) *websocket.Conn {
 	t.Cleanup(func() { _ = socket.Close() })
 	initialized := callPromptV7Test(t, socket, "initialize", fmt.Sprintf(`{"protocolVersion":%q}`, rpcwire.Version))
 	require.Nil(t, initialized.Error)
+	var result rpcwire.Initialized
+	require.NoError(t, rpcwire.DecodeFixed(initialized.Result, &result))
+	require.Equal(t, rpcwire.Version, result.ProtocolVersion)
+	require.Equal(t, rpcwire.ServerName, result.ServerInfo.Name)
+	require.NotEmpty(t, result.ServerInfo.Version)
 	return socket
 }
 

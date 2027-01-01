@@ -232,7 +232,13 @@ func TestSessionReceiptV7InvalidParamsAndNoActiveWork(t *testing.T) {
 		{"session/setConfig", `{"sessionRef":{"sessionId":"native"},"change":{"id":"model","value":"next","value":"other"}}`, -32600},
 		{"session/setConfig", `{"sessionRef":{"sessionId":"native"},"change":{"id":"model","Value":"next"}}`, -32602},
 	} {
-		reply := callPromptV7Test(t, socket, sample.method, sample.params)
+		var reply promptV7TestReply
+		if sample.code == -32600 {
+			sendPromptV7TestRequest(t, socket, sample.method, sample.params)
+			reply = readPromptV7TestReply(t, socket, sample.method, "null")
+		} else {
+			reply = callPromptV7Test(t, socket, sample.method, sample.params)
+		}
 		require.NotNil(t, reply.Error, "%s %s", sample.method, sample.params)
 		require.Equal(t, sample.code, reply.Error.Code, "%s %s", sample.method, sample.params)
 	}

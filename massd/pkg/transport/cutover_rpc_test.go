@@ -52,11 +52,14 @@ func TestV7CutoverHandshakeAndMethodSurface(t *testing.T) {
 	require.Len(t, methods, 25)
 	require.Equal(t, "7", rpcwire.Version)
 	require.Equal(t, "initialize", rpcMethod("initialize"))
+	seenIDs := make(map[string]struct{}, len(methods))
 	for _, method := range methods {
 		require.Equal(t, method, rpcMethod(method))
 		reply := callPromptV7Test(t, current, method, `{"obsolete":true}`)
 		require.NotNil(t, reply.Error, method)
 		require.EqualValues(t, rpc2.CodeInvalidParams, reply.Error.Code, method)
+		require.NotContains(t, seenIDs, string(reply.ID), "request ID reused on the v7 connection")
+		seenIDs[string(reply.ID)] = struct{}{}
 	}
 	for _, method := range []string{"session/load", "session/cancelLoad", "session/inputEvidence", "session/promptEvidence", "session/event", "subscription/closed"} {
 		require.Equal(t, "_OTHER", rpcMethod(method))

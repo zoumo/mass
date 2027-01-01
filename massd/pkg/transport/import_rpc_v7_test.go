@@ -125,7 +125,7 @@ func TestImportV7RPCReservationsAndResume(t *testing.T) {
 		require.EqualValues(t, rpc2.CodeInvalidParams, reply.Error.Code)
 	}
 	require.Zero(t, reader.reads.Load())
-	sendPromptV7TestRequest(t, first, "session/import", valid)
+	requestID := sendPromptV7TestRequest(t, first, "session/import", valid)
 	select {
 	case <-reader.started:
 	case <-time.After(3 * time.Second):
@@ -149,9 +149,7 @@ func TestImportV7RPCReservationsAndResume(t *testing.T) {
 	require.EqualValues(t, 1, reader.reads.Load())
 	require.Zero(t, driver.opens.Load())
 	close(reader.release)
-	require.NoError(t, first.SetReadDeadline(time.Now().Add(3*time.Second)))
-	var reply promptV7TestReply
-	require.NoError(t, first.ReadJSON(&reply))
+	reply := readPromptV7TestReply(t, first, "session/import", fmt.Sprintf("%q", requestID))
 	require.Nil(t, reply.Error)
 	require.NotContains(t, string(reply.Result), `"uid"`)
 	require.NotContains(t, string(reply.Result), `"loadId"`)
