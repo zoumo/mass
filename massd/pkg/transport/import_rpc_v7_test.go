@@ -223,6 +223,11 @@ func assertHandoffThenImportV7RPC(t *testing.T, authority string) {
 	require.NoError(t, err)
 	require.NoError(t, source.Pipe.Session(review.Namespace, review.Name).Send(t.Context(), oldAnswer))
 	source.holdFirst.Store(true)
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		_, err := stores.Events.CommittedPosition(before.Status.SessionID, oldAnswer.EventID)
+		require.NoError(collect, err)
+	}, 5*time.Second, 10*time.Millisecond, "WAL did not confirm old answer %s before handoff", oldAnswer.EventID)
+
 	handoff := handoffV7Switch(t, socket, handoffV7Named, "target")
 	require.Equal(t, resource.SessionWarningSourceCleanupUnconfirmed, requireWarningCode(t, handoff.Warnings))
 	require.Empty(t, source.sent)
@@ -255,10 +260,17 @@ func assertHandoffThenImportV7RPC(t *testing.T, authority string) {
 	require.Equal(t, oldNative, retired.NativeID)
 	require.False(t, retired.ReleaseConfirmed)
 	require.Equal(t, handoff.Session.Status.Agent.SessionID, afterRestart.Status.NativeID)
+	require.Equal(t, before.Status.SessionID, afterRestart.Status.SessionID)
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		progress, err := stores.Events.GetSyncProgress(afterRestart.Status.SessionID)
+		require.NoError(collect, err)
+		require.Equal(collect, &oldAnswer.EventID, progress)
+	}, 5*time.Second, 10*time.Millisecond, "history projection did not reach old answer %s before first query", oldAnswer.EventID)
+
 	query := store.HistoryQuery{Types: []string{string(agent.EventAgentMessage)}}
 	oldHistory, err := restarted.ListHistoryEvents(review, query)
 	require.NoError(t, err)
-	require.Len(t, oldHistory.Events, 1)
+	require.Len(t, oldHistory.Events, 1, "first query after projecting old answer %s", oldAnswer.EventID)
 	require.Equal(t, oldAnswer.EventID, oldHistory.Events[0].EventID)
 	require.Equal(t, &events.AgentOrigin{RuntimeName: "source", SessionID: oldNative}, oldHistory.Events[0].Agent)
 
