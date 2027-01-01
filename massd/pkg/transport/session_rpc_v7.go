@@ -43,6 +43,23 @@ func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage
 			return nil, true, err
 		}
 		call = func(ctx context.Context) (resource.Session, error) { return c.api.CreateSession(ctx, session) }
+	case "session/import":
+		var params struct {
+			Metadata  json.RawMessage `json:"metadata"`
+			Spec      json.RawMessage `json:"spec"`
+			SessionID json.RawMessage `json:"sessionId"`
+		}
+		if decodeFixedObject(raw, &params) != nil {
+			return nil, true, errInvalidRPCParams
+		}
+		nativeID, err := decodeNonemptyString(params.SessionID)
+		session, decodeErr := decodeSessionV7Definition(params.Metadata, params.Spec)
+		if err != nil || resource.ValidateSessionID(nativeID) != nil || decodeErr != nil {
+			return nil, true, errInvalidRPCParams
+		}
+		call = func(ctx context.Context) (resource.Session, error) {
+			return c.api.ImportSession(ctx, session.Metadata, session.Spec, nativeID)
+		}
 	case "session/resume":
 		ref, options, err := decodeSessionV7Resume(raw)
 		if err != nil {
@@ -217,16 +234,22 @@ func decodeSessionV7Create(raw *json.RawMessage) (resource.Session, error) {
 		Metadata json.RawMessage `json:"metadata"`
 		Spec     json.RawMessage `json:"spec"`
 	}
+	if decodeFixedObject(raw, &params) != nil {
+		return resource.Session{}, errInvalidRPCParams
+	}
+	return decodeSessionV7Definition(params.Metadata, params.Spec)
+}
+
+func decodeSessionV7Definition(metadataRaw, specRaw json.RawMessage) (resource.Session, error) {
 	var metadataFields objectCreateMetadataRPC
 	var spec struct {
 		runtime.SessionSpec
 		RuntimeRef json.RawMessage `json:"runtimeRef"`
 	}
-	if decodeFixedObject(raw, &params) != nil || decodeFixedObject(&params.Metadata, &metadataFields) != nil ||
-		decodeFixedObject(&params.Spec, &spec) != nil {
+	if decodeFixedObject(&metadataRaw, &metadataFields) != nil || decodeFixedObject(&specRaw, &spec) != nil {
 		return resource.Session{}, errInvalidRPCParams
 	}
-	metadata, err := decodeObjectMetadata(params.Metadata)
+	metadata, err := decodeObjectMetadata(metadataRaw)
 	if err != nil {
 		return resource.Session{}, err
 	}
@@ -235,7 +258,7 @@ func decodeSessionV7Create(raw *json.RawMessage) (resource.Session, error) {
 		return resource.Session{}, errInvalidRPCParams
 	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(params.Spec, &fields) != nil || bytes.Equal(fields["config"], []byte("null")) ||
+	if json.Unmarshal(specRaw, &fields) != nil || bytes.Equal(fields["config"], []byte("null")) ||
 		validateDisableNativeEvents(fields) != nil {
 		return resource.Session{}, errInvalidRPCParams
 	}

@@ -5,8 +5,8 @@ description: MASS 的当前接口版本、模块声明、共享数据类型与�
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T21:22:32+08:00"
-interface_version: v0.3.62
+  at: "2027-01-01T21:34:41+08:00"
+interface_version: v0.3.63
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -19,7 +19,7 @@ sources:
 
 | 模块或绑定 | 声明与语义 |
 | --- | --- |
-| Service | [资源管理接口](../modules/service/main.tsp)、[Session 生命周期](../modules/service/session.md)、[历史存取](../modules/service/history.md) |
+| Service | [资源管理接口](../modules/service/main.tsp)、[Session 生命周期](../modules/service/session.md)、[同步导入](../modules/service/import.md)、[历史存取](../modules/service/history.md) |
 | Runtime | [Registry 与 RuntimeCore 接口](../modules/runtime/main.tsp)、[交互](../modules/runtime/interactions.md)、[Session 配置](../modules/runtime/session-config.md)、[Runtime 默认值](../modules/runtime/session-defaults.md) |
 | MetaStore | [元数据存储接口](../modules/metastore/main.tsp)、[提交与查询](../modules/metastore/design.md) |
 | EventStore | [事件存储接口](../modules/eventstore/main.tsp)、[历史读取与同步](../modules/eventstore/design.md) |

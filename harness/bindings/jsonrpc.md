@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T21:22:32+08:00"
+  at: "2027-01-01T21:34:41+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -199,6 +199,12 @@ Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当�
 `session/handoff` 接收 `{sessionRef, target}`，其中 `target` 为 `{runtimeRef: {name}, model?, effort?}`。固定字段精确匹配；拒绝旧版 `session`、`prompt`、`withoutHistory` 或字符串 Runtime 引用。成功结果为 `{session, warnings?}`，`session.status.agent` 是已提交的新目标，不含内部 UID、输入回执或子操作错误。
 
 每次交接均新建原生会话且不发送业务输入。旧 ID 在原子换绑后不再定位原 Session；后续发问从返回快照取永久名称与预期原生目标，按独立 Prompt 调用。背景、告警和旧 ID 释放规则见 [v7 Session 交接](../modules/service/session.md#v7-session-交接)。本绑定不改变 v6 握手。
+
+## v7 同步导入
+
+[SessionIdentityMethods](jsonrpc-session-v7.tsp) 的 `session/import` 直接接收 `{metadata, spec, sessionId}`。metadata、spec 的字段与 v7 create 相同，`sessionId` 是唯一待导入的原生 ID。固定键规则与创建一致；不接受 `input`、`prompt`、`archived`、`loadId` 或旧参数包装。
+
+成功直接返回状态为 `offline` 的 Session，`status.agent.sessionId` 为请求的原生 ID。历史已可查询；事件 envelope 保留当前绑定对应的 Agent 来源，`_meta.nativeImport` 记录原生记录 ID、父记录 ID（未知为空串）和从零起的事件块坐标。导入不带 v6 的 `replay.loadId`、`historyLoad` 或进度接口。失败通过 `error.data` 返回，未证实提交或清理时使用 `outcome_unknown/import_unconfirmed`。无响应先按名称或原生 ID 核对状态，不自动重试。完整生命周期见[同步导入](../modules/service/import.md)。此方法定义不启用 v7 握手，不改变 v6 load。
 
 ## v7 独立 Prompt
 

@@ -2,6 +2,34 @@
 // Delete an entry when a public scenario in the owning test directory replaces it.
 const privateGoTests = [
   ...[
+    'TestImportNativeV7CodexReadOnlyPages',
+    'TestImportNativeV7ClaudeReadsProjectWithoutProcess',
+    'TestImportV7RPCReservationsAndResume',
+    'TestHandoffThenImportV7RPC',
+  ].map(test => ({
+    package: 'massd/pkg/transport',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'MASS v7 native import',
+    privateAccess: 'Mount the isolated v7 import dispatcher and exercise WebSocket, Service, stores and synthetic native sources.',
+    moveWhen: 'The released transport dispatches v7 import.',
+  })),
+  ...[
+    'TestImportDoesNotPublishOnCheckpointAlone',
+    'TestImportWriteFailureReleasesBothKeysAndReadsLostCommit',
+    'TestImportRestartDiscardsOnlyPendingUID',
+    'TestImportKeepsUnreleasedHandoffNativeReservation',
+  ].map(test => ({
+    package: 'massd/pkg/service',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'MASS v7 native import durability',
+    privateAccess: 'Inspect or fault exact metadata and EventStore boundaries and exercise delayed cleanup against persistent identity.',
+    moveWhen: 'A public scenario can inject the same storage failures and verify the same durable outcomes.',
+  })),
+  ...[
     'TestObserveV7Lists',
     'TestObserveV7HistoryAndSubscriptions',
   ].map(test => ({

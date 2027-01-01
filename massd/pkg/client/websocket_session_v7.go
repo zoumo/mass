@@ -35,25 +35,42 @@ func encodeSessionRefV7(ref resource.SessionRef) (sessionRefV7, error) {
 
 // CreateSessionV7 uses the isolated v7 method binding without changing the handshake.
 func (c *Client) CreateSessionV7(ctx context.Context, session resource.Session) (rpcwire.SessionV7, error) {
+	return c.defineSessionV7(ctx, session, "")
+}
+
+func (c *Client) ImportSessionV7(ctx context.Context, metadata resource.Metadata, spec resource.SessionSpec, nativeID string) (rpcwire.SessionV7, error) {
+	if resource.ValidateSessionID(nativeID) != nil {
+		return rpcwire.SessionV7{}, invalid()
+	}
+	return c.defineSessionV7(ctx, resource.Session{Metadata: metadata, Spec: spec}, nativeID)
+}
+
+func (c *Client) defineSessionV7(ctx context.Context, session resource.Session, nativeID string) (rpcwire.SessionV7, error) {
 	if validateSessionCreate(session.Metadata, session.Spec) != nil ||
 		!validSegment(session.Metadata.Name) || !validSegment(session.Metadata.Namespace) || !validSegment(session.Spec.RuntimeRef) {
 		return rpcwire.SessionV7{}, invalid()
 	}
 	params := struct {
-		Metadata objectCreateMetadata `json:"metadata"`
-		Spec     struct {
+		Metadata  objectCreateMetadata `json:"metadata"`
+		SessionID string               `json:"sessionId,omitempty"`
+		Spec      struct {
 			runtime.SessionSpec
 			RuntimeRef rpcwire.RuntimeRef `json:"runtimeRef"`
 		} `json:"spec"`
-	}{Metadata: createMetadata(session.Metadata)}
+	}{Metadata: createMetadata(session.Metadata), SessionID: nativeID}
 	params.Spec.SessionSpec = session.Spec.SessionSpec
 	params.Spec.RuntimeRef.Name = session.Spec.RuntimeRef
 	var result rpcwire.SessionV7
-	if err := c.callWork(ctx, "session/create", params, &result); err != nil {
+	method := "session/create"
+	if nativeID != "" {
+		method = "session/import"
+	}
+	if err := c.callWork(ctx, method, params, &result); err != nil {
 		return rpcwire.SessionV7{}, err
 	}
 	if result.Metadata.Name != session.Metadata.Name || result.Metadata.Namespace != session.Metadata.Namespace ||
-		result.Status.Agent.RuntimeRef != params.Spec.RuntimeRef || resource.ValidateSessionID(result.Status.Agent.SessionID) != nil {
+		result.Status.Agent.RuntimeRef != params.Spec.RuntimeRef || resource.ValidateSessionID(result.Status.Agent.SessionID) != nil ||
+		nativeID != "" && (result.Status.Agent.SessionID != nativeID || result.Status.State != "offline") {
 		return rpcwire.SessionV7{}, unconfirmedWork()
 	}
 	return result, nil

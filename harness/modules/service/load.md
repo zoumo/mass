@@ -5,7 +5,7 @@ description: 导入已知原生会话，沿既有校验、提交和分发链异�
 status: draft
 generated:
   by: "codex/group/coder"
-  at: "2026-12-30T19:21:30+08:00"
+  at: "2027-01-01T21:16:05+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -13,6 +13,8 @@ sources:
 ---
 
 # 恢复原生会话并异步回放历史
+
+本页说明 v6 load。v7 使用[只读同步导入](import.md)，不沿用此处的接纳、附着和进度接口。
 
 loadSession 给定 Runtime、绝对 cwd、已知原生 sessionId 和新的 namespace/name，
 恢复同一个原生会话，异步回放其全部保留主历史；本地提交和分发结算后，沿恢复的同一

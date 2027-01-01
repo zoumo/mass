@@ -504,6 +504,9 @@ func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent, 
 		row, err = projectClaudeUser(lane.session, history, native, row)
 	case "codex":
 		row = projectCodexUser(lane.session, history, &event.EventBase, row)
+		if row != nil && lane.session.Recovery.ImportedThrough != 0 {
+			row = redactUnboundHandoffContext(row)
+		}
 	}
 	if err != nil || row == nil {
 		return nil, nil, err

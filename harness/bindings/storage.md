@@ -9,7 +9,7 @@ sources:
     title: 两条独立持久化路径
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T21:22:32+08:00"
+  at: "2027-01-01T21:34:41+08:00"
 ---
 
 # 持久化承载
@@ -31,6 +31,8 @@ SQLite 权威库使用格式 6。`runtime` 和 `session` 表都包含 `NOT NULL`
 [交接](../modules/service/session.md#v7-session-交接)在同一次条件写入中更换当前路由和原生 ID，同时更新 SQLite 查询列。v7 将旧目标的原生 ID、Runtime 名称与 UID 保留在 `_recovery.retired`，按原 `route` 代次区分多次交接；旧 v6 `_recovery.previous` 继续按 Runtime 保存可接回的目标。未确认释放的旧目标仍参与排重；`releaseConfirmed` 只能从未确认推进到确认，确认后保留历史但不再占用该原生 ID。没有新表或索引。私有 `handoffHistory` 保存首问扫描范围，正文只在既有 WAL 中。v7 在派发前将该范围与输入尝试 ID 绑定，并与输入尾锚一起落盘。只有账本明确证明该尝试未交付或被拒绝，才允许在原目标上重新使用范围；缺少结果也视作未知。
 
 私有 `_recovery.importPending` 标记导入占位，只允许处于 opening、有原生 ID、未归档且无已提交路由的记录。占位参加名称和原生 ID 排重；确认失败时可比较资源版本删除。完成后变为 offline，同时清除标记，此状态转换不可逆。没有该标记的 Session 不可删除。
+
+[同步导入](../modules/service/import.md) 用本次 UID 隔离事件 WAL 和查询副本；离线提交可记录不可变的 `_recovery.importedThrough`，用于原生补读对照。回收时先封闭该 UID 的投影写入，删除该 UID 的查询副本，再将 WAL 从可扫描布局移出并清理，最后按 UID、未完成状态和资源版本删除占位。中断时重复该顺序，不触碰同名其他 UID。持久格式和数据库表不变。
 
 两个后端在 Session payload 中保存可选的 `status.contextUsage` 和 [`status.tokenUsage`](../modules/service/session.md#累计用量)。旧记录缺省时不补零。异步投影按身份和绑定顺序提交绝对快照，冲突重试不重复累加。重启沿用最近提交值；交接清除旧目标读数。连接基数和最近回合 ID 不持久化。
 

@@ -68,7 +68,7 @@ func projectClaudeUser(session resource.Session, history *dialogueHistory, event
 		row.Source != agent.DialogueUserSourceNative || row.Evidence != "native" || !row.CountsAsMainlineHuman()) {
 		return nil, nil
 	}
-	return redactUnboundClaudeContext(row), nil
+	return redactUnboundHandoffContext(row), nil
 }
 
 func bindClaudeUser(event *agent.Event, row *agent.DialogueUser, entry events.InputJournal) (*agent.DialogueUser, error) {
@@ -92,7 +92,7 @@ func bindClaudeUser(event *agent.Event, row *agent.DialogueUser, entry events.In
 	return bound, nil
 }
 
-func redactUnboundClaudeContext(row *agent.DialogueUser) *agent.DialogueUser {
+func redactUnboundHandoffContext(row *agent.DialogueUser) *agent.DialogueUser {
 	for _, block := range row.Content {
 		if block.Text != nil && strings.HasPrefix(block.Text.Text, handoffHeader) {
 			return nil
