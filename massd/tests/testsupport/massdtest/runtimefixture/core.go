@@ -293,13 +293,16 @@ func (session *Session) SetConfig(ctx context.Context, change runtime.ConfigChan
 	return runtime.ConfigReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, runtime.UnsupportedOption("session_config_unsupported", "Configuration unavailable")
 }
 
-func (session *Session) SetTitle(ctx context.Context, title string) error {
+func (session *Session) SetTitle(ctx context.Context, title string) (runtime.Acceptance, error) {
 	if peer, ok := session.scenario.(interface {
 		SetSessionTitle(context.Context, string, string) error
 	}); ok {
-		return peer.SetSessionTitle(ctx, session.id, title)
+		if err := peer.SetSessionTitle(ctx, session.id, title); err != nil {
+			return runtime.Acceptance{}, err
+		}
+		return runtime.Acceptance{Sent: new(true), NativeAccepted: new(true)}, nil
 	}
-	return runtime.Unsupported()
+	return runtime.Acceptance{Sent: new(false)}, runtime.Unsupported()
 }
 
 func (session *Session) Inject(ctx context.Context, input runtime.Input) (runtime.InjectReceipt, error) {

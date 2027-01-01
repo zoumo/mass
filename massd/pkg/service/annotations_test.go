@@ -396,12 +396,13 @@ func TestSetConfigTitlePersistsOnlyAfterNativeAcceptance(t *testing.T) {
 			if tc.success {
 				require.NoError(t, err)
 				require.Equal(t, "unsupported", result.Receipt.Skipped)
-				require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.Receipt.Persistence)
 			} else {
 				var public *runtime.OperationError
 				require.ErrorAs(t, err, &public)
 				require.Equal(t, tc.code, public.Code)
 			}
+			require.Equal(t, runtime.Acceptance{}, result.Receipt.Acceptance)
+			require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.Receipt.Persistence)
 			saved, getErr := failureService.GetSession(failureRef)
 			require.NoError(t, getErr)
 			require.Empty(t, saved.Metadata.Annotations[resource.SessionTitleAnnotation])
@@ -415,6 +416,7 @@ func TestSetConfigTitlePersistsOnlyAfterNativeAcceptance(t *testing.T) {
 	result, err := svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "skipped"})
 	require.NoError(t, err)
 	require.Equal(t, "unsupported", result.Receipt.Skipped)
+	require.Equal(t, runtime.Acceptance{Sent: new(false)}, result.Receipt.Acceptance)
 	require.Empty(t, result.Session.Metadata.Annotations[resource.SessionTitleAnnotation])
 }
 

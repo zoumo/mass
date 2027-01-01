@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2027-01-02
+
+- [标题配置回执](modules/runtime/session-config.md#接受证据与失败)：运行时保留可归属本次请求的完整写出或匹配响应；标题拒绝与接纳未知仍分别报告，不改变 v7 wire 形状。
+
 ## 2027-01-01
 
 - [TypeSpec v0.3.65](typespec/README.md)：MASS 应用 [JSON-RPC](bindings/jsonrpc.md) 切换至 v7，只提供 26 个请求和 2 个通知；无旧版参数分流。原生历史使用同步导入；SQLite 旧身份格式通过显式离线迁移。

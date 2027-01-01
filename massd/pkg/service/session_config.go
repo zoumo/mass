@@ -148,29 +148,17 @@ func (s *Service) setNativeConfig(ctx context.Context, run *runBinding, lane *la
 func (s *Service) setSessionTitle(ctx context.Context, run *runBinding, lane *lane, session resource.Session, change runtime.ConfigChange) (resource.ConfigUpdated, error) {
 	receipt := runtime.ConfigReceipt{
 		Change:      change,
-		Acceptance:  runtime.Acceptance{Sent: runtime.Bool(false)},
 		Persistence: runtime.ConfigPersistenceNotAttempted,
 	}
-	err := lane.binding.SetTitle(ctx, change.Value)
+	evidence, err := lane.binding.SetTitle(ctx, change.Value)
+	receipt.Acceptance = evidence
 	if err != nil {
-		switch configErrorCode(err) {
-		case "unsupported":
-			receipt.Acceptance.Sent = nil
+		if configErrorCode(err) == "unsupported" {
 			receipt.Skipped = "unsupported"
 			return resource.ConfigUpdated{Session: session, Receipt: receipt}, nil
-		case "native_rejected":
-			receipt.Acceptance.Sent = nil
-			receipt.Acceptance.NativeAccepted = runtime.Bool(false)
-		case "outcome_unknown":
-			receipt.Acceptance.Sent = nil
-		case "invalid_argument", "conflict", "deadline_exceeded":
-		default:
-			receipt.Acceptance.Sent = nil
 		}
 		return resource.ConfigUpdated{Session: session, Receipt: receipt}, err
 	}
-	receipt.Acceptance.Sent = runtime.Bool(true)
-	receipt.Acceptance.NativeAccepted = runtime.Bool(true)
 	return s.commitConfig(run, lane, session, receipt)
 }
 

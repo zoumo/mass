@@ -4,8 +4,8 @@ title: Session 配置选项
 description: 主 Session 初始配置、在线单项更新与 ACP 配置观察。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-14T03:58:09+08:00"
+  by: "codex/group/coder"
+  at: "2027-01-02T01:33:00+08:00"
 sources:
 - id: acp
   resource: https://agentclientprotocol.com/protocol/v1/session-config-options
@@ -68,8 +68,9 @@ model/effort 写 spec.config，实际改变时递增 generation；title 写 `ses
 重复值仍派发，持久记录无变化时返回 persistence=unchanged。title 不支持时返回
 persistence=not_attempted 与 skipped=unsupported，不报业务错误。原生接受后持久化失败或结果未知时
 返回错误并保留接受证据，不重发原生调用。
-未发出 sent=false；明确原生拒绝 sent=true/nativeAccepted=false；派发未知 sent=true 且
-nativeAccepted 缺失。SDK 证据较弱时 MASS 不补强，不按本地入队填 sent。
+确认未发出时 sent=false；本次请求的匹配原生拒绝证明已发出且未接受。完整写出但没有可确认响应时
+sent=true，nativeAccepted 缺失；部分写出或证据不能归属本次请求时 sent 缺失。错误分类和本地入队本身都不证明完整写出。
+标题能力缺失不派发；若原生通过匹配响应告知不支持，保留完整写出证据，但不填接纳结论。
 Go 调用者同时取得回执和错误。公开消息使用 [JSON-RPC 错误模型](../../bindings/jsonrpc.md#错误模型)。
 
 | 观察到的结果 | 业务错误 |

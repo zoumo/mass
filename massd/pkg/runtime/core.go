@@ -49,5 +49,5 @@ type Session interface {
 	AnswerInteraction(context.Context, string, any) (Acceptance, error)
 	PendingInteractions() ([]events.SessionEvent, bool, error)
 	SetConfig(context.Context, ConfigChange) (ConfigReceipt, error)
-	SetTitle(context.Context, string) error
+	SetTitle(context.Context, string) (Acceptance, error)
 }

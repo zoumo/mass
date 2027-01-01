@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Runtime 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2026-12-30T19:21:30+08:00"
+  at: "2027-01-02T01:33:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -140,7 +140,7 @@ Service 在每个 RuntimeSession.open 前分别接收[会话事件流](events.md
 
 `RuntimeSession.setTitle` 对原在线附着写入显示标题。Codex 和 Claude Runtime 调用该 SDK Session 的可选 `TitleSetter`。原生方法和身份边界见 [SDK 标题合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#设置原生标题)。不支持时在运行时返回 `unsupported`，不使用 prompt 代替。
 
-Runtime 保留原生拒绝或结果未知的分类，不重新派发或更换附着。成功只表示原生接受请求，不确认标题已读回，也不产生新的 MASS 标题事件。Service 负责 [annotation 的提交与错误处理](../service/session.md#session-annotation-与标题)。
+Runtime 在成功或错误中返回本次标题请求的接受证据，保留原生拒绝或结果未知的分类，不重新派发或更换附着。成功只表示原生接受请求，不确认标题已读回，也不产生新的 MASS 标题事件。Service 负责 [annotation 的提交与错误处理](../service/session.md#session-annotation-与标题)。
 
 ## Context injection capability
 

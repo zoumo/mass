@@ -58,7 +58,12 @@ interface RuntimeSession {
     | OperationError;
   pendingInteractions(): SessionEvent[] | OperationError;
   setConfig(change: RuntimeConfigChange): ConfigReceipt | OperationError;
-  setTitle(title: string): void | OperationError;
+  setTitle(title: string): AcceptanceEvidence | TitleFailure;
+}
+
+@error
+model TitleFailure extends OperationError {
+  acceptance: AcceptanceEvidence;
 }
 
 /** 可用时，Service 用 SDK 请求提交原话并取得可持久化的 SDK 事实。 */

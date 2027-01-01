@@ -20,21 +20,31 @@ func TestCodexSessionTitleWritesSameNativeThread(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "native-thread", opened.SessionID)
 	const title = " 中文 标题 "
-	require.NoError(t, driver.Current.SetTitle(ctx, title))
+	evidence, err := driver.Current.SetTitle(ctx, title)
+	require.NoError(t, err)
+	require.Equal(t, runtime.Acceptance{Sent: new(true), NativeAccepted: new(true)}, evidence)
 	for _, test := range []struct{ title, code string }{
 		{"unsupported fixture", "unsupported"},
 		{"rejected fixture", "native_rejected"},
 		{"timeout fixture", "outcome_unknown"},
 	} {
 		callCtx, cancel := context.WithTimeout(ctx, time.Second)
-		err := driver.Current.SetTitle(callCtx, test.title)
+		actual, callErr := driver.Current.SetTitle(callCtx, test.title)
 		cancel()
 		var problem *runtime.OperationError
-		require.ErrorAs(t, err, &problem)
+		require.ErrorAs(t, callErr, &problem)
 		require.Equal(t, test.code, problem.Code)
+		require.Equal(t, new(true), actual.Sent)
+		if test.code == "native_rejected" {
+			require.Equal(t, new(false), actual.NativeAccepted)
+		} else {
+			require.Nil(t, actual.NativeAccepted)
+		}
 	}
 	require.NoError(t, driver.Current.Close(ctx))
-	require.ErrorIs(t, driver.Current.SetTitle(ctx, "closed"), runtime.ErrFailedPrecondition)
+	evidence, err = driver.Current.SetTitle(ctx, "closed")
+	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
+	require.Equal(t, runtime.Acceptance{Sent: new(false)}, evidence)
 
 	data, err := os.ReadFile(trace)
 	require.NoError(t, err)
