@@ -316,6 +316,12 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 }
 
 func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) {
+	t.Run("successful receipt", func(t *testing.T) { testRouterReplacementBeforeReady(t, false) })
+	t.Run("lost successful receipt", func(t *testing.T) { testRouterReplacementBeforeReady(t, true) })
+}
+
+func testRouterReplacementBeforeReady(t *testing.T, loseReceipt bool) {
+	t.Helper()
 	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
 	var holdReads atomic.Bool
 	readGate := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
@@ -326,8 +332,33 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	proxy := corefixture.DropRPCResponse(t, readGate, func(method string) bool {
 		return method == "session/create" && drop.Swap(false)
 	}, func() { holdReads.Store(true) })
+	type promptExchange struct {
+		params, response json.RawMessage
+	}
+	var exchangeMu sync.Mutex
+	var exchanges []promptExchange
+	var dropPrompt atomic.Bool
+	dropPrompt.Store(loseReceipt)
+	promptDropped := make(chan struct{})
+	proxy = corefixture.ProxyRPCWithResponses(t, proxy, func(method string, _ json.RawMessage, _ func()) bool {
+		return method == "session/prompt" && dropPrompt.Swap(false)
+	}, func() { close(promptDropped) }, func(method string, params, response json.RawMessage) {
+		if method == "session/prompt" {
+			exchangeMu.Lock()
+			exchanges = append(exchanges, promptExchange{params, response})
+			exchangeMu.Unlock()
+		}
+	})
 	fixture, _ := routerClaudeFixture(t, proxy, workspace)
-	process := fixture.Start()
+	var startEnv []string
+	gate := t.TempDir()
+	if loseReceipt {
+		startEnv = []string{"SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR=" + gate}
+	}
+	process := fixture.Start(startEnv...)
+	if loseReceipt {
+		t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
+	}
 	binding := corefixture.WaitBinding(t, process, "router", "", "pending")
 	require.Eventually(t, holdReads.Load, 10*time.Second, 50*time.Millisecond)
 	ref := resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}
@@ -338,6 +369,7 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	stopRouterRuntime(t, mass, binding)
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-first-ready"))
 	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
+	require.Empty(t, routerEventSessions(t, native, waiting.EventID))
 	holdReads.Store(false)
 	replacement := corefixture.WaitBinding(t, process, "router", "", "ready")
 	require.Equal(t, binding.Generation+1, replacement.Generation)
@@ -349,11 +381,74 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	require.Equal(t, original.Status.Agent.SessionID, retired.SessionID)
 	require.NotNil(t, retired.Close)
 	require.Equal(t, resource.SessionReasonRecoveryMissing, retired.Close.Method)
+	replacementRef := rpcwire.SessionRefV7{Namespace: replacement.Namespace, Name: replacement.Name}
+	require.NotEqual(t, ref.Namespace+"/"+ref.Name, replacementRef.Namespace+"/"+replacementRef.Name)
+	assertExchanges := func(count int) string {
+		t.Helper()
+		exchangeMu.Lock()
+		defer exchangeMu.Unlock()
+		require.Len(t, exchanges, count)
+		var firstPromptID string
+		for _, exchange := range exchanges {
+			var request struct {
+				Ref          rpcwire.SessionRefV7       `json:"sessionRef"`
+				PromptID     string                     `json:"promptId"`
+				Precondition rpcwire.PromptPrecondition `json:"precondition"`
+			}
+			var response struct {
+				Result *rpcwire.PromptReceipt `json:"result"`
+				Error  json.RawMessage        `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(exchange.params, &request))
+			require.NoError(t, json.Unmarshal(exchange.response, &response))
+			require.Equal(t, replacementRef, request.Ref)
+			require.Equal(t, rpcwire.PromptPrecondition{
+				Namespace: replacement.Namespace, Name: replacement.Name,
+				Agent: rpcwire.SessionAgentV7{RuntimeRef: rpcwire.RuntimeRef{Name: replacement.RuntimeRef}, SessionID: replacement.SessionID},
+			}, request.Precondition)
+			require.Contains(t, string(exchange.params), waiting.EventID)
+			require.Empty(t, response.Error)
+			require.NotNil(t, response.Result)
+			require.NotEmpty(t, request.PromptID)
+			require.Equal(t, request.PromptID, response.Result.PromptID)
+			require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}, response.Result.Evidence)
+			if firstPromptID == "" {
+				firstPromptID = request.PromptID
+			}
+			require.Equal(t, firstPromptID, request.PromptID)
+		}
+		return firstPromptID
+	}
 	require.Eventually(t, func() bool {
 		return slices.Equal(routerEventSessions(t, native, waiting.EventID), []string{replacement.SessionID})
 	}, 10*time.Second, 50*time.Millisecond)
-	observation := corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, process, "internal-events/"+waiting.EventID)
-	require.NotEqual(t, "sent", observation.Status)
+	expectedExchanges := 1
+	if loseReceipt {
+		select {
+		case <-promptDropped:
+		case <-time.After(10 * time.Second):
+			t.Fatal("MASS did not return a successful Prompt receipt to drop")
+		}
+		waitWorkGate(t, gate, "internal_event_before_settlement")
+		firstPromptID := assertExchanges(1)
+		require.Empty(t, waitInternalEvent(t, fixture, waiting.EventID, "dispatching").SentAt)
+		process.Stop(t, true)
+		process = fixture.Start()
+		reopened := corefixture.WaitBinding(t, process, "router", "", "ready")
+		require.Equal(t, replacement.ID, reopened.ID)
+		require.Equal(t, firstPromptID, requireClaudeRouterDispatch(t, fixture, native, waiting.EventID, replacement))
+		require.Equal(t, firstPromptID, requirePromptRetrySettlement(t, issueRecoveryDB(t, fixture), waiting.EventID, replacement))
+		expectedExchanges = 2
+	}
+	promptID := requireClaudeRouterDispatch(t, fixture, native, waiting.EventID, replacement)
+	require.Equal(t, promptID, assertExchanges(expectedExchanges))
+	process.Stop(t, false)
+	process = fixture.Start()
+	reopened := corefixture.WaitBinding(t, process, "router", "", "ready")
+	require.Equal(t, replacement.ID, reopened.ID)
+	require.Equal(t, promptID, requireClaudeRouterDispatch(t, fixture, native, waiting.EventID, replacement))
+	require.Equal(t, promptID, assertExchanges(expectedExchanges))
+	require.NoFileExists(t, filepath.Join(project, original.Status.Agent.SessionID+".jsonl"))
 }
 
 func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
@@ -547,7 +642,7 @@ func TestRouterPreparationRetainsUnknownInput(t *testing.T) {
 	}
 }
 
-func requireClaudeRouterDispatch(t *testing.T, fixture *corefixture.Fixture, native, eventID string, binding sessionpkg.SessionBinding) {
+func requireClaudeRouterDispatch(t *testing.T, fixture *corefixture.Fixture, native, eventID string, binding sessionpkg.SessionBinding) string {
 	t.Helper()
 	db := issueRecoveryDB(t, fixture)
 	var status, promptID, target, stableKey, outcome, reason string
@@ -575,6 +670,7 @@ func requireClaudeRouterDispatch(t *testing.T, fixture *corefixture.Fixture, nat
 	require.Equal(t, new(true), sent)
 	require.Nil(t, accepted)
 	require.Equal(t, []string{binding.SessionID}, routerEventSessions(t, native, eventID))
+	return promptID
 }
 
 func TestRouterPreparationResumesUnknownOwner(t *testing.T) {
