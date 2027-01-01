@@ -766,13 +766,15 @@ func observeNativeUser(t *testing.T, mass *client.Client, sessionID string, call
 		"item": map[string]any{"type": "userMessage", "id": item, "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
 	})
 	require.Eventually(t, func() bool {
-		var page store.HistoryPage
-		if err := mass.History(t.Context(), target, store.HistoryQuery{Limit: 20}, &page); err != nil {
+		page, err := mass.HistoryV7(t.Context(), target, store.HistoryQuery{Limit: 20})
+		if err != nil {
 			return false
 		}
 		for _, event := range page.Events {
 			message, ok := event.Payload().(agent.DialogueUser)
-			if ok && message.Source == agent.DialogueUserSourceNative && message.Root == call.session &&
+			if ok && event.Namespace == target.Namespace && event.SessionName == target.Name &&
+				event.Agent != nil && event.Agent.SessionID == call.session &&
+				message.Source == agent.DialogueUserSourceNative && message.Root == call.session &&
 				message.NativeItemID == item && len(message.Content) == 1 && message.Content[0].Text != nil &&
 				message.Content[0].Text.Text == call.text {
 				return true
