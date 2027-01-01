@@ -461,7 +461,7 @@ func readLWSRawStatus(t *testing.T, dir, backendName string, session resource.Se
 		defer func() { require.NoError(t, conn.Close()) }()
 		_, err = conn.ExecContext(t.Context(), `PRAGMA busy_timeout=5000;`)
 		require.NoError(t, err)
-		require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE session_id=?", session.Status.SessionID).Scan(&payload))
+		require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE uid=?", session.Status.SessionID).Scan(&payload))
 	case "file":
 		var err error
 		payload, err = os.ReadFile(filepath.Join(dir, "sessions", session.Metadata.Namespace, session.Metadata.Name, "state.json"))

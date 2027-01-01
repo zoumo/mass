@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T01:41:19+08:00"
+  at: "2027-01-01T20:09:05+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -21,9 +21,17 @@ sources:
 
 本文是 [应用服务模块](design.md) 内部 sessionManager 的职责展开。它统一管理全部 Runtime 实例的持久 Session，负责会话目录、名称预留、Runtime 名称归属、命令路由、创建发布、close 和恢复编排。调用者使用独立的 SessionService 公共接口。SessionService 实现通过 RuntimeCore 与 RuntimeSession 协调原生控制与会话历史。[^direction]
 
-MASS 分配全局唯一的 Session ID（S），`status.sessionId` 与 `metadata.uid` 等值。查询、输入、历史、订阅和控制均按 S 或名称寻址。Agent 分配的原生 ID 原样保存为 `status.nativeId`；它只用于原生操作，不是另一种 SessionRef。Runtime 名称用于路由，内部 Runtime UID 约束本机所知的原生绑定，但不证明原生账号或数据域相同。
+MASS 分配全局唯一的内部 Session UID（S），持久 payload 的 `status.sessionId` 与 `metadata.uid` 等值，供目录、事件与恢复使用。Agent 的原生 ID 单独原样保存为 `status.nativeId`。v6 绑定以 S 或名称寻址；[v7](#v7-session-身份与永久名称)以当前原生 ID 或名称寻址。Runtime 名称用于路由，内部 Runtime UID 约束本机所知的原生绑定，但不证明原生账号或数据域相同。
 
 Session 的持久存在与连接状态独立。断线或 close 不删除身份和历史。普通恢复只接回当前原生 ID。[交接](#session-handoff)可保留仍在运行的旧附着，但同一持久会话只有一个当前路由。
+
+## v7 Session 身份与永久名称
+
+[v7 SessionRef](../../bindings/jsonrpc-session-v7.tsp) 只接受完整的 `{namespace, name}` 或仅含 `{sessionId}` 的引用。后者是当前 Agent 原生 ID，不是 S，不带 Runtime 名称。查询严格按所给形式进行：不按 UUID 外形、历史绑定或内部 UID 猜测，不在查无结果时回退。离线、归档和服务重启不改变两种引用的对应关系。关闭、归档和取消归档在执行前复核原生目标，不因并发换绑对新目标误操作。
+
+创建提交后名称不可改、不可删除或复用；并发主张同名或同原生 ID 时只能发布一个 Session。内部 import 占位在历史提交且可查前预留两键，不可作为 Session 读出。确认失败时允许按占位版本删除并回收两键；提交为离线资源后，不可退回占位。历史清理责任归导入流程，不由 MetaStore 级联处理。
+
+换绑后只有新的当前原生 ID 可寻址该 Session。待确认释放的旧目标仍占用其原生 ID；确认释放后保留历史归属，但不再阻止另名绑定。详见[持久化承载](../../bindings/storage.md#元数据提交与读取)。
 
 ## Session ID 合法性
 

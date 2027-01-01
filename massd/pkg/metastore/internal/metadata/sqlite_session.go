@@ -32,10 +32,10 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 	saved := resource.Session(record)
 	m := saved.Metadata
 	_, err = tx.ExecContext(ctx, `INSERT INTO session
-		(key, session_id, namespace, name, runtime_ref, state, archived, payload, resource_version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(key, uid, namespace, name, runtime_ref, state, archived, payload, resource_version, session_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		key(m.Namespace, m.Name), saved.Status.SessionID, m.Namespace, m.Name, saved.Spec.RuntimeRef,
-		saved.Status.State, saved.Spec.Archived, payload, m.ResourceVersion)
+		saved.Status.State, saved.Spec.Archived, payload, m.ResourceVersion, saved.Status.NativeID)
 	if err != nil {
 		return resource.Session{}, mapSQLUniqueConflict(err)
 	}
@@ -107,12 +107,12 @@ func (s *Store) updateSessionSQL(r resource.Session) (resource.Session, error) {
 		return resource.Session{}, err
 	}
 	saved := resource.Session(record)
-	err = execSQLVersioned(ctx, tx, `UPDATE session SET runtime_ref = ?, state = ?, archived = ?, payload = ?, resource_version = ?
+	err = execSQLVersioned(ctx, tx, `UPDATE session SET runtime_ref = ?, state = ?, archived = ?, payload = ?, resource_version = ?, session_id = NULLIF(?, '')
 		WHERE key = ? AND resource_version = ?`,
-		saved.Spec.RuntimeRef, saved.Status.State, saved.Spec.Archived, payload, saved.Metadata.ResourceVersion,
+		saved.Spec.RuntimeRef, saved.Status.State, saved.Spec.Archived, payload, saved.Metadata.ResourceVersion, saved.Status.NativeID,
 		key(ref.Namespace, ref.Name), version)
 	if err != nil {
-		return resource.Session{}, err
+		return resource.Session{}, mapSQLUniqueConflict(err)
 	}
 	if err := s.commitSQLWrite(tx); err != nil {
 		return resource.Session{}, err
@@ -135,6 +135,9 @@ func (s *Store) deleteSessionSQL(ref resource.SessionRef, version string) error 
 	if err != nil {
 		return err
 	}
+	if err := canDeleteSession(r, version); err != nil {
+		return err
+	}
 	if err := execSQLVersioned(ctx, tx, "DELETE FROM session WHERE key = ? AND resource_version = ?",
 		key(r.Metadata.Namespace, r.Metadata.Name), version); err != nil {
 		return err
@@ -146,7 +149,9 @@ func readSessionSQL(ctx context.Context, tx *sql.Tx, ref resource.SessionRef) (r
 	const selectSession = "SELECT " + sessionSQLColumns + ", resource_version FROM session"
 	var row *sql.Row
 	if ref.SessionID != "" {
-		row = tx.QueryRowContext(ctx, selectSession+" WHERE session_id = ?", ref.SessionID)
+		row = tx.QueryRowContext(ctx, selectSession+" WHERE uid = ?", ref.SessionID)
+	} else if ref.NativeID != "" {
+		row = tx.QueryRowContext(ctx, selectSession+" WHERE session_id = ?", ref.NativeID)
 	} else {
 		row = tx.QueryRowContext(ctx, selectSession+" WHERE namespace = ? AND name = ?", ref.Namespace, ref.Name)
 	}

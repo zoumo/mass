@@ -210,9 +210,19 @@ func (s *Store) DeleteSession(ref resource.SessionRef, version string) error {
 	if err != nil {
 		return err
 	}
-	if version != r.Metadata.ResourceVersion {
-		return store.ErrConflict
+	if err := canDeleteSession(r, version); err != nil {
+		return err
 	}
 	delete(n.Sessions, key(r.Metadata.Namespace, r.Metadata.Name))
 	return s.commit(n)
+}
+
+func canDeleteSession(session resource.Session, version string) error {
+	if version != session.Metadata.ResourceVersion {
+		return store.ErrConflict
+	}
+	if !session.Recovery.ImportPending {
+		return runtime.FailedPrecondition("committed session names cannot be deleted")
+	}
+	return nil
 }

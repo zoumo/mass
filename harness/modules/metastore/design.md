@@ -5,7 +5,7 @@ description: 独立管理 Runtime 与 Session 资源，配置选择唯一权威�
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2026-12-30T19:21:30+08:00"
+  at: "2027-01-01T20:09:05+08:00"
 sources:
   - id: split-direction
     resource: 项目负责人在 2026-10-20 确认拆分 MetaStore 与 EventStore，并配置选择元数据权威后端
@@ -31,7 +31,7 @@ MetaStore 是独立模块，由 Service 注入和调用，保存 Runtime、Sessi
 
 MetaStore 提供 create、get、list、update 和 delete。update 接收完整资源。操作签名见 [MetaStore TypeSpec](meta-store.tsp)。业务准入和 Runtime 配置校验属于 Service，MetaStore 维护持久化和资源一致性。
 
-- 保存 Runtime、Session 完整资源及 Runtime 名称归属；支持按名称和 sessionId 定位同一 Session。
+- 保存 Runtime、Session 完整资源及 Runtime 名称归属；支持按名称、内部 UID 和当前原生 ID 分别精确定位 Session。
 - 原子保证 Runtime 名称、Session namespace/name、全局 S 及同库非空原生 ID 不重复（跨 Runtime，离线和归档记录仍占号），不能覆盖其他操作的记录。
 - Runtime 列表按 type 和 state 筛选，按名称升序返回全部匹配项。Session 列表按 namespace、runtimeRef、state、sessionId 和归档范围筛选，再按 namespace 和 name 分页。分页游标遵循 [Service 查询合同](../service/design.md#查询与订阅)。
 - MetaStore 省略归档范围时查询全部 Session。Service 为公共列表应用未归档默认值，为启动校正和 Runtime 引用检查选择全部记录。
@@ -41,7 +41,7 @@ MetaStore 提供 create、get、list、update 和 delete。update 接收完整�
 
 ## 资源键与并发控制
 
-资源键统一为 namespace/name，在对应资源类型内唯一，创建后不可修改。Runtime 的 namespace 为空；Session 使用非空 namespace。sessionId 可用于查询并具有全局唯一约束，不替代 CRUD 的资源键。
+资源键统一为 namespace/name，在对应资源类型内唯一，创建后不可修改。Runtime 的 namespace 为空；Session 使用非空 namespace。当前原生 ID 可用于精确查询并具有全局唯一约束，不替代 CRUD 的资源键；内部列表使用的 sessionId 筛选指内部 UID。
 
 | 字段 | 含义 | 维护规则 |
 |---|---|---|
@@ -51,7 +51,7 @@ MetaStore 提供 create、get、list、update 和 delete。update 接收完整�
 
 RuntimeMetaStore 与 SessionMetaStore 分别绑定资源、查询和列表类型。
 
-create 不接受调用方指定的 resourceVersion，由 MetaStore 分配初始值。update 使用输入资源 metadata.resourceVersion 作为预期版本。delete 显式携带预期版本。Session 删除支持以 namespace/name 或 sessionId 定位目标。MetaStore 原子比较当前版本并完成写入或删除，不匹配则返回冲突且不修改资源。Service 重新读取后决定如何处理，不能盲目覆盖并发修改。
+create 不接受调用方指定的 resourceVersion，由 MetaStore 分配初始值。update 使用输入资源 metadata.resourceVersion 作为预期版本。delete 显式携带预期版本；Session 删除只允许未完成的内部导入占位。MetaStore 原子比较当前版本并完成写入或删除，不匹配则返回冲突且不修改资源。Service 重新读取后决定如何处理，不能盲目覆盖并发修改。
 
 spec 或 status 等持久内容发生变化时生成新的 resourceVersion。仅修改 Session 的 `spec.archived` 时沿用 generation。预期版本有效且持久内容完全相同的更新，返回原快照和原 resourceVersion。resourceVersion 由 MetaStore 独立生成。Service 继续协调跨资源引用检查。
 
@@ -63,7 +63,7 @@ get/list 与写入结果返回资源快照。修改返回对象不会直接改�
 
 Service 校验业务请求后调用 MetaStore；MetaStore 在所选权威后端完成持久提交后返回资源快照，查询读取同一后端。SQLite 权威时流程是条件校验、SQL 事务提交、返回；文件权威时由文件协议完成提交，不再要求等待 EventStore SQL。
 
-SQLite 在打开时校验全部资源，常规查询只读取匹配的行。精确查询按唯一键读单行；列表在 SQL 中筛选、排序，并应用游标和页大小。创建在事务内检查同库非空原生 ID 全局唯一，跨 Runtime 以及离线或归档记录均不例外。S 和名称沿用唯一约束。更新与删除在事务内检查预期版本，不能修改已保存的 S 和原生 ID。文件后端采用相同的业务约束。格式与私有恢复字段见[存储合同](../../bindings/storage.md#元数据提交与读取)。
+SQLite 在打开时校验全部资源，常规查询只读取匹配的行。精确查询按唯一键读单行；列表在 SQL 中筛选、排序，并应用游标和页大小。创建在事务内检查当前及尚未确认释放的原生 ID，跨 Runtime 以及离线或归档记录均不例外。S 和名称沿用唯一约束。更新与删除在事务内检查预期版本。S 不可修改；当前原生 ID 只有路由交接时才能原子替换。文件后端采用相同的业务约束。格式与私有恢复字段见[存储合同](../../bindings/storage.md#元数据提交与读取)。
 
 提交结果未知时不能假定未写入，也不能从另一个后端猜测成功。SQLite 提交结果未知后，当前 Store 拒绝后续读写，调用方须关闭并重新打开。EventStore 副本缺失或重建不会改变元数据权威。
 
@@ -71,7 +71,7 @@ SQLite 在打开时校验全部资源，常规查询只读取匹配的行。精�
 
 Service 负责 Session 解析、运行绑定、业务许可与跨模块操作顺序，分别注入 MetaStore、EventStore 与 Runtime。MetaStore 不为每条事件提供目录查询，不更新事件 SQL，也不在资源事务中调用 EventStore。两个模块不提供跨模块事务，不共享权威或提交意图。
 
-Session 删除与事件保留/清理的跨模块失败策略需要单独明确；不得在拆分时引入隐式级联或宣称原子删除。close 继续保留身份与历史，同名重建使用独立身份。Runtime 名称归属不因后端选择改变。
+已提交的 Session 名称永久占用；close 保留身份与历史。导入占位失败回收由 Service 协调事件清理，不引入隐式级联或跨模块原子删除。Runtime 名称归属不因后端选择改变。
 
 ## 验收
 

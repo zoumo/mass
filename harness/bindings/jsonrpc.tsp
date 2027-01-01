@@ -1,4 +1,5 @@
 import "../modules/service/main.tsp";
+import "./jsonrpc-session-v7.tsp";
 
 namespace MASS.Design.RPC;
 

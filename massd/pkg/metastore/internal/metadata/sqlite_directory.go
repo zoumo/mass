@@ -64,7 +64,7 @@ func sessionPageSQL(q resource.SessionQuery, after sessionPosition, limit int) (
 		args = append(args, string(q.State))
 	}
 	if q.SessionID != "" {
-		query += " AND session_id = ?"
+		query += " AND uid = ?"
 		args = append(args, q.SessionID)
 	}
 	switch q.Archive {

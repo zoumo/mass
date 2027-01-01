@@ -88,6 +88,9 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	_, err = db.ExecContext(t.Context(), `
+		DROP INDEX session_native_id;
+		ALTER TABLE session DROP COLUMN session_id;
+		ALTER TABLE session RENAME COLUMN uid TO session_id;
 		ALTER TABLE authority ADD COLUMN cursor_key TEXT NOT NULL DEFAULT 'legacy-cursor-key';
 		ALTER TABLE runtime DROP COLUMN resource_version;
 		ALTER TABLE session DROP COLUMN resource_version;
@@ -141,15 +144,39 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	require.NoError(t, err, string(out))
 	require.Equal(t, before, readMigrationContents(t, db))
 
-	// The historical migration still produces a valid v3 authority. The
-	// current daemon requires the new data-root layout. Restore the v5
-	// backup to check the original daemon resources and event history.
 	out, err = runMassd("--config", s.config, "--data", s.data)
 	require.Error(t, err)
 	require.Contains(t, string(out), "unsupported SQLite authority identity format 3")
 	require.NoError(t, db.Close())
 	require.NoError(t, os.WriteFile(authority, currentAuthority, 0o600))
 	require.NoError(t, os.WriteFile(marker, currentMarker, 0o600))
+
+	legacy, err := sql.Open("sqlite", authority)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, legacy.Close()) })
+	_, err = legacy.ExecContext(t.Context(), `
+		DROP INDEX session_native_id;
+		ALTER TABLE session DROP COLUMN session_id;
+		ALTER TABLE session RENAME COLUMN uid TO session_id;
+		UPDATE authority SET format = 5;`)
+	require.NoError(t, err)
+	require.NoError(t, legacy.Close())
+	require.NoError(t, os.WriteFile(marker, []byte(`{"format":5}`), 0o600))
+	out, err = runMassd("--config", s.config, "--data", s.data)
+	require.Error(t, err)
+	require.Contains(t, string(out), "format 5 requires offline migrate-metastore")
+	out, err = migrate()
+	require.NoError(t, err, string(out))
+	b, err = os.ReadFile(marker)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"format":6}`, string(b))
+	upgraded, err := backend.Open(s.data, metastore.Config{}, true)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, upgraded.Close()) })
+	byNative, err := upgraded.GetSession(resource.SessionRef{NativeID: savedSession.Status.NativeID})
+	require.NoError(t, err)
+	require.Equal(t, storedSession, byNative)
+	require.NoError(t, upgraded.Close())
 
 	s.startDaemon("")
 	var runtimeAfter resource.Runtime

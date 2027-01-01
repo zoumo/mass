@@ -9,7 +9,7 @@ sources:
     title: 两条独立持久化路径
 generated:
   by: "codex/group/coder"
-  at: "2026-12-30T19:21:30+08:00"
+  at: "2027-01-01T20:09:05+08:00"
 ---
 
 # 持久化承载
@@ -24,11 +24,13 @@ Runtime.spec 的 `tools` 保存 Session 工具默认值。Session.spec 保存显
 
 元数据数据库按权威数据备份和恢复，不能从事件文件重建。file 后端的提交协议须维护与 sqlite 后端相同的[条件写入和失败保证](../modules/metastore/design.md#写入查询与失败)。
 
-SQLite 权威库使用格式 5。`runtime` 和 `session` 表都包含 `NOT NULL` 的 `resource_version` 文本列，值与 payload 中的 `metadata.resourceVersion` 一致。同一次行写入维护版本列、查询列和完整资源 payload。`session` 表的 `session_id` 是 S，而非原生 ID；现有列和表保持不变。
+SQLite 权威库使用格式 6。`runtime` 和 `session` 表都包含 `NOT NULL` 的 `resource_version` 文本列，值与 payload 中的 `metadata.resourceVersion` 一致。同一次行写入维护版本列、查询列和完整资源 payload。`session.uid` 保留内部的 S；独立的 `session.session_id` 存当前原生 ID，缺少时写 SQL NULL。非 NULL 值由部分唯一索引 `session_native_id` 在全库排重，当前原生 ID 精确查询使用该索引，不查询历史目标或内部 UID。不新增表。
 
-两种后端都在 Session payload 中保存 `metadata.uid == status.sessionId` 及独立的 `status.nativeId`。同一权威库中，非空 `nativeId` 跨 Runtime 全局排重，离线和归档 Session 仍占用该原生 ID。私有 `_recovery` 保存 `runtimeUid`、可选的原生覆盖 `anchor` 及已提交的输入意图 `inputJournalHead`。后者是持久 WAL 内私有意图的 eventId，用来发现 EventStore 回退或错配，不证明原生历史覆盖。该对象不进入公开资源。
+两种后端都在内部 Session payload 中保存 `metadata.uid == status.sessionId` 及独立的 `status.nativeId`，不采用 v7 公共投影作为落盘编码。同一权威库中，非空 `nativeId` 跨 Runtime 全局排重，离线和归档 Session 仍占用该原生 ID。私有 `_recovery` 保存 `runtimeUid`、可选的原生覆盖 `anchor` 及已提交的输入意图 `inputJournalHead`。后者是持久 WAL 内私有意图的 eventId，用来发现 EventStore 回退或错配，不证明原生历史覆盖。该对象不进入公开资源。
 
-[交接](../modules/service/session.md#session-handoff)在同一次条件写入中更换当前路由和 nativeId，将旧原生目标的配置、Runtime UID 和代次及 WAL 位置保留于 `_recovery.previous`，且同库排重包括所有保留的非当前原生 ID。私有 `route` 区分不同路由代次，`handoffHistory` 保存首问扫描范围，正文只在既有 WAL 中。首问在派发前与输入尾锚一同消费该范围。现有 payload 向前容纳这些可选字段，不新增表、列或迁移。
+[交接](../modules/service/session.md#session-handoff)在同一次条件写入中更换当前路由和原生 ID，同时更新 SQLite 查询列。旧原生目标的配置、Runtime UID、代次及 WAL 位置保留于 `_recovery.previous`。未确认释放的旧目标仍参与排重；`releaseConfirmed` 只能从未确认推进到确认，确认后保留历史但不再占用该原生 ID。私有 `route` 区分路由代次，`handoffHistory` 保存首问扫描范围，正文只在既有 WAL 中。首问在派发前与输入尾锚一同消费该范围。
+
+私有 `_recovery.importPending` 标记导入占位，只允许处于 opening、有原生 ID、未归档且无已提交路由的记录。占位参加名称和原生 ID 排重；确认失败时可比较资源版本删除。完成后变为 offline，同时清除标记，此状态转换不可逆。没有该标记的 Session 不可删除。
 
 两个后端在 Session payload 中保存可选的 `status.contextUsage` 和 [`status.tokenUsage`](../modules/service/session.md#累计用量)。旧记录缺省时不补零。异步投影按身份和绑定顺序提交绝对快照，冲突重试不重复累加。重启沿用最近提交值；交接清除旧目标读数。连接基数和最近回合 ID 不持久化。
 
@@ -36,9 +38,11 @@ SQLite 权威库使用格式 5。`runtime` 和 `session` 表都包含 `NOT NULL`
 
 两个 MetaStore 后端在打开时都拒绝 `status.state` 为 `archived` 的 Session。两种后端读取旧记录和文件事务恢复快照时将顶层 `archived` 映射为 `spec.archived`，保留原值和资源版本。写入完整资源时只使用 `spec.archived`，SQLite 的独立列与该值一致。其他未识别的持久运行状态由 Service 在开放业务入口前按[启动校正规则](../modules/service/design.md#服务重启与状态校正)处理。
 
-SQLite 后端正常打开要求权威标记与数据库均为格式 5，并校验全部资源的版本列、查询列和 payload 一致。file 后端使用格式 4 的 `.store.json` 标记。正常打开拒绝旧身份格式，不改写旧库；新版使用全新数据目录。两个标记都只保存格式版本。
+SQLite 后端正常打开要求权威标记与数据库均为格式 6，并校验全部资源的版本列、查询列和 payload 一致。file 后端仍使用格式 4 的 `.store.json` 标记。正常打开拒绝旧 SQLite 身份格式，不自动改写旧库。两个标记都只保存格式版本。
 
-保留显式的旧 SQLite 格式 2 到格式 3 的离线升级入口。升级在持有数据目录单写者锁时校验现有权威和资源，在一个事务中从完整 payload 回填版本列，再提交数据库并持久更新外部标记。升级保留资源内容、索引和 `cursor_key`，原有 Session 列表游标可在旧格式下继续使用。新版使用全新数据目录。
+格式 5 到 6 仅通过显式离线迁移。在持有数据目录单写者锁时，在一个事务内将旧 `session_id` 重命名为 `uid`，增加新的可空 `session_id`，仅从旧 payload 的 `status.nativeId` 回填。不从旧 MASS Session ID 或 UID 回填；缺失或空值转成 SQL NULL。重复原生 ID 报告冲突，事务回滚。迁移保留 payload、内部身份、历史和游标。事务先提交，外部格式标记后更新；若数据库已是 6 但标记仍是 5，重试验证格式 6 后补写标记。
+
+另保留显式的旧 SQLite 格式 2 到格式 3 的离线升级入口。升级在持有数据目录单写者锁时校验现有权威和资源，在一个事务中从完整 payload 回填版本列，再提交数据库并持久更新外部标记。升级保留资源内容、索引和 `cursor_key`，原有 Session 列表游标可在旧格式下继续使用。这不是升级到 6 的连续路径。
 
 旧格式升级接受数据库与标记均为格式 2、数据库为格式 3 且标记为格式 2，以及数据库与标记均为格式 3。升级重试时先校验格式 3 的权威，再完成标记更新。
 

@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2027-01-01
+
+- [v7 Session 身份](bindings/jsonrpc.md#v7-session-身份)使用永久名称或当前原生 ID 寻址，UID 保留在内部。[SQLite 权威格式 6](bindings/storage.md#元数据提交与读取)从旧 payload 的原生 ID 回填可空列并加入唯一索引；失败的导入占位可以回收，已确认释放的旧目标只保留历史归属。
+
 ## 2026-12-31
 
 - [JSON-RPC 绑定](bindings/jsonrpc.md#基础规则)区分顶层操作错误与结果中的子操作错误；明确恢复和交接拒绝显式非法的 `prompt.inputId`。沿用 v6 和既有 TypeSpec 输入声明。

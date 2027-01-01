@@ -349,6 +349,7 @@ func TestSQLiteSessionWritesRejectInconsistentTarget(t *testing.T) {
 		{"version", "resource_version = 'damaged'", "session resource_version does not match payload"},
 		{"archive", "archived = 1", "session query columns do not match payload"},
 		{"runtime", "runtime_ref = 'damaged'", "session query columns do not match payload"},
+		{"native ID", "session_id = 'damaged'", "session query columns do not match payload"},
 		{"state", "state = 'damaged'", "session query columns do not match payload"},
 		{"key", "key = 'one/other'", "invalid session record"},
 		{"metadata", "payload = json_set(payload, '$.metadata.generation', 0)", "invalid session record"},
@@ -395,7 +396,7 @@ func TestSQLiteCreateRejectsUnverifiableNativeReservation(t *testing.T) {
 		Status:   resource.SessionStatus{SessionID: sqliteTestSessionID("candidate"), NativeID: original.Status.NativeID, State: "offline"},
 	}
 	_, err = s.CreateSession(candidate)
-	require.ErrorContains(t, err, "invalid session record")
+	require.ErrorContains(t, err, "session query columns do not match payload")
 	_, err = s.GetSession(resource.SessionRef{SessionID: candidate.Status.SessionID})
 	require.ErrorIs(t, err, store.ErrNotFound)
 }

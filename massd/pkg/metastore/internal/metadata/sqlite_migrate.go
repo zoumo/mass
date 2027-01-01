@@ -8,7 +8,13 @@ import (
 	"path/filepath"
 
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
+	"github.com/zoumo/mass/massd/pkg/store"
 )
+
+const addNativeSessionIDColumn = `
+	ALTER TABLE session RENAME COLUMN session_id TO uid;
+	ALTER TABLE session ADD COLUMN session_id TEXT CHECK (session_id <> '');
+`
 
 func MigrateSQLite(ctx context.Context, dir string) (result error) {
 	if !filepath.IsAbs(dir) {
@@ -45,6 +51,18 @@ func MigrateSQLite(ctx context.Context, dir string) (result error) {
 			return err
 		}
 		return s.validateSQL(ctx, markerFormat, false)
+	}
+	if markerFormat == sessionUIDFormat {
+		if err := s.loadCursorKey(); err != nil {
+			return err
+		}
+		if err := upgradeNativeSessionIDs(ctx, s.sql.conn); err != nil {
+			return err
+		}
+		if err := fileio.AtomicFile(marker, authorityIdentity{Format: authorityFormat}); err != nil {
+			return fmt.Errorf("finish SQLite authority marker update by rerunning migration: %w", err)
+		}
+		return nil
 	}
 	if err := migrateSQL(ctx, s.sql.conn, markerFormat); err != nil {
 		return err
@@ -96,7 +114,7 @@ func migrateSQL(ctx context.Context, conn *sql.Conn, markerFormat int) error {
 	if err := checkSQLVersionColumns(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := readSQLSnapshot(ctx, tx, true); err != nil {
+	if _, err := readSQLSnapshot(ctx, tx, legacyAuthorityFormat); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -106,7 +124,7 @@ func migrateSQL(ctx context.Context, conn *sql.Conn, markerFormat int) error {
 }
 
 func upgradeSQL(ctx context.Context, tx *sql.Tx, cursorKey string) error {
-	data, err := readSQLSnapshot(ctx, tx, false)
+	data, err := readSQLSnapshot(ctx, tx, previousAuthorityFormat)
 	if err != nil {
 		return err
 	}
@@ -139,6 +157,47 @@ func upgradeSQL(ctx context.Context, tx *sql.Tx, cursorKey string) error {
 	}
 	if format != legacyAuthorityFormat || savedKey != cursorKey {
 		return errors.New("SQLite authority identity changed unexpectedly during migration")
+	}
+	return nil
+}
+
+func upgradeNativeSessionIDs(ctx context.Context, conn *sql.Conn) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var format int
+	if err := tx.QueryRowContext(ctx, "SELECT format FROM authority").Scan(&format); err != nil {
+		return err
+	}
+	switch format {
+	case sessionUIDFormat:
+		if _, err := tx.ExecContext(ctx, addNativeSessionIDColumn); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session SET session_id = NULLIF(json_extract(CAST(payload AS TEXT), '$.status.nativeId'), '')`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, sessionNativeIDIndexDDL); err != nil {
+			if errors.Is(mapSQLUniqueConflict(err), store.ErrConflict) {
+				return fmt.Errorf("duplicate native session identity: %w", store.ErrConflict)
+			}
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE authority SET format = ?", authorityFormat); err != nil {
+			return err
+		}
+	case authorityFormat:
+	default:
+		return &SQLiteFormatError{fmt.Sprintf("unsupported SQLite authority format combination: marker is %d, database is %d", sessionUIDFormat, format)}
+	}
+	if err := validateSQLAuthority(ctx, tx, authorityFormat); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("SQLite authority migration commit failed; rerun migration to verify the result: %w", err)
 	}
 	return nil
 }

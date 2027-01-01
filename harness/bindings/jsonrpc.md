@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T01:57:39+08:00"
+  at: "2027-01-01T20:09:05+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -179,6 +179,12 @@ runtime/update 仍完整替换 spec；create/resume/load 使用 Runtime Session 
 `session/close` 的 `precondition.resourceVersion` 可选。省略时保持既有调用与结果；提供时 Service 在取得同一 Session 操作顺序后核对最新持久版本。身份或版本不符返回 `conflict/session_resource_version_conflict`，不建立关闭栅栏，也不关闭已被重新接管的 Session。
 
 所有方法保留 [RuntimeService](../modules/service/runtime-service.tsp) 和 [SessionService](../modules/service/session-service.tsp) 的前置条件、成功保证和错误。`session/setConfig` 在原生接受后持久化 model/effort 到 spec 或 title 到 annotation，成功返回持久 Session 和分阶段 receipt；失败在 error.data.receipt 保留已有证据。新协议不新增 Session 删除或任意事件注入。
+
+## v7 Session 身份
+
+[SessionIdentityMethods](jsonrpc-session-v7.tsp) 定义 v7 的身份与生命周期方法。命名参数对象使用固定键，拒绝重复、未知键、旧别名、混合引用与显式空引用。创建使用顶层 `metadata` 与 `spec`，不接受初始输入或 `spec.archived`。读取、关闭、归档、取消归档统一使用 `sessionRef`；关闭可带 `precondition.resourceVersion`，归档可带 `force`。这五个方法成功时直接返回 Session。
+
+Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当前原生 ID 在 `status.agent.sessionId`，未知时省略。公共 Session 不暴露 UID、`status.sessionId`、`status.nativeId` 或私有恢复记录。两种引用的解析和永久名称规则见 [Session v7 身份](../modules/service/session.md#v7-session-身份与永久名称)。本节的字段定义不改变本文 v6 方法和握手合同。
 
 ## v6 可选扩展
 

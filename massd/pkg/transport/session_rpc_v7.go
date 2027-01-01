@@ -1,0 +1,148 @@
+package transport
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+)
+
+type sessionRefV7Params struct {
+	SessionRef json.RawMessage `json:"sessionRef"`
+}
+
+func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage) (rpcCall, bool, error) {
+	var call func(context.Context) (resource.Session, error)
+	switch method {
+	case "session/create":
+		session, err := decodeSessionV7Create(raw)
+		if err != nil {
+			return nil, true, err
+		}
+		call = func(ctx context.Context) (resource.Session, error) { return c.api.CreateSession(ctx, session) }
+	case "session/get", "session/unarchive":
+		var params sessionRefV7Params
+		if decodeFixedObject(raw, &params) != nil {
+			return nil, true, errInvalidRPCParams
+		}
+		ref, err := decodeSessionV7Ref(params.SessionRef)
+		if err != nil {
+			return nil, true, err
+		}
+		if method == "session/get" {
+			call = func(context.Context) (resource.Session, error) { return c.api.GetSession(ref) }
+		} else {
+			call = func(context.Context) (resource.Session, error) { return c.api.UnarchiveSession(ref) }
+		}
+	case "session/close":
+		var params struct {
+			sessionRefV7Params
+			Precondition json.RawMessage `json:"precondition"`
+		}
+		if decodeFixedObject(raw, &params) != nil {
+			return nil, true, errInvalidRPCParams
+		}
+		ref, err := decodeSessionV7Ref(params.SessionRef)
+		if err != nil {
+			return nil, true, err
+		}
+		var precondition *resource.SessionClosePrecondition
+		if len(params.Precondition) != 0 {
+			precondition = new(resource.SessionClosePrecondition)
+			if decodeFixedObject(&params.Precondition, precondition) != nil || precondition.ResourceVersion == "" {
+				return nil, true, errInvalidRPCParams
+			}
+		}
+		call = func(ctx context.Context) (resource.Session, error) {
+			return c.api.CloseSessionWithPrecondition(ctx, ref, precondition)
+		}
+	case "session/archive":
+		var params struct {
+			sessionRefV7Params
+			Force json.RawMessage `json:"force"`
+		}
+		if decodeFixedObject(raw, &params) != nil {
+			return nil, true, errInvalidRPCParams
+		}
+		ref, err := decodeSessionV7Ref(params.SessionRef)
+		if err != nil {
+			return nil, true, err
+		}
+		force, err := decodeOptionalValue[bool](params.Force)
+		if err != nil {
+			return nil, true, err
+		}
+		call = func(ctx context.Context) (resource.Session, error) {
+			return c.api.ArchiveSessionWithForce(ctx, ref, force != nil && *force)
+		}
+	default:
+		return nil, false, nil
+	}
+	return func(ctx context.Context) (any, error) {
+		session, err := call(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return rpcwire.NewSessionV7(session), nil
+	}, true, nil
+}
+
+func decodeSessionV7Ref(raw json.RawMessage) (resource.SessionRef, error) {
+	var fields struct {
+		Namespace json.RawMessage `json:"namespace"`
+		Name      json.RawMessage `json:"name"`
+		SessionID json.RawMessage `json:"sessionId"`
+	}
+	if decodeFixedObject(&raw, &fields) != nil {
+		return resource.SessionRef{}, errInvalidRPCParams
+	}
+	if len(fields.SessionID) != 0 {
+		nativeID, err := decodeNonemptyString(fields.SessionID)
+		if err != nil || resource.ValidateSessionID(nativeID) != nil || len(fields.Namespace) != 0 || len(fields.Name) != 0 {
+			return resource.SessionRef{}, errInvalidRPCParams
+		}
+		return resource.SessionRef{NativeID: nativeID}, nil
+	}
+	namespace, nsErr := decodeNonemptyString(fields.Namespace)
+	name, nameErr := decodeNonemptyString(fields.Name)
+	if nsErr != nil || nameErr != nil {
+		return resource.SessionRef{}, errInvalidRPCParams
+	}
+	return resource.SessionRef{Namespace: namespace, Name: name}, nil
+}
+
+func decodeSessionV7Create(raw *json.RawMessage) (resource.Session, error) {
+	var params struct {
+		Metadata json.RawMessage `json:"metadata"`
+		Spec     json.RawMessage `json:"spec"`
+	}
+	var metadataFields objectCreateMetadataRPC
+	var spec struct {
+		runtime.SessionSpec
+		RuntimeRef json.RawMessage `json:"runtimeRef"`
+	}
+	if decodeFixedObject(raw, &params) != nil || decodeFixedObject(&params.Metadata, &metadataFields) != nil ||
+		decodeFixedObject(&params.Spec, &spec) != nil {
+		return resource.Session{}, errInvalidRPCParams
+	}
+	metadata, err := decodeObjectMetadata(params.Metadata)
+	if err != nil {
+		return resource.Session{}, err
+	}
+	var ref rpcwire.SessionRuntimeRefV7
+	if decodeFixedObject(&spec.RuntimeRef, &ref) != nil || ref.Name == "" {
+		return resource.Session{}, errInvalidRPCParams
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(params.Spec, &fields) != nil || bytes.Equal(fields["config"], []byte("null")) ||
+		validateDisableNativeEvents(fields) != nil {
+		return resource.Session{}, errInvalidRPCParams
+	}
+	return resource.Session{
+		Metadata: metadata,
+		Spec:     resource.SessionSpec{SessionSpec: spec.SessionSpec, RuntimeRef: ref.Name},
+	}, nil
+}
