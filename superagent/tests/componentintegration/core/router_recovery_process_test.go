@@ -224,7 +224,7 @@ func TestRouterPreparationRetriesUnavailableResume(t *testing.T) {
 	process := fixture.Start()
 	original := corefixture.WaitBinding(t, process, "router", "", "ready")
 	delivered := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-outage"))
-	corefixture.WaitRouteStatus(t, process, delivered.EventID, "sent")
+	requireClaudeRouterDispatch(t, fixture, native, delivered.EventID, original)
 	require.Eventually(t, func() bool {
 		_, err := os.Stat(filepath.Join(project, massNativeID(t, mass, original.SessionID)+".jsonl"))
 		return err == nil
@@ -243,7 +243,7 @@ func TestRouterPreparationRetriesUnavailableResume(t *testing.T) {
 	require.Equal(t, original.ID, ready.ID)
 	require.Equal(t, original.SessionID, ready.SessionID)
 	require.Equal(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
-	corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
+	requireClaudeRouterDispatch(t, fixture, native, waiting.EventID, ready)
 	require.Equal(t, []string{massNativeID(t, mass, ready.SessionID)}, routerEventSessions(t, native, waiting.EventID))
 	require.Equal(t, []string{massNativeID(t, mass, ready.SessionID)}, routerEventSessions(t, native, delivered.EventID))
 }
@@ -267,7 +267,7 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	process := fixture.Start()
 	original := corefixture.WaitBinding(t, process, "router", "", "ready")
 	delivered := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-replacement"))
-	corefixture.WaitRouteStatus(t, process, delivered.EventID, "sent")
+	requireClaudeRouterDispatch(t, fixture, native, delivered.EventID, original)
 	transcript := filepath.Join(project, massNativeID(t, mass, original.SessionID)+".jsonl")
 	require.Eventually(t, func() bool {
 		_, err := os.Stat(transcript)
@@ -307,7 +307,7 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	holdResume.Store(false)
 	replacement := corefixture.WaitBinding(t, process, "router", "", "ready")
 	require.Equal(t, original.ID, replacement.PreviousSessionBindingID)
-	corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
+	requireClaudeRouterDispatch(t, fixture, native, waiting.EventID, replacement)
 	require.Equal(t, []string{massNativeID(t, mass, replacement.SessionID)}, routerEventSessions(t, native, waiting.EventID))
 	require.Empty(t, routerEventSessions(t, native, decided.EventID))
 	observation := corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, process, "internal-events/"+decided.EventID)
@@ -375,7 +375,7 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 			process := fixture.Start()
 			original := corefixture.WaitBinding(t, process, "router", "", "ready")
 			delivered := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-restart"))
-			corefixture.WaitRouteStatus(t, process, delivered.EventID, "sent")
+			requireClaudeRouterDispatch(t, fixture, native, delivered.EventID, original)
 			transcript := filepath.Join(project, massNativeID(t, mass, original.SessionID)+".jsonl")
 			require.Eventually(t, func() bool {
 				_, err := os.Stat(transcript)
@@ -446,7 +446,8 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 				require.Equal(t, released.Metadata.ResourceVersion, retired.Close.ResourceVersion)
 				require.NotEqual(t, stale.Metadata.ResourceVersion, retired.Close.ResourceVersion)
 			}
-			corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
+			requireClaudeRouterDispatch(t, fixture, native, waiting.EventID, ready)
+			corefixture.WaitRouteStatus(t, process, delivered.EventID, "sent")
 			require.Equal(t, []string{massNativeID(t, mass, ready.SessionID)}, routerEventSessions(t, native, waiting.EventID))
 			require.Equal(t, []string{massNativeID(t, mass, original.SessionID)}, routerEventSessions(t, native, delivered.EventID))
 		})
@@ -486,44 +487,94 @@ func TestRouterDecidedDuringUnsettledDispatchSurvivesRestart(t *testing.T) {
 }
 
 func TestRouterPreparationRetainsUnknownInput(t *testing.T) {
-	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
-	var drop atomic.Bool
-	drop.Store(true)
-	dropped := make(chan struct{}, 1)
-	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
-		return method == "session/prompt" && drop.Swap(false)
-	}, func() { dropped <- struct{}{} })
-	fixture, operatorFile := routerClaudeFixture(t, proxy, workspace)
-	gate := t.TempDir()
-	process := fixture.Start("SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
-	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
-	original := corefixture.WaitBinding(t, process, "router", "", "ready")
-	unknown := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-unknown-input"))
-	select {
-	case <-dropped:
-	case <-time.After(10 * time.Second):
-		t.Fatal("MASS did not return an input receipt to drop")
+	for _, scenario := range []struct {
+		name    string
+		replace bool
+	}{{name: "same verified target"}, {name: "replacement", replace: true}} {
+		t.Run(scenario.name, func(t *testing.T) {
+			endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
+			var drop atomic.Bool
+			drop.Store(true)
+			dropped := make(chan struct{}, 1)
+			proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
+				return method == "session/prompt" && drop.Swap(false)
+			}, func() { dropped <- struct{}{} })
+			fixture, operatorFile := routerClaudeFixture(t, proxy, workspace)
+			gate := t.TempDir()
+			process := fixture.Start("SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
+			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
+			original := corefixture.WaitBinding(t, process, "router", "", "ready")
+			unknown := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-unknown-input"))
+			select {
+			case <-dropped:
+			case <-time.After(10 * time.Second):
+				t.Fatal("MASS did not return an input receipt to drop")
+			}
+			waitWorkGate(t, gate, "internal_event_before_settlement")
+			lost := corefixture.WaitRouteStatus(t, process, unknown.EventID, "dispatching")
+			if !scenario.replace {
+				process.Stop(t, true)
+				process = fixture.Start()
+				ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+				require.Equal(t, original.ID, ready.ID)
+				requireClaudeRouterDispatch(t, fixture, native, unknown.EventID, original)
+				requirePromptRetrySettlement(t, issueRecoveryDB(t, fixture), unknown.EventID, original)
+				require.Len(t, corefixture.Bindings(t, process), 1)
+				process.Stop(t, true)
+				process = fixture.Start()
+				require.Equal(t, original.ID, corefixture.WaitBinding(t, process, "router", "", "ready").ID)
+				requireClaudeRouterDispatch(t, fixture, native, unknown.EventID, original)
+				return
+			}
+			waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-behind-unknown"))
+			corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
+			process.Stop(t, true)
+			stopRouterRuntime(t, mass, original)
+			require.NoError(t, os.Remove(filepath.Join(project, massNativeID(t, mass, original.SessionID)+".jsonl")))
+			process = fixture.Start()
+			ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+			require.Equal(t, original.ID, ready.PreviousSessionBindingID)
+			inspection := inspectRoleBinding(t, process, operatorFile, original.ID)
+			require.Equal(t, "revoked", inspection.SessionBinding.State)
+			require.Equal(t, "offline", inspection.SessionState)
+			lost.Status = "superseded"
+			require.Equal(t, lost, corefixture.WaitRouteStatus(t, process, unknown.EventID, "superseded"))
+			requireClaudeRouterDispatch(t, fixture, native, waiting.EventID, ready)
+			require.Equal(t, []string{massNativeID(t, mass, original.SessionID)}, routerEventSessions(t, native, unknown.EventID))
+			require.Equal(t, []string{massNativeID(t, mass, ready.SessionID)}, routerEventSessions(t, native, waiting.EventID))
+			require.Len(t, corefixture.Bindings(t, process), 2)
+		})
 	}
-	waitWorkGate(t, gate, "internal_event_before_settlement")
-	lost := corefixture.WaitRouteStatus(t, process, unknown.EventID, "dispatching")
-	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-behind-unknown"))
-	pending := corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
-	process.Stop(t, true)
-	stopRouterRuntime(t, mass, original)
-	require.NoError(t, os.Remove(filepath.Join(project, massNativeID(t, mass, original.SessionID)+".jsonl")))
-	process = fixture.Start()
-	ready := corefixture.WaitBinding(t, process, "router", "", "ready")
-	require.Equal(t, original.ID, ready.PreviousSessionBindingID)
-	inspection := inspectRoleBinding(t, process, operatorFile, original.ID)
-	require.Equal(t, "revoked", inspection.SessionBinding.State)
-	require.Equal(t, "offline", inspection.SessionState)
-	lost.Status = "superseded"
-	require.Equal(t, lost, corefixture.WaitRouteStatus(t, process, unknown.EventID, "superseded"))
-	require.Equal(t, "pending", pending.Status)
-	corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
-	require.Equal(t, []string{massNativeID(t, mass, original.SessionID)}, routerEventSessions(t, native, unknown.EventID))
-	require.Equal(t, []string{massNativeID(t, mass, ready.SessionID)}, routerEventSessions(t, native, waiting.EventID))
-	require.Len(t, corefixture.Bindings(t, process), 2)
+}
+
+func requireClaudeRouterDispatch(t *testing.T, fixture *corefixture.Fixture, native, eventID string, binding sessionpkg.SessionBinding) {
+	t.Helper()
+	db := issueRecoveryDB(t, fixture)
+	var status, promptID, target, stableKey, outcome, reason string
+	var sentAt *string
+	var sent, accepted *bool
+	var attempts int
+	require.Eventually(t, func() bool {
+		err := db.QueryRowContext(t.Context(), `SELECT delivery_status, sent_at, json_array_length(attempts),
+ coalesce(attempts->>'$[#-1].promptId',''), coalesce(attempts->>'$[#-1].sessionId',''),
+ coalesce(attempts->>'$[#-1].sessionUid',''),
+ coalesce(attempts->>'$[#-1].outcome',''), coalesce(attempts->>'$[#-1].errorReason',''),
+ attempts->>'$[#-1].acceptance.sent', attempts->>'$[#-1].acceptance.nativeAccepted'
+ FROM internal_events WHERE event_id=?`, eventID).Scan(&status, &sentAt, &attempts, &promptID, &target, &stableKey, &outcome, &reason, &sent, &accepted)
+		require.NoError(t, err)
+		return status == "sent" && len(routerEventSessions(t, native, eventID)) != 0
+	}, 15*time.Second, 50*time.Millisecond)
+	require.NotNil(t, sentAt)
+	require.Positive(t, attempts)
+	require.NotEmpty(t, promptID)
+	require.Equal(t, binding.SessionID, target)
+	require.Equal(t, binding.Namespace+"/"+binding.Name, stableKey)
+	require.NotEqual(t, target, stableKey)
+	require.Equal(t, "delivered", outcome)
+	require.Empty(t, reason)
+	require.Equal(t, new(true), sent)
+	require.Nil(t, accepted)
+	require.Equal(t, []string{binding.SessionID}, routerEventSessions(t, native, eventID))
 }
 
 func TestRouterPreparationResumesUnknownOwner(t *testing.T) {

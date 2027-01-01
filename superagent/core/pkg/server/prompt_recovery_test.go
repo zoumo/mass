@@ -29,6 +29,8 @@ func TestPromptRecoveryRequiresOriginalTarget(t *testing.T) {
 		func(attempt *eventAttempt) { attempt.InputHash = "" },
 		func(attempt *eventAttempt) { attempt.DeferredBy = "new-work" },
 		func(attempt *eventAttempt) { attempt.ErrorReason = "prompt_acceptance_unconfirmed" },
+		func(attempt *eventAttempt) { attempt.ErrorReason = promptSendUnconfirmed },
+		func(attempt *eventAttempt) { attempt.RetryApproved = true },
 	} {
 		changed := original
 		edit(&changed)
@@ -54,22 +56,36 @@ func TestOperatorRetryRequiresCurrentBindingGeneration(t *testing.T) {
 
 func TestPromptRecoveryDoesNotSettleUnknown(t *testing.T) {
 	attempt := sessionpkg.Attempt{ID: "dispatch-attempt", PromptID: "original-prompt"}
-	rejection := &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
+	noResponse := &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
+	unverified := &runtime.OperationError{Code: "outcome_unknown", Reason: "input_unverified"}
+	written := rpcwire.PromptReceipt{PromptID: attempt.PromptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}}
+	accepted := rpcwire.PromptReceipt{PromptID: attempt.PromptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}}
 	for _, test := range []struct {
-		name    string
-		receipt rpcwire.PromptReceipt
-		err     error
+		name     string
+		receipt  rpcwire.PromptReceipt
+		err      error
+		rejected bool
 	}{
-		{name: "no receipt", err: rejection},
-		{name: "unknown acceptance", receipt: rpcwire.PromptReceipt{PromptID: attempt.PromptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}}},
+		{name: "no receipt", err: noResponse},
+		{name: "unknown error with write evidence", receipt: written, err: unverified},
+		{name: "failure with accepted evidence", receipt: accepted, err: unverified},
+		{name: "unknown write", receipt: rpcwire.PromptReceipt{PromptID: attempt.PromptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceUnknown, Accepted: rpcwire.EvidenceYes}}},
+		{name: "missing receipt evidence", receipt: rpcwire.PromptReceipt{PromptID: attempt.PromptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes}}},
+		{name: "rejected", receipt: rpcwire.PromptReceipt{PromptID: attempt.PromptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceNo}}, rejected: true},
 		{name: "other prompt", receipt: rpcwire.PromptReceipt{PromptID: "other-prompt", Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			settled := classifyPromptAttempt(attempt, test.receipt, test.err)
 			require.NotEqual(t, "delivered", settled.Status)
-			require.NotEmpty(t, settled.ObservationGap)
+			require.Equal(t, acceptance(test.receipt.Evidence), settled.Acceptance)
+			if !test.rejected {
+				require.NotEmpty(t, settled.ObservationGap)
+			}
 		})
 	}
-	accepted := rpcwire.PromptReceipt{PromptID: attempt.PromptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}}
 	require.Equal(t, "delivered", classifyPromptAttempt(attempt, accepted, nil).Status)
+	settled := classifyPromptAttempt(attempt, written, nil)
+	require.Equal(t, "delivered", settled.Status)
+	require.Equal(t, new(true), settled.Acceptance.Sent)
+	require.Nil(t, settled.Acceptance.NativeAccepted)
 }

@@ -188,13 +188,14 @@ func promptRequiresResume(receipt rpcwire.PromptReceipt, err error) bool {
 
 func classifyPromptAttempt(a sessionpkg.Attempt, receipt rpcwire.PromptReceipt, err error) sessionpkg.Attempt {
 	result := ""
-	if err == nil && receipt.PromptID != "" && receipt.PromptID == a.PromptID &&
-		receipt.Evidence.Sent == rpcwire.EvidenceYes && receipt.Evidence.Accepted == rpcwire.EvidenceYes {
+	if err == nil && confirmedPromptSend(a.PromptID, receipt) {
 		result = "applied"
 	}
 	evidence := acceptance(receipt.Evidence)
 	a = sessionpkg.ClassifyAttempt(a, evidence, result, true, err)
-	if a.ErrorCode == "conflict" && !promptRequiresResume(receipt, err) && a.ErrorReason != "input_in_flight" &&
+	if a.ErrorReason == promptSendUnconfirmed {
+		a.Status, a.ObservationGap = "blocked_unknown", "missing_submission_evidence"
+	} else if a.ErrorCode == "conflict" && !promptRequiresResume(receipt, err) && a.ErrorReason != "input_in_flight" &&
 		a.ErrorReason != "session_delivery_overloaded" && (evidence.Sent == nil || *evidence.Sent) {
 		a.Status, a.ObservationGap = "blocked_unknown", "missing_submission_evidence"
 	}

@@ -658,16 +658,20 @@ uncertain attempts can return a current event to the queue. Unknown work does no
 block independent input. After a lost response, Core can retry the Prompt
 without an evidence query, using the same Prompt ID and input only when the
 permanent name, native target, binding generation and start event still match.
-Only a matching receipt with both `sent` and `accepted` set to `yes` confirms
-delivery. An explicit unconfirmed acceptance remains unsettled. Missing
+Only a matching successful Prompt result with `sent: yes` and no explicit
+rejection confirms sending. `accepted: unknown` remains unknown; this does
+not confirm native acceptance or execution. A Prompt error or missing receipt
+cannot settle the event even if partial evidence shows a complete write. Missing
 deduplication evidence may allow an additional input. A missing or zero binding
 generation is historical evidence, not authority to retry.
 
 For Issues and Tickets, when later input settles or becomes obsolete, its
 deferral is removed. An [Operator retry](../api/core.md#operator-reconciliation)
-can explicitly enable same-Session replay of context supplements, or replay of
-a Router attempt on the verified binding. Inspect the original input and its
-effects before approving a retry. Replacement retains uncertain
+can explicitly enable same-Session replay of context supplements or Router
+input on the verified binding. This starts a new Prompt ID; retrying the
+original Prompt ID instead can only reuse the recorded result or preserve its
+uncertainty. Inspect the original input and its effects before approving a
+retry. Replacement retains uncertain
 attempts as evidence and does not send them as work to the successor. A successor
 cannot use a history-only `triggerEventId` to authorize a new Role MCP
 mutation. For operations keyed to the binding, Core rejects resubmission

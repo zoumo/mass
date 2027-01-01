@@ -55,6 +55,7 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	accept := func(id string) {
 		t.Helper()
 		call := peer.next(t, "turn/start")
+		require.Equal(t, peer.nativeID(t, router.SessionID), call.session)
 		decodeInternalBatch(t, call, id)
 		call.answer <- nativeSubmitAnswer{complete: true}
 	}
@@ -85,6 +86,15 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	require.Equal(t, "completed", original.Status)
 	accept(first)
 	corefixture.WaitRouteStatus(t, p, first, "sent")
+	var originalPrompt, retryPrompt string
+	var attemptCount int
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT attempts->>'$[0].promptId',
+ attempts->>'$[1].promptId', json_array_length(attempts) FROM internal_events WHERE event_id=?`,
+		first).Scan(&originalPrompt, &retryPrompt, &attemptCount))
+	require.Equal(t, 2, attemptCount)
+	require.NotEmpty(t, originalPrompt)
+	require.NotEmpty(t, retryPrompt)
+	require.NotEqual(t, originalPrompt, retryPrompt)
 	for range 2 {
 		p.Stop(t, true)
 		p = f.Start()

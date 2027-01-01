@@ -16,6 +16,8 @@ import (
 
 type coreMASS struct{ *client.Client }
 
+const promptSendUnconfirmed = "prompt_send_unconfirmed"
+
 func sessionSnapshot(snapshot rpcwire.SessionV7) resource.Session {
 	meta, spec, status := snapshot.Metadata, snapshot.Spec, snapshot.Status
 	session := resource.Session{
@@ -134,10 +136,15 @@ func (c *coreMASS) prompt(ctx context.Context, snapshot resource.Session, input 
 		Namespace: ref.Namespace, Name: ref.Name,
 		Agent: rpcwire.SessionAgentV7{RuntimeRef: rpcwire.RuntimeRef{Name: snapshot.Spec.RuntimeRef}, SessionID: snapshot.Status.NativeID},
 	})
-	if err == nil && (receipt.Evidence.Sent != rpcwire.EvidenceYes || receipt.Evidence.Accepted != rpcwire.EvidenceYes) {
-		err = &runtime.OperationError{Code: "outcome_unknown", Reason: "prompt_acceptance_unconfirmed", Message: "Prompt acceptance could not be confirmed"}
+	if err == nil && !confirmedPromptSend(input.InputID, receipt) {
+		err = &runtime.OperationError{Code: "outcome_unknown", Reason: promptSendUnconfirmed, Message: "Prompt delivery could not be confirmed"}
 	}
 	return receipt, err
+}
+
+func confirmedPromptSend(promptID string, receipt rpcwire.PromptReceipt) bool {
+	return promptID != "" && receipt.PromptID == promptID && receipt.Evidence.Sent == rpcwire.EvidenceYes &&
+		(receipt.Evidence.Accepted == rpcwire.EvidenceYes || receipt.Evidence.Accepted == rpcwire.EvidenceUnknown)
 }
 
 func acceptance(evidence rpcwire.DispatchEvidence) runtime.Acceptance {

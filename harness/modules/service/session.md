@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T21:22:32+08:00"
+  at: "2027-01-02T01:56:15+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -87,7 +87,7 @@ SDK 自愈期间保留原对象、来源和订阅，不生成 recovering 状态�
 
 可能产生 SDK 补录的输入与原生事件共享同一 Session 的正常交付预算。无可保留的容量时，Service 在记录新意图和原生派发前返回 `resource_exhausted/session_delivery_backpressure`，输入明确未发送；已登记输入仍按原 ID 回读。已接纳输入使用保留容量交付补录，不占排空关闭的预留区。
 
-Core 严格按已绑定 S、原生目标、配置代次、内部尝试 ID 及实际接纳证据结算批次。摘要只验证原话一致性，外部同文、无主旧项、补录、注入或包装都不能确认该尝试或触发重发。
+Core 按永久名称、当前原生目标、绑定代次及 Prompt ID 核对尝试。[独立 Prompt](#v7-prompt-去重与恢复) 的匹配成功响应报告 `sent: yes`，且未报告明确拒绝时，可将批次标记为已写出；`accepted: unknown` 仍不表示原生已接纳或完成工作。错误、丢失或不匹配的回执不得结算为已写出。摘要只验证原话一致性；外部同文、无主旧项、补录、注入或包装均不能作为该次 Prompt 的发送证据，也不能授权重新派发。
 
 ### v7 Prompt 去重与恢复
 

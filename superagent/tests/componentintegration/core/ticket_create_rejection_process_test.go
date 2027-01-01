@@ -238,18 +238,22 @@ func TestTicketCreateHandoffPreservesUnconfirmedWriter(t *testing.T) {
 			workA := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.TicketLifecycle("dispatch-a", draft.Ticket))
 			path := "session-bindings/" + draft.Ticket.CurrentSessionBindingID
 			var old resource.Session
+			var originalRef resource.SessionRef
 			if scenario == "late-receipt" {
 				select {
 				case old = <-gate.created:
 				case <-time.After(7 * time.Second):
 					t.Fatal("missing held creation receipt")
 				}
+				originalRef = resource.SessionRef{Namespace: old.Metadata.Namespace, Name: old.Metadata.Name}
 				observeFixtureState(t, boundary, sessionpkg.SessionBinding{
 					SessionID: old.Status.NativeID, Namespace: old.Metadata.Namespace, Name: old.Metadata.Name,
 				}, "running")
 				pending := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, path)
 				require.Empty(t, pending.SessionID)
 			} else {
+				pending := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, path)
+				originalRef = resource.SessionRef{Namespace: pending.Namespace, Name: pending.Name}
 				latestError := "session_prepare_outcome_unknown:create_outcome_unconfirmed"
 				if scenario == "unknown-then-rejected" {
 					latestError = "session_prepare_not_found:"
@@ -261,6 +265,8 @@ func TestTicketCreateHandoffPreservesUnconfirmedWriter(t *testing.T) {
 					assert.Empty(collect, pending.SessionID)
 				}, 7*time.Second, 25*time.Millisecond)
 			}
+			require.NotEmpty(t, originalRef.Namespace)
+			require.NotEmpty(t, originalRef.Name)
 			canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-a", workA.Ticket))
 			workB := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", corefixture.TicketLifecycle("dispatch-b", canceled.Ticket))
 			require.Equal(t, "active", workB.Ticket.Status)
@@ -278,7 +284,8 @@ func TestTicketCreateHandoffPreservesUnconfirmedWriter(t *testing.T) {
 				assert.Equal(collect, "pending", blocked.State)
 				assert.True(collect, blocked.HandoffPending)
 				assert.Contains(collect, blocked.LastError, "session_writer_unconfirmed")
-				assert.Equal(collect, old.Metadata.Namespace+"/"+old.Metadata.Name, blocked.Namespace+"/"+blocked.Name)
+				assert.Equal(collect, originalRef.Namespace, blocked.Namespace)
+				assert.Equal(collect, originalRef.Name, blocked.Name)
 				assert.Equal(collect, workB.NotificationEventID, blocked.StartEventID)
 			}, 7*time.Second, 25*time.Millisecond)
 			require.Equal(t, attempts, gate.attempts.Load(), "handoff must not start another Create")
