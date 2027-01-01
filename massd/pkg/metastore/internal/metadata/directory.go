@@ -253,7 +253,15 @@ func (s *Store) DeleteRuntime(name, version string) error {
 
 func sessionReferencesRuntime(session resource.Session, name string) bool {
 	_, saved := session.Recovery.Previous[name]
-	return session.Spec.RuntimeRef == name || saved
+	if session.Spec.RuntimeRef == name || saved {
+		return true
+	}
+	for _, target := range session.Recovery.Retired {
+		if target.RuntimeRef == name && !target.ReleaseConfirmed {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) DeleteSession(ref resource.SessionRef, version string) error {

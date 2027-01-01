@@ -95,7 +95,7 @@ func TestSessionHandoffRejectsExitBetweenReturnPrecheckAndCommit(t *testing.T) {
 	svc.mu.Lock()
 	eligibleBeforeExit := canReactivateHandoffLane(old, native.SessionID)
 	old.processExited = true
-	_, _, err := svc.commitHandoff(ref, target, options, run, old, nil, native, old.session.Spec.SessionSpec, events.Idle, resource.HandoffHistory{}, 0)
+	_, _, err := svc.commitHandoff(ref, target, options, run, old, nil, native, old.session.Spec.SessionSpec, events.Idle, resource.HandoffHistory{}, 0, false)
 	svc.mu.Unlock()
 	require.True(t, eligibleBeforeExit)
 	require.ErrorContains(t, err, "handoff_target_conflict")
@@ -489,7 +489,8 @@ func TestSessionHandoffFiltersAcceptedPrivateJournalQuote(t *testing.T) {
 	require.NoError(t, err)
 	last, err := svc.history.ReadCommitted(id, tail)
 	require.NoError(t, err)
-	prefix := svc.handoffPrefixFor(session, "another-native", resource.HandoffHistory{Through: tail, EndEventID: last.EventID})
+	prefix, err := svc.handoffPrefixFor(session, "another-native", resource.HandoffHistory{Through: tail, EndEventID: last.EventID})
+	require.NoError(t, err)
 	require.Contains(t, prefix, "Finish the remaining step")
 	require.NotContains(t, prefix, "SYNTHETIC_JOURNAL_CREDENTIAL")
 	require.NotContains(t, prefix, "SYNTHETIC_UNAPPROVED_QUOTE")

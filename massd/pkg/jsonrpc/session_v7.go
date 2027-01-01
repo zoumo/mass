@@ -16,6 +16,11 @@ type SessionV7 struct {
 	Status   SessionStatusV7   `json:"status"`
 }
 
+type SessionHandoffV7 struct {
+	Session  SessionV7                 `json:"session"`
+	Warnings []resource.SessionWarning `json:"warnings,omitempty"`
+}
+
 type SessionMetadataV7 struct {
 	Namespace       string            `json:"namespace"`
 	Name            string            `json:"name"`

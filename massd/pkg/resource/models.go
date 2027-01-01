@@ -181,15 +181,23 @@ type Session struct {
 }
 
 type SessionRecovery struct {
-	ImportPending     bool                         `json:"importPending,omitempty"`
-	RuntimeUID        string                       `json:"runtimeUid"`
-	LocalCwd          string                       `json:"localCwd,omitempty"`
-	RuntimeGeneration uint64                       `json:"runtimeGeneration,omitempty"`
-	Anchor            *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
-	InputJournalHead  string                       `json:"inputJournalHead,omitempty"`
-	Route             uint64                       `json:"route,omitempty"`
-	Previous          map[string]SessionTarget     `json:"previous,omitempty"`
-	HandoffHistory    HandoffHistory               `json:"handoffHistory,omitzero"`
+	ImportPending     bool                            `json:"importPending,omitempty"`
+	RuntimeUID        string                          `json:"runtimeUid"`
+	LocalCwd          string                          `json:"localCwd,omitempty"`
+	RuntimeGeneration uint64                          `json:"runtimeGeneration,omitempty"`
+	Anchor            *agent.HistoryCoverageAnchor    `json:"anchor,omitempty"`
+	InputJournalHead  string                          `json:"inputJournalHead,omitempty"`
+	Route             uint64                          `json:"route,omitempty"`
+	Previous          map[string]SessionTarget        `json:"previous,omitempty"`
+	Retired           map[uint64]RetiredSessionTarget `json:"retired,omitempty"`
+	HandoffHistory    HandoffHistory                  `json:"handoffHistory,omitzero"`
+}
+
+type RetiredSessionTarget struct {
+	RuntimeRef       string `json:"runtimeRef"`
+	RuntimeUID       string `json:"runtimeUid"`
+	NativeID         string `json:"nativeId"`
+	ReleaseConfirmed bool   `json:"releaseConfirmed,omitempty"`
 }
 
 type SessionTarget struct {
@@ -206,6 +214,7 @@ type HandoffHistory struct {
 	After      uint64 `json:"after"`
 	Through    uint64 `json:"through"`
 	EndEventID string `json:"endEventId,omitempty"`
+	AttemptID  string `json:"attemptId,omitempty"`
 }
 
 type SessionHandoffTarget struct {

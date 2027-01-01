@@ -143,10 +143,7 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 			}
 		}
 	}
-	for _, lane := range run.lanes {
-		if lane.binding != binding {
-			continue
-		}
+	if lane := run.laneForBinding(binding); lane != nil {
 		lane.err = errors.Join(lane.err, cause)
 		s.invalidateIdleLocked(lane)
 		flushUsage := s.detachUsageLocked(lane)
@@ -188,12 +185,24 @@ func (run *runBinding) retained() *retainedDelivery {
 			return lane.binding.blocked
 		}
 	}
+	for binding := range run.retired {
+		if binding.blocked != nil {
+			return binding.blocked
+		}
+	}
 	for _, op := range run.pending {
 		if op.binding != nil && op.binding.blocked != nil {
 			return op.binding.blocked
 		}
 	}
 	return nil
+}
+
+func (run *runBinding) laneForBinding(binding *sessionBinding) *lane {
+	if lane := run.lanes[binding.sessionID]; lane != nil && lane.binding == binding {
+		return lane
+	}
+	return run.retired[binding]
 }
 
 func (binding *sessionBinding) pauseLocked(entry delivery, owner *lane, op *opening) *retainedDelivery {

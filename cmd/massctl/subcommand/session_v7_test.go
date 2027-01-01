@@ -45,6 +45,11 @@ func TestSessionV7CLISequencesLifecycleAndPrompt(t *testing.T) {
 			args:   []string{"resume", "review", "-n", "demo"},
 			params: `{"sessionRef":{"namespace":"demo","name":"review"}}`,
 		},
+		{
+			name: "handoff by native ID without prompt", method: "session/handoff",
+			args:   []string{"handoff", "previous", "--to", "agent"},
+			params: `{"sessionRef":{"sessionId":"previous"},"target":{"runtimeRef":{"name":"agent"}}}`,
+		},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			type request struct {
@@ -53,6 +58,7 @@ func TestSessionV7CLISequencesLifecycleAndPrompt(t *testing.T) {
 				Params json.RawMessage `json:"params"`
 			}
 			const session = `{"metadata":{"namespace":"demo","name":"review","createdAt":"2027-01-01T00:00:00Z","resourceVersion":"ready","generation":1},"spec":{"cwd":"/remote","archived":false,"runtimeRef":{"name":"agent"}},"status":{"state":"idle","agent":{"sessionId":"original","runtimeRef":{"name":"agent"}}}}`
+			const handoff = `{"session":` + session + `,"warnings":[{"code":"source_cleanup_unconfirmed","message":"Previous target remains reserved"}]}`
 			requests := make(chan request, 8)
 			peer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
 				upgrader := websocket.Upgrader{}
@@ -79,6 +85,8 @@ func TestSessionV7CLISequencesLifecycleAndPrompt(t *testing.T) {
 						}
 					case "session/create", "session/resume":
 						reply["result"] = json.RawMessage(session)
+					case "session/handoff":
+						reply["result"] = json.RawMessage(handoff)
 					case "session/prompt":
 						if scenario.rejected {
 							reply["error"] = rpcwire.RPCError{
@@ -114,11 +122,20 @@ func TestSessionV7CLISequencesLifecycleAndPrompt(t *testing.T) {
 				require.Contains(t, diagnostics.String(), `"evidence":{"sent":"no","accepted":"unknown"}`)
 			} else if scenario.prompt {
 				require.Contains(t, diagnostics.String(), `"promptId":"fixed","evidence":{"sent":"yes","accepted":"yes"}`)
+			} else if scenario.method == "session/handoff" {
+				require.Contains(t, diagnostics.String(), "source_cleanup_unconfirmed")
 			} else {
 				require.Empty(t, diagnostics.String())
 			}
 			require.Equal(t, wantExit, exit, diagnostics.String())
-			require.JSONEq(t, session, out.String())
+			if scenario.method == "session/handoff" {
+				require.JSONEq(t, handoff, out.String())
+				for _, flags := range [][]string{{"--without-history"}, {"--text", "do not send"}, {"--input-id", "old"}} {
+					require.NotZero(t, (&options{v7: true}).run(t.Context(), append(argv, flags...), nil, &bytes.Buffer{}, &bytes.Buffer{}))
+				}
+			} else {
+				require.JSONEq(t, session, out.String())
+			}
 			require.Len(t, requests, calls)
 			lifecycle := <-requests
 			require.Equal(t, scenario.method, lifecycle.Method)

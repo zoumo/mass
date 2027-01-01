@@ -51,6 +51,9 @@ func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage
 		call = func(ctx context.Context) (resource.Session, error) {
 			return c.api.ResumeSessionV7(ctx, ref, options)
 		}
+	case "session/handoff":
+		handoff, err := c.prepareHandoffV7Call(raw)
+		return handoff, true, err
 	case "session/get", "session/unarchive":
 		var params sessionRefV7Params
 		if decodeFixedObject(raw, &params) != nil {
@@ -116,6 +119,39 @@ func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage
 		}
 		return rpcwire.NewSessionV7(session), nil
 	}, true, nil
+}
+
+func (c *rpcConnection) prepareHandoffV7Call(raw *json.RawMessage) (rpcCall, error) {
+	var params struct {
+		sessionRefV7Params
+		Target json.RawMessage `json:"target"`
+	}
+	var target struct {
+		RuntimeRef rpcwire.RuntimeRef `json:"runtimeRef"`
+		Model      json.RawMessage    `json:"model"`
+		Effort     json.RawMessage    `json:"effort"`
+	}
+	if decodeFixedObject(raw, &params) != nil || decodeFixedObject(&params.Target, &target) != nil ||
+		target.RuntimeRef.Name == "" {
+		return nil, errInvalidRPCParams
+	}
+	ref, err := decodeSessionV7Ref(params.SessionRef)
+	if err != nil {
+		return nil, err
+	}
+	model, modelErr := decodeOptionalString(target.Model, true)
+	effort, effortErr := decodeOptionalString(target.Effort, true)
+	if modelErr != nil || effortErr != nil {
+		return nil, errInvalidRPCParams
+	}
+	options := resource.SessionHandoffTarget{RuntimeRef: target.RuntimeRef.Name, Model: model, Effort: effort}
+	return func(ctx context.Context) (any, error) {
+		result, err := c.api.HandoffSessionV7(ctx, ref, options)
+		if err != nil {
+			return nil, err
+		}
+		return rpcwire.SessionHandoffV7{Session: rpcwire.NewSessionV7(result.Session), Warnings: result.Warnings}, nil
+	}, nil
 }
 
 func decodeSessionV7Resume(raw *json.RawMessage) (resource.SessionRef, resource.SessionResumeV7, error) {
