@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { queryObjects } from 'node:v8'
-import { conversationRows, mergeEvents, recordKey, SessionHistory } from '../src/observe/session-chat/protocol.ts'
+import { conversationRows, liveSession, mergeEvents, recordKey, SessionHistory } from '../src/observe/session-chat/protocol.ts'
 
 const transcriptURL = new URL('../src/observe/session-chat/transcript.ts', import.meta.url)
 const transcriptImports = registerHooks({
@@ -13,10 +13,15 @@ const transcriptImports = registerHooks({
 const { transcript, appendReplyChunks, renderReplyChunks } = await import(transcriptURL.href)
 transcriptImports.deregister()
 
-const original = {
-  eventId: 'a1', sessionId: 'session', itemId: 'item', type: 'agent.message',
+const sessionRef = { namespace: 'demo', name: 'permanent-chat' }
+const previousAgent = { runtimeName: 'codex-runtime', sessionId: 'previous-native-thread' }
+const currentAgent = { runtimeName: 'codex-runtime', sessionId: 'current-native-thread' }
+const observation = { sessionRef, time: '2026-12-13T09:00:00Z' }
+const message = {
+  ...observation, eventId: 'a1', itemId: 'item', type: 'agent.message',
   payload: { messageId: 'reply', content: [{ type: 'text', text: 'original' }] },
 }
+const original = { ...message, agent: previousAgent }
 const revision = { ...original, eventId: 'a2', payload: { messageId: 'reply', content: [] } }
 const following = { ...original, eventId: 'b', itemId: 'other', payload: { messageId: 'other' } }
 
@@ -257,12 +262,63 @@ test('Separate sources are visible before prompt projection', () => {
 })
 
 test('A revision replaces the whole record at its first position, even after an old retry', () => {
-  const otherSession = { ...original, eventId: 'c', sessionId: 'another' }
+  const otherSession = { ...original, eventId: 'c', sessionRef: { ...sessionRef, name: 'another-chat' } }
   const thinking = { ...original, eventId: 'd', type: 'agent.thinking' }
   const rows = mergeEvents([original, following], [revision, otherSession, thinking, original])
   assert.deepEqual(rows, [revision, following, otherSession, thinking])
   assert.equal(conversationRows(rows).length, 4)
 })
+
+test('History and live keep identical item IDs separate across native origins and stable refs', () => {
+  const history = new SessionHistory()
+  const current = { ...original, eventId: 'current', agent: currentAgent }
+  const otherNamespace = { ...current, eventId: 'other-namespace', sessionRef: { ...sessionRef, namespace: 'other' } }
+  const withoutOrigin = { ...message, eventId: 'without-origin' }
+  const delta = { ...current, eventId: 'current-delta', itemId: 'current-delta', type: 'agent.message_chunk' }
+  history.page([original, withoutOrigin])
+  history.chunk(delta)
+  history.receive(otherNamespace)
+  history.receive(current)
+  const events = history.page([original, revision, otherNamespace, current])
+  assert.deepEqual(events, [revision, withoutOrigin, otherNamespace, current])
+  assert.deepEqual(conversationRows(mergeEvents(events, [delta]), history.targets),
+    [[revision], [withoutOrigin], [otherNamespace], [current, delta]])
+})
+
+for (const [field, wrongRef] of [
+  ['namespace', { ...sessionRef, namespace: 'other' }],
+  ['name', { ...sessionRef, name: currentAgent.sessionId }],
+]) {
+  test(`Chat accepts old native origin but rejects the wrong stable ${field} in history and live`, async t => {
+    const binding = { ...sessionRef, id: 'chat-binding', role: 'ticket', ownerId: 'owner', generation: 2,
+      sessionId: currentAgent.sessionId, state: 'ready' }
+    const live = { ...original, eventId: 'live', agent: currentAgent }
+    const wrong = { ...live, eventId: 'wrong', sessionRef: wrongRef }
+    let historyEvents = [original]
+    const frames = [
+      { kind: 'connected', state: 'idle' },
+      { kind: 'event', event: live },
+      { kind: 'event', event: wrong },
+      { kind: 'event', event: { ...live, eventId: 'after-wrong' } },
+    ]
+    const fetch = t.mock.method(globalThis, 'fetch', async url => {
+      if (url.endsWith('/history?order=desc')) return Response.json({ events: historyEvents })
+      assert.ok(url.endsWith('/chat/live'))
+      return new Response(frames.map(frame => JSON.stringify(frame) + '\n').join(''))
+    })
+    const received = []
+    const ended = Promise.withResolvers()
+    const chat = liveSession(binding, event => received.push(event), ended.resolve)
+    t.after(() => chat.close())
+    assert.deepEqual((await chat.history('desc')).events, [original])
+    historyEvents = [original, wrong]
+    await assert.rejects(chat.history('desc'), /历史包含其他 Session 的事件/)
+    assert.equal(await chat.connect(), 'idle')
+    assert.match(await ended.promise, /收到其他 Session 的事件/)
+    assert.deepEqual(received, [live])
+    assert.equal(fetch.mock.callCount(), 3)
+  })
+}
 
 for (const prepend of [false, true]) {
   test(`After reconnect the ${prepend ? 'older' : 'initial'} page supersedes pending live data and survives retries`, () => {
@@ -353,8 +409,9 @@ test('Tool call and result share an item but only toolCallId links their activit
 
 test('SessionHistory.refresh updates earliest loaded page in place across 3+ pages without breaking older prepends', () => {
   const make = (n, ver = 'v1') => ({
+    ...observation,
+    agent: previousAgent,
     eventId: `evt-${n}-${ver}`,
-    sessionId: 'session',
     itemId: `item-${n}`,
     type: n % 2 === 1 ? 'user.message' : 'agent.message',
     payload: { messageId: `msg-${n}`, content: [{ type: 'text', text: `msg ${n} ${ver}` }] },
@@ -408,8 +465,13 @@ test('SessionHistory.refresh does not roll back a live delivery received while r
 })
 
 test('Source isolates identical Item IDs and unscoped events during replay', () => {
-  const events = [root, child, { claude: { agentId: 'T1', parentToolUseId: 'tool' } }, undefined]
-    .map((_meta, index) => ({ ...original, eventId: String(index), _meta }))
+  const events = [
+    { ...original, _meta: root },
+    { ...original, _meta: child },
+    { ...original, agent: { runtimeName: 'claude-runtime', sessionId: 'claude-native-thread' },
+      _meta: { claude: { agentId: 'T1', parentToolUseId: 'tool' } } },
+    message,
+  ].map((event, index) => ({ ...event, eventId: String(index) }))
   assert.deepEqual(mergeEvents(events, events), events)
   assert.deepEqual(conversationRows(events), events.map(event => [event]))
 })
