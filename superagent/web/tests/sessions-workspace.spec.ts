@@ -576,7 +576,7 @@ test('Dormant Session history wraps sent Markdown at two thirds of the transcrip
     { id: 'short', type: 'user.message', text: '收到' },
     { id: 'a', type: 'agent.message', text: answer },
     { id: 'q', type: 'user.message', text: question },
-  ].map(item => ({ ...item, itemId: item.id, messageId: item.id, at: archived.activityAt }))
+  ].map(item => ({ ...item, sessionRef: { namespace: archived.namespace, name: archived.name }, itemId: item.id, messageId: item.id, at: archived.activityAt }))
   await page.route(`**${bindingPath(archived.id)}/history?*`, route => route.fulfill({ json: { events } }))
   await page.goto(sessionHref(archived.id))
   const reply = page.locator('.sc-response')

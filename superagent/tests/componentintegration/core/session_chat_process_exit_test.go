@@ -19,7 +19,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -94,11 +93,11 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		}, 5*time.Second, 10*time.Millisecond)
 	}
 	path := "/apis/core/v1/session-bindings/" + issue.ID + "/chat"
-	chatHistory := func() store.HistoryPage {
+	chatHistory := func() chatHTTPHistory {
 		t.Helper()
 		status, data := corefixture.Request(t, http.MethodGet, process.Endpoint, path+"/history?order=asc", "", nil)
 		require.Equal(t, http.StatusOK, status, string(data))
-		var page store.HistoryPage
+		var page chatHTTPHistory
 		require.NoError(t, json.Unmarshal(data, &page))
 		require.Empty(t, page.Next)
 		return page
@@ -135,10 +134,16 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		}
 	}
 	require.NoError(t, subscription.Close())
-	before := fixture.AwaitHistory(t, lastFact, func(page *store.HistoryPage) error {
-		*page = chatHistory()
-		return nil
-	}).Events
+	var before []chatHTTPEvent
+	require.Eventually(t, func() bool {
+		before = chatHistory().Events
+		for _, event := range before {
+			if event.EventID == lastFact {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 10*time.Millisecond)
 	require.GreaterOrEqual(t, len(before), 2)
 	for _, event := range before {
 		require.NotEmpty(t, event.EventID)
@@ -184,7 +189,8 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	afterExit := chatHistory().Events
 	require.Len(t, afterExit, len(before)+1)
 	require.Equal(t, before, afterExit[:len(before)])
-	require.Equal(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "observation_interrupted"}, afterExit[len(before)].Payload())
+	require.Equal(t, events.HistoryCoverageType, afterExit[len(before)].Type)
+	require.JSONEq(t, encodeChatPayload(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "observation_interrupted"}), string(afterExit[len(before)].Payload))
 
 	require.NoError(t, rpc.StartRuntime(ctx, "agent", nil))
 	require.Equal(t, "running", getRuntime().Status.State)
@@ -208,14 +214,14 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	require.Equal(t, issue.Namespace+"/"+issue.Name, resumed.Metadata.Namespace+"/"+resumed.Metadata.Name)
 	require.Equal(t, "running", getRuntime().Status.State)
 	require.Equal(t, notResumed, getSession(unselected))
-	var after []events.SessionEvent
+	var after []chatHTTPEvent
 	require.Eventually(t, func() bool {
 		after = chatHistory().Events
 		if len(after) <= len(afterExit) {
 			return false
 		}
 		for _, event := range after[len(afterExit):] {
-			if _, ok := event.Payload().(events.AgentMessage); ok {
+			if event.Type == "agent.message" {
 				return true
 			}
 		}
@@ -226,9 +232,10 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	gap := after[len(before)]
 	require.Equal(t, afterExit[len(before)].ItemID, gap.ItemID)
 	require.NotEqual(t, afterExit[len(before)].EventID, gap.EventID)
-	require.Equal(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "missing_initial_turns_page"}, gap.Payload())
-	reply, ok := after[len(afterExit)].Payload().(events.AgentMessage)
-	require.True(t, ok)
+	require.Equal(t, events.HistoryCoverageType, gap.Type)
+	require.JSONEq(t, encodeChatPayload(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "missing_initial_turns_page"}), string(gap.Payload))
+	var reply events.AgentMessage
+	require.NoError(t, json.Unmarshal(after[len(afterExit)].Payload, &reply))
 	require.Equal(t, []events.ContentBlock{events.Text("reply: new chat prompt")}, reply.Content)
 
 	require.ErrorAs(t, rpc.Answer(ctx, selected, approval, map[string]any{"outcome": string(agent.PermissionCancelled)}, nil), &public)

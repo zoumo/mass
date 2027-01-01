@@ -43,8 +43,8 @@ type chatTarget struct {
 }
 
 type sessionChatError struct {
-	Error   *model.Error           `json:"error"`
-	Receipt *rpcwire.PromptReceipt `json:"receipt,omitempty"`
+	Error   *model.Error `json:"error"`
+	Receipt any          `json:"receipt,omitempty"`
 }
 
 func (target chatTarget) matches(binding sessionpkg.SessionBinding) bool {
@@ -52,15 +52,57 @@ func (target chatTarget) matches(binding sessionpkg.SessionBinding) bool {
 }
 
 type sessionChatFrame struct {
-	Kind  string               `json:"kind"`
-	State events.SessionState  `json:"state,omitempty"`
-	Event *events.SessionEvent `json:"event,omitempty"`
+	Kind  string              `json:"kind"`
+	State events.SessionState `json:"state,omitempty"`
+	Event *sessionChatEvent   `json:"event,omitempty"`
+}
+
+type observedSessionRef struct {
+	Namespace string `json:"namespace" minLength:"1"`
+	Name      string `json:"name" minLength:"1"`
+}
+
+type ObservedEventBase struct {
+	Replay     *events.ReplaySource `json:"replay,omitempty"`
+	Agent      *events.AgentOrigin  `json:"agent,omitempty"`
+	EventID    string               `json:"eventId"`
+	SessionRef observedSessionRef   `json:"sessionRef"`
+	Time       time.Time            `json:"time"`
+	Meta       map[string]any       `json:"_meta,omitempty"`
+}
+
+func eventSessionRef(event events.SessionEvent) observedSessionRef {
+	return observedSessionRef{Namespace: event.Namespace, Name: event.SessionName}
+}
+
+func observeEvent(event events.SessionEvent) ObservedEventBase {
+	return ObservedEventBase{
+		Replay: event.Replay, Agent: event.Agent, EventID: event.EventID,
+		SessionRef: eventSessionRef(event), Time: event.Time, Meta: event.Meta,
+	}
+}
+
+type sessionChatEvent struct {
+	ObservedEventBase
+	Native  *agent.NativeEvent `json:"native,omitempty"`
+	ItemID  string             `json:"itemId,omitempty"`
+	Type    string             `json:"type"`
+	Payload events.Payload     `json:"payload"`
+}
+
+func projectChatEvent(event events.SessionEvent) *sessionChatEvent {
+	return &sessionChatEvent{
+		ObservedEventBase: observeEvent(event), Native: event.Native, ItemID: event.ItemID,
+		Type: event.Type(), Payload: event.Payload(),
+	}
 }
 
 type sessionChatEventSchema struct {
-	events.EventBase
-	Type    string         `json:"type" doc:"SDK event type. session.native_event requires native and only carries a reason in payload."`
-	Payload map[string]any `json:"payload" doc:"SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded."`
+	ObservedEventBase
+	Native  *agent.NativeEvent `json:"native,omitempty"`
+	ItemID  string             `json:"itemId,omitempty"`
+	Type    string             `json:"type" doc:"SDK event type. session.native_event requires native and only carries a reason in payload."`
+	Payload map[string]any     `json:"payload" doc:"SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded."`
 }
 
 type sessionChatNativeSchema struct {
@@ -68,17 +110,22 @@ type sessionChatNativeSchema struct {
 	Raw       map[string]any `json:"raw" doc:"Original native JSON object after Core credential redaction."`
 }
 
-// historyPage describes the Core response using persisted business events.
 type historyPage struct {
-	Events        []historyEventSchema `json:"events" nullable:"false"`
-	Next          string               `json:"next,omitempty"`
-	SyncedEventID *string              `json:"syncedEventId"`
-	ResumeAfter   string               `json:"resumeAfter,omitempty"`
+	Events        []historyEvent `json:"events" nullable:"false"`
+	Next          string         `json:"next,omitempty"`
+	SyncedEventID *string        `json:"syncedEventId"`
+	ResumeAfter   string         `json:"resumeAfter,omitempty"`
+}
+
+type historyEvent struct {
+	ObservedEventBase
+	ItemID  string         `json:"itemId" minLength:"1"`
+	Type    string         `json:"type" enum:"dialogue.user,agent.message,agent.thinking,agent.tool_call,agent.tool_result,session.history_coverage"`
+	Payload events.Payload `json:"payload"`
 }
 
 type historyEventSchema struct {
-	events.EventBase
-	Native  struct{}       `json:"-"` // Omit the embedded live-only field from OpenAPI.
+	ObservedEventBase
 	ItemID  string         `json:"itemId" minLength:"1"`
 	Type    string         `json:"type" enum:"dialogue.user,agent.message,agent.thinking,agent.tool_call,agent.tool_result,session.history_coverage"`
 	Payload map[string]any `json:"payload"`
@@ -87,7 +134,8 @@ type historyEventSchema struct {
 func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.Param) {
 	path := sessionBindingPath + "/chat"
 	schemas := api.huma.OpenAPI().Components.Schemas
-	schemas.RegisterTypeAlias(reflect.TypeFor[events.SessionEvent](), reflect.TypeFor[sessionChatEventSchema]())
+	schemas.RegisterTypeAlias(reflect.TypeFor[sessionChatEvent](), reflect.TypeFor[sessionChatEventSchema]())
+	schemas.RegisterTypeAlias(reflect.TypeFor[historyEvent](), reflect.TypeFor[historyEventSchema]())
 	schemas.RegisterTypeAlias(reflect.TypeFor[agent.NativeEvent](), reflect.TypeFor[sessionChatNativeSchema]())
 	responses := func(success *huma.Response) map[string]*huma.Response {
 		return map[string]*huma.Response{
@@ -118,13 +166,16 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 			}}},
 		}}),
 	}, s.observeResourceHTTP(http.HandlerFunc(s.streamSessionChat)).ServeHTTP)
-	commandResponses := responses(jsonResponse("MASS operation receipt", &huma.Schema{AnyOf: []*huma.Schema{
+	receiptSchema := &huma.Schema{AnyOf: []*huma.Schema{
 		api.schema(reflect.TypeFor[rpcwire.PromptReceipt]()),
 		api.schema(reflect.TypeFor[rpcwire.CancelReceipt]()),
 		api.schema(reflect.TypeFor[rpcwire.AnswerReceipt]()),
-	}}))
+	}}
+	commandResponses := responses(jsonResponse("MASS operation receipt", receiptSchema))
+	errorSchema := api.schema(reflect.TypeFor[sessionChatError]())
+	schemas.SchemaFromRef(errorSchema.Ref).Properties["receipt"] = receiptSchema
 	for _, status := range []string{"400", "403", "404", "409", "503"} {
-		commandResponses[status] = jsonResponse(commandResponses[status].Description, api.schema(reflect.TypeFor[sessionChatError]()))
+		commandResponses[status] = jsonResponse(commandResponses[status].Description, errorSchema)
 	}
 	register(huma.Operation{
 		Method: http.MethodPost, Path: path, OperationID: "controlSessionChat",
@@ -261,20 +312,24 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 		s.failSessionChat(w, err)
 		return
 	}
+	projected := historyPage{
+		Events: make([]historyEvent, 0, len(page.Events)), Next: page.Next,
+		SyncedEventID: page.SyncedEventID, ResumeAfter: page.ResumeAfter,
+	}
 	for _, event := range page.Events {
 		if !previewEventMatches(event, chat.binding) {
 			s.fail(w, model.Problem("conflict", "Session history identity does not match"))
 			return
 		}
+		projected.Events = append(projected.Events, historyEvent{
+			ObservedEventBase: observeEvent(event), ItemID: event.ItemID, Type: event.Type(), Payload: event.Payload(),
+		})
 	}
 	if err := chat.requireCurrent(ctx); err != nil {
 		s.fail(w, err)
 		return
 	}
-	if page.Events == nil {
-		page.Events = []events.SessionEvent{}
-	}
-	s.write(w, http.StatusOK, page)
+	s.write(w, http.StatusOK, projected)
 }
 
 func readSessionHistoryPage(ctx context.Context, historyClient *coreMASS, ref resource.SessionRef, query massstore.HistoryQuery) (massstore.HistoryPage, error) {
@@ -359,7 +414,7 @@ func (s *Server) streamSessionChat(w http.ResponseWriter, r *http.Request) {
 		if _, request := event.Payload().(events.InteractionRequested); request && chat.requireCurrent(ctx) != nil {
 			return
 		}
-		if !s.writeSessionFrame(ctx, w, controller, sessionChatFrame{Kind: "event", Event: &event}) {
+		if !s.writeSessionFrame(ctx, w, controller, sessionChatFrame{Kind: "event", Event: projectChatEvent(event)}) {
 			return
 		}
 	}
@@ -415,8 +470,7 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 	select {
 	case outcome := <-done:
 		if outcome.err != nil {
-			receipt, _ := outcome.receipt.(rpcwire.PromptReceipt)
-			s.failSessionChat(w, outcome.err, receipt)
+			s.writeSessionChatFailure(w, outcome.err, receivedChatReceipt(outcome.receipt))
 			return
 		}
 		s.write(w, http.StatusOK, outcome.receipt)
@@ -605,7 +659,35 @@ func (chat chatSession) promptSnapshot(ctx context.Context) (resource.Session, e
 	return session, nil
 }
 
-func (s *Server) failSessionChat(w http.ResponseWriter, err error, receipts ...rpcwire.PromptReceipt) {
+func receivedChatReceipt(value any) any {
+	valid := func(value rpcwire.EvidenceValue) bool {
+		return value == rpcwire.EvidenceYes || value == rpcwire.EvidenceNo || value == rpcwire.EvidenceUnknown
+	}
+	complete := func(evidence rpcwire.DispatchEvidence) bool {
+		return valid(evidence.Sent) && valid(evidence.Accepted)
+	}
+	switch receipt := value.(type) {
+	case rpcwire.PromptReceipt:
+		if receipt.PromptID != "" && complete(receipt.Evidence) {
+			return receipt
+		}
+	case rpcwire.CancelReceipt:
+		if complete(receipt.Evidence) {
+			return receipt
+		}
+	case rpcwire.AnswerReceipt:
+		if receipt.Interaction != "" && complete(receipt.Evidence) {
+			return receipt
+		}
+	}
+	return nil
+}
+
+func (s *Server) failSessionChat(w http.ResponseWriter, err error) {
+	s.writeSessionChatFailure(w, err, nil)
+}
+
+func (s *Server) writeSessionChatFailure(w http.ResponseWriter, err error, receipt any) {
 	if operation, ok := errors.AsType[*runtime.OperationError](err); ok {
 		err = model.Problem(operation.Code, operation.Message)
 	}
@@ -613,9 +695,5 @@ func (s *Server) failSessionChat(w http.ResponseWriter, err error, receipts ...r
 	if errorCode(err) == "outcome_unknown" {
 		status = http.StatusServiceUnavailable
 	}
-	if len(receipts) > 0 && receipts[0].PromptID != "" {
-		s.write(w, status, sessionChatError{Error: failure.Error, Receipt: &receipts[0]})
-		return
-	}
-	s.write(w, status, failure)
+	s.write(w, status, sessionChatError{Error: failure.Error, Receipt: receipt})
 }
