@@ -21,13 +21,22 @@ export type Binding = {
   namespace: string
   name: string
   sessionId?: string
-  sessionUid?: string
+  generation: number
   state: string
   lastError?: string
   recovery?: { status: string; resume?: { classification: string }; closeExpectedVersion?: string }
   handoffPending?: boolean
   retiredReason?: string
   previousSessionBindingId?: string
+}
+
+function sessionTarget(binding: Binding) {
+  return { namespace: binding.namespace, name: binding.name, sessionId: binding.sessionId!, bindingGeneration: binding.generation }
+}
+
+export function sessionTargetQuery(binding: Binding) {
+  const { bindingGeneration, ...target } = sessionTarget(binding)
+  return new URLSearchParams({ ...target, bindingGeneration: String(bindingGeneration) })
 }
 
 export function canOpenChat(binding: Binding) {
@@ -419,7 +428,7 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
   const path = '/apis/core/v1/session-bindings/' + encodeURIComponent(binding.id) + '/chat'
   const controller = new AbortController()
   const { signal } = controller
-  const matches = (e: SessionEvent) => e.sessionId === binding.sessionId && e.namespace === binding.namespace && e.sessionName === binding.name
+  const matches = (e: SessionEvent) => e.namespace === binding.namespace && e.sessionName === binding.name
   async function request(suffix: string, command?: Record<string, unknown>) {
     const response = await fetch(path + suffix, {
       method: command ? 'POST' : 'GET', signal, credentials: 'omit', mode: 'same-origin', redirect: 'error',
@@ -434,7 +443,7 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
     return response
   }
   async function control(command: Record<string, unknown>) {
-    const response = await request('', command)
+    const response = await request('', { ...command, target: sessionTarget(binding) })
     return response.json()
   }
   async function observe(frames: AsyncGenerator<Frame>) {
@@ -470,7 +479,7 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
       if (!page.events.every(matches)) throw new Error('历史包含其他 Session 的事件')
       return page
     },
-    prompt: (value: string, inputId: string) => control({ action: 'prompt', text: value, inputId }),
+    prompt: (value: string, promptId: string) => control({ action: 'prompt', text: value, promptId }),
     cancel: () => control({ action: 'cancel' }),
     answer: (interaction: string, answer: unknown) => control({ action: 'answer', interaction, answer }),
     close: () => controller.abort(),
@@ -492,7 +501,8 @@ export function readOnlySession(binding: Binding, live: boolean, onEvent: (event
         content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
   })
   async function request(view: 'history' | 'live', history?: URLSearchParams) {
-    const query = new URLSearchParams({ view: 'workspace', sessionId: binding.sessionId!, sessionUid: binding.sessionUid! })
+    const query = sessionTargetQuery(binding)
+    query.set('view', 'workspace')
     history?.forEach((value, key) => query.set(key, value))
     const response = await fetch(`${path}/${view}?${query}`, { signal, credentials: 'omit', mode: 'same-origin', redirect: 'error' })
     await checkSessionRead(response, '无法确认此绑定的 Session 历史。')

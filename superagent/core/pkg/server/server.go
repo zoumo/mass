@@ -288,6 +288,9 @@ func isReadMethod(method string) bool {
 
 func (s *Server) coreRecord(ctx context.Context, kind, id string, trace, observe bool) (json.RawMessage, error) {
 	raw, err := s.store.getRecord(ctx, kind, id, nil, nil, trace)
+	if err == nil && kind == "session-bindings" {
+		return publicBindingJSON(raw)
+	}
 	if err == nil && kind == "tickets" && observe {
 		raw = s.observeTicket(ctx, raw)
 	}

@@ -191,3 +191,23 @@ func TestInternalEventSettlementIsPerEvent(t *testing.T) {
 		require.Empty(t, deferred, expected.id)
 	}
 }
+
+func TestPromptRecoveryDoesNotSettleReopenedBinding(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	ctx := t.Context()
+	_, err := server.store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+ VALUES ('late-receipt','ticket_session_update','issue',?1,'ticket',?2,?3,1,'dispatching',
+ json_array(json_object('id','prior-attempt','bindingId',?4,'bindingGeneration',?5,'startEventId','old-work',
+ 'sessionId',?6,'sessionUid',?7,'outcome','delivered')))`,
+		binding.IssueID, binding.OwnerID, model.Now(), binding.ID, binding.Generation, binding.SessionID, binding.SessionUID)
+	require.NoError(t, err)
+	binding.StartEventID = "new-work"
+	tx, err := server.store.beginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	require.NoError(t, settleParticipantEvents(ctx, tx, binding))
+	var status string
+	require.NoError(t, tx.QueryRowContext(ctx, `SELECT delivery_status FROM internal_events WHERE event_id='late-receipt'`).Scan(&status))
+	require.Equal(t, "dispatching", status)
+}

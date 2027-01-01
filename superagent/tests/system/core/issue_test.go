@@ -40,7 +40,7 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 	var issue issuepkg.Issue
 	require.NoError(t, json.Unmarshal(page.Items[0], &issue))
 	binding := corefixture.WaitBinding(t, sys.p, "issue", issue.ID, "ready")
-	event := corefixture.WaitDelivered(t, sys.p, first.MessageID, "issue", issue.ID)
+	event := routedIssueEvent(t, sys.p, first.MessageID, issue.ID)
 	require.Eventually(t, func() bool {
 		issue = corefixture.ReadRecord[issuepkg.Issue](t, sys.p, "issues/"+issue.ID)
 		return issue.Status == "completed"
@@ -65,6 +65,21 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 	deliverSystemReply(t, sys.p, sys.f, reply, first, input, "publish-note")
 	t.Logf("Issue=%s Session=%s file=release-note.txt content=%q completion=%v source=%s outbox=%s", issue.ID, binding.SessionID, data, issue.StatusContent, first.MessageID, reply.ID)
 	return publishedNote{issue, binding, event, reply}
+}
+
+func routedIssueEvent(t *testing.T, p *corefixture.Process, messageID, issueID string) string {
+	t.Helper()
+	var id string
+	require.Eventually(t, func() bool {
+		for _, event := range corefixture.RoutingEvents(t, p, messageID) {
+			if event.Recipient.Kind == "issue" && event.Recipient.IssueID == issueID && !event.Returned {
+				id = event.ID
+				return true
+			}
+		}
+		return false
+	}, 15*time.Second, 50*time.Millisecond)
+	return id
 }
 
 func TestSystemIssueDirectCompletion(t *testing.T) {

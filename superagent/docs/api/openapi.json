@@ -16,6 +16,38 @@
         },
         "type": "object"
       },
+      "AgentOrigin": {
+        "additionalProperties": false,
+        "properties": {
+          "runtimeName": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtimeName",
+          "sessionId"
+        ],
+        "type": "object"
+      },
+      "AnswerReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/DispatchEvidence"
+          },
+          "interaction": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "interaction",
+          "evidence"
+        ],
+        "type": "object"
+      },
       "BindingArchive": {
         "additionalProperties": false,
         "properties": {
@@ -93,9 +125,6 @@
           "id": {
             "type": "string"
           },
-          "sessionUid": {
-            "type": "string"
-          },
           "status": {
             "enum": [
               "outcome_unknown"
@@ -111,8 +140,7 @@
           "status",
           "field",
           "value",
-          "expectedConfigRevision",
-          "sessionUid"
+          "expectedConfigRevision"
         ],
         "type": "object"
       },
@@ -277,9 +305,6 @@
             "type": "string"
           },
           "sessionId": {
-            "type": "string"
-          },
-          "sessionUid": {
             "type": "string"
           },
           "startEventId": {
@@ -570,6 +595,46 @@
         "required": [
           "traces",
           "metrics"
+        ],
+        "type": "object"
+      },
+      "ChatCancelReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/DispatchEvidence"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence"
+        ],
+        "type": "object"
+      },
+      "ChatTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "bindingGeneration": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "namespace",
+          "name",
+          "sessionId",
+          "bindingGeneration"
         ],
         "type": "object"
       },
@@ -1137,6 +1202,22 @@
         ],
         "type": "object"
       },
+      "DispatchEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "type": "string"
+          },
+          "sent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sent",
+          "accepted"
+        ],
+        "type": "object"
+      },
       "Error": {
         "additionalProperties": false,
         "properties": {
@@ -1204,6 +1285,9 @@
           "_meta": {
             "additionalProperties": {},
             "type": "object"
+          },
+          "agent": {
+            "$ref": "#/components/schemas/AgentOrigin"
           },
           "eventId": {
             "type": "string"
@@ -1281,45 +1365,6 @@
         "required": [
           "events",
           "syncedEventId"
-        ],
-        "type": "object"
-      },
-      "InputReceipt": {
-        "additionalProperties": false,
-        "properties": {
-          "acceptance": {
-            "$ref": "#/components/schemas/Acceptance"
-          },
-          "inputId": {
-            "type": "string"
-          },
-          "result": {
-            "type": "string"
-          },
-          "submission": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "submission",
-          "result",
-          "acceptance"
-        ],
-        "type": "object"
-      },
-      "InteractionReceipt": {
-        "additionalProperties": false,
-        "properties": {
-          "evidence": {
-            "$ref": "#/components/schemas/Acceptance"
-          },
-          "interaction": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "interaction",
-          "evidence"
         ],
         "type": "object"
       },
@@ -1995,6 +2040,25 @@
         ],
         "type": "object"
       },
+      "PromptReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/DispatchEvidence"
+          },
+          "promptId": {
+            "type": "string"
+          },
+          "submission": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "promptId",
+          "evidence"
+        ],
+        "type": "object"
+      },
       "PullRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2143,9 +2207,6 @@
             "type": "string"
           },
           "sessionId": {
-            "type": "string"
-          },
-          "sessionUid": {
             "type": "string"
           },
           "status": {
@@ -2458,15 +2519,11 @@
           },
           "sessionId": {
             "type": "string"
-          },
-          "sessionUid": {
-            "type": "string"
           }
         },
         "required": [
           "sessionBindingId",
           "sessionId",
-          "sessionUid",
           "close"
         ],
         "type": "object"
@@ -4080,9 +4137,6 @@
           "sessionId": {
             "type": "string"
           },
-          "sessionUid": {
-            "type": "string"
-          },
           "startEventId": {
             "type": "string"
           },
@@ -4146,13 +4200,20 @@
       "SessionBindingUsage": {
         "additionalProperties": false,
         "properties": {
+          "bindingGeneration": {
+            "format": "int64",
+            "type": "integer"
+          },
           "contextUsage": {
             "$ref": "#/components/schemas/SessionContextUsage"
           },
-          "sessionId": {
+          "name": {
             "type": "string"
           },
-          "sessionUid": {
+          "namespace": {
+            "type": "string"
+          },
+          "sessionId": {
             "type": "string"
           },
           "tokenUsage": {
@@ -4161,7 +4222,9 @@
         },
         "required": [
           "sessionId",
-          "sessionUid"
+          "namespace",
+          "name",
+          "bindingGeneration"
         ],
         "type": "object"
       },
@@ -4177,18 +4240,37 @@
             "type": "string"
           },
           "answer": {},
-          "inputId": {
-            "type": "string"
-          },
           "interaction": {
             "type": "string"
+          },
+          "promptId": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ChatTarget"
           },
           "text": {
             "type": "string"
           }
         },
         "required": [
-          "action"
+          "action",
+          "target"
+        ],
+        "type": "object"
+      },
+      "SessionChatError": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/Error"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/PromptReceipt"
+          }
+        },
+        "required": [
+          "error"
         ],
         "type": "object"
       },
@@ -4198,6 +4280,9 @@
           "_meta": {
             "additionalProperties": {},
             "type": "object"
+          },
+          "agent": {
+            "$ref": "#/components/schemas/AgentOrigin"
           },
           "eventId": {
             "type": "string"
@@ -4420,6 +4505,10 @@
           "current": {
             "type": "boolean"
           },
+          "generation": {
+            "format": "int64",
+            "type": "integer"
+          },
           "id": {
             "type": "string"
           },
@@ -4453,9 +4542,6 @@
           "sessionId": {
             "type": "string"
           },
-          "sessionUid": {
-            "type": "string"
-          },
           "state": {
             "type": "string"
           }
@@ -4469,6 +4555,7 @@
           "issueTitle",
           "namespace",
           "name",
+          "generation",
           "state",
           "current",
           "activityAt",
@@ -9932,7 +10019,7 @@
     },
     "/apis/core/v1/session-bindings/{bindingId}/chat": {
       "post": {
-        "description": "A prompt resumes a verified offline Session before sending the input. Commands accept up to 32 MiB.",
+        "description": "All commands target the permanent Session name, native Session ID and Core binding generation. A prompt resumes without input before sending a separate prompt. Commands accept up to 32 MiB.",
         "operationId": "controlSessionChat",
         "parameters": [
           {
@@ -9961,13 +10048,13 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/InputReceipt"
+                      "$ref": "#/components/schemas/PromptReceipt"
                     },
                     {
-                      "$ref": "#/components/schemas/CancelReceipt"
+                      "$ref": "#/components/schemas/ChatCancelReceipt"
                     },
                     {
-                      "$ref": "#/components/schemas/InteractionReceipt"
+                      "$ref": "#/components/schemas/AnswerReceipt"
                     }
                   ]
                 }
@@ -9979,7 +10066,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
+                  "$ref": "#/components/schemas/SessionChatError"
                 }
               }
             },
@@ -9989,7 +10076,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
+                  "$ref": "#/components/schemas/SessionChatError"
                 }
               }
             },
@@ -9999,7 +10086,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
+                  "$ref": "#/components/schemas/SessionChatError"
                 }
               }
             },
@@ -10009,7 +10096,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
+                  "$ref": "#/components/schemas/SessionChatError"
                 }
               }
             },
@@ -10047,7 +10134,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
+                  "$ref": "#/components/schemas/SessionChatError"
                 }
               }
             },
@@ -10429,7 +10516,7 @@
             }
           },
           {
-            "description": "Use workspace to require history attributable to this binding and Session UID",
+            "description": "Use workspace to require history attributable to this binding and Session name",
             "in": "query",
             "name": "view",
             "schema": {
@@ -10449,7 +10536,7 @@
             }
           },
           {
-            "description": "Expected MASS Session ID for the workspace view",
+            "description": "Expected current native Session ID",
             "in": "query",
             "name": "sessionId",
             "schema": {
@@ -10457,9 +10544,25 @@
             }
           },
           {
-            "description": "Expected MASS Session UID for the workspace view",
+            "description": "Expected permanent Session namespace",
             "in": "query",
-            "name": "sessionUid",
+            "name": "namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected permanent Session name",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected Core binding generation",
+            "in": "query",
+            "name": "bindingGeneration",
             "schema": {
               "type": "string"
             }
@@ -10560,7 +10663,7 @@
             }
           },
           {
-            "description": "Use workspace to require history attributable to this binding and Session UID",
+            "description": "Use workspace to require history attributable to this binding and Session name",
             "in": "query",
             "name": "view",
             "schema": {
@@ -10580,7 +10683,7 @@
             }
           },
           {
-            "description": "Expected MASS Session ID for the workspace view",
+            "description": "Expected current native Session ID",
             "in": "query",
             "name": "sessionId",
             "schema": {
@@ -10588,9 +10691,25 @@
             }
           },
           {
-            "description": "Expected MASS Session UID for the workspace view",
+            "description": "Expected permanent Session namespace",
             "in": "query",
-            "name": "sessionUid",
+            "name": "namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected permanent Session name",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected Core binding generation",
+            "in": "query",
+            "name": "bindingGeneration",
             "schema": {
               "type": "string"
             }
@@ -10652,7 +10771,7 @@
             }
           },
           {
-            "description": "Expected MASS Session ID for the workspace view",
+            "description": "Expected current native Session ID",
             "in": "query",
             "name": "sessionId",
             "schema": {
@@ -10660,9 +10779,25 @@
             }
           },
           {
-            "description": "Expected MASS Session UID for the workspace view",
+            "description": "Expected permanent Session namespace",
             "in": "query",
-            "name": "sessionUid",
+            "name": "namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected permanent Session name",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected Core binding generation",
+            "in": "query",
+            "name": "bindingGeneration",
             "schema": {
               "type": "string"
             }
@@ -10750,7 +10885,7 @@
             }
           },
           {
-            "description": "Expected MASS Session ID for the workspace view",
+            "description": "Expected current native Session ID",
             "in": "query",
             "name": "sessionId",
             "schema": {
@@ -10758,9 +10893,25 @@
             }
           },
           {
-            "description": "Expected MASS Session UID for the workspace view",
+            "description": "Expected permanent Session namespace",
             "in": "query",
-            "name": "sessionUid",
+            "name": "namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected permanent Session name",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected Core binding generation",
+            "in": "query",
+            "name": "bindingGeneration",
             "schema": {
               "type": "string"
             }
@@ -11178,7 +11329,7 @@
             }
           },
           {
-            "description": "Expected MASS Session ID for the workspace view",
+            "description": "Expected current native Session ID",
             "in": "query",
             "name": "sessionId",
             "required": true,
@@ -11187,9 +11338,27 @@
             }
           },
           {
-            "description": "Expected MASS Session UID for the workspace view",
+            "description": "Expected permanent Session namespace",
             "in": "query",
-            "name": "sessionUid",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected permanent Session name",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected Core binding generation",
+            "in": "query",
+            "name": "bindingGeneration",
             "required": true,
             "schema": {
               "type": "string"
@@ -11283,7 +11452,7 @@
             }
           },
           {
-            "description": "Expected MASS Session ID for the workspace view",
+            "description": "Expected current native Session ID",
             "in": "query",
             "name": "sessionId",
             "required": true,
@@ -11292,9 +11461,27 @@
             }
           },
           {
-            "description": "Expected MASS Session UID for the workspace view",
+            "description": "Expected permanent Session namespace",
             "in": "query",
-            "name": "sessionUid",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected permanent Session name",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected Core binding generation",
+            "in": "query",
+            "name": "bindingGeneration",
             "required": true,
             "schema": {
               "type": "string"

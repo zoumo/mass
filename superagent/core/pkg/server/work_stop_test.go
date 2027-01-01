@@ -25,7 +25,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "ns", Name: "ticket-1", UID: "uid-1"},
 		Spec:     spec,
-		Status:   resource.SessionStatus{SessionID: "sess-1", State: "running"},
+		Status:   resource.SessionStatus{NativeID: "sess-1", State: "running"},
 	}
 	binding := sessionpkg.SessionBinding{
 		ID:         "binding-1",
@@ -33,7 +33,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 		Namespace:  "ns",
 		Name:       "ticket-1",
 		SessionID:  "sess-1",
-		SessionUID: "uid-1",
+		SessionUID: "ns/ticket-1",
 		RuntimeRef: spec.RuntimeRef,
 	}
 
@@ -44,7 +44,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 			"message": "cancel failed",
 		}
 		if receipt != nil {
-			data["receipt"] = receipt
+			data["receipt"] = rpcwire.CancelReceipt{Evidence: rpcwire.NewDispatchEvidence(receipt.Acceptance), Result: receipt.Result}
 		}
 		return map[string]any{
 			"error": map[string]any{
@@ -122,7 +122,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 							"serverInfo":      map[string]string{"name": rpcwire.ServerName, "version": "test"},
 						}}
 					case "session/get":
-						reply = map[string]any{"result": session}
+						reply = map[string]any{"result": rpcwire.NewSessionV7(session)}
 					case "session/subscribe":
 						reply = map[string]any{"error": map[string]any{
 							"code":    rpcwire.CodeServiceError,

@@ -17,7 +17,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 func TestSessionHandoffRejectsQueuedOldCloseAndArchive(t *testing.T) {
@@ -272,8 +271,9 @@ func TestSessionHandoffInputAfterNativeConfigWriteFailure(t *testing.T) {
 	require.NotNil(t, outcome)
 	require.Equal(t, "handoff_input_config_unconfirmed", outcome.Reason)
 	require.Equal(t, new(false), receipt.Acceptance.Sent)
-	_, err = svc.InputEvidence(ref, input.InputID)
-	require.ErrorIs(t, err, store.ErrNotFound)
+	_, found, err := svc.findInput(current, input.InputID)
+	require.NoError(t, err)
+	require.False(t, found)
 	retry, err := svc.HandoffSession(ctx, ref, resource.SessionHandoff{
 		Target: resource.SessionHandoffTarget{RuntimeRef: target.Spec.RuntimeRef, Model: "chosen-model"}, Prompt: &input,
 	})

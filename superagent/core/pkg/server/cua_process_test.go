@@ -399,7 +399,7 @@ func startCUACoreForTest(t *testing.T, relayURL string, idle time.Duration, expe
 	config := testStoreConfig(t)
 	config.Listen = "127.0.0.1:0"
 	config.ExternalURL = "http://127.0.0.1:24370"
-	config.Massd = &MassdConfig{Endpoint: roleSessionEndpoint(t), TokenFile: token}
+	config.Massd = &MassdConfig{Endpoint: roleSessionEndpoint(t, roleSessionAPI{}), TokenFile: token}
 	config.RemoteComputer = &RemoteComputerConfig{CUA: CUAConfig{
 		RelayURL: relayURL,
 		Auth:     CUAAuthConfig{Mode: "static", AdminTokenFile: admin, AccessTokenFile: access},

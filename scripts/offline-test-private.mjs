@@ -86,15 +86,6 @@ const privateGoTests = [
     moveWhen: 'A public Core fixture with a runtime binding proves the same external Unix socket connection.',
   },
   {
-    package: 'superagent/core/pkg/server',
-    test: 'TestRetryApprovalRequiresExplicitCurrentGenerationBeforeRPC',
-    level: 'Component Integration Testing',
-    configuration: 'go-race',
-    module: 'Core internal input dispatch',
-    privateAccess: 'Supply historical attempt JSON to the dispatch path while counting requests at the MASS WebSocket boundary.',
-    moveWhen: 'A public Core scenario can seed historical approval records and assert identical outbound calls.',
-  },
-  {
     package: 'massd/pkg/service',
     test: 'TestRecoveredDialoguePreservesObservationOrigin',
     level: 'Component Integration Testing',

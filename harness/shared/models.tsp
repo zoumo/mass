@@ -32,19 +32,6 @@ model InputReceipt extends OmitProperties<
   result: InputResult | "";
 }
 
-/** 只读的持久请求证据，不是消息归属、执行完成或原生历史覆盖的证明。 */
-model InputEvidence {
-  receipt: InputReceipt;
-  purpose: AgentSDK.UserInputPurpose;
-  nativeId: AgentSDK.NonEmptyString;
-  generation: uint64;
-
-  /** 仅对已证明派发并应用的 internal 请求为 true。 */
-  applied: boolean;
-
-  inputHash?: string;
-}
-
 /** Context acceptance only; no submission/work identity, consumption timing or persistence guarantee. */
 model InjectReceipt {
   acceptance: AcceptanceEvidence;

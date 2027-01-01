@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	chatPrompt = `{"action":"prompt","text":"hello"}`
-	chatCancel = `{"action":"cancel"}`
+	chatFixtureTarget = `"target":{"namespace":"ns","name":"ticket","sessionId":"native","bindingGeneration":1}`
+	chatPrompt        = `{"action":"prompt","text":"hello",` + chatFixtureTarget + `}`
+	chatCancel        = `{"action":"cancel",` + chatFixtureTarget + `}`
+	chatAnswer        = `{"action":"answer","interaction":"permission","answer":true,` + chatFixtureTarget + `}`
 )
 
 // Pause the first matching RPC before the peer applies it. Each request uses
@@ -48,12 +50,13 @@ func newChatHandoffSession(t *testing.T, pause string, offline bool, configure f
 	b := sessionpkg.SessionBinding{
 		ID: "old", Role: "ticket", RuntimeType: "codex", State: "ready", Generation: 1,
 		OwnerID: "mass-i1-t2", TicketID: "mass-i1-t2", IssueID: "mass-i1",
-		Namespace: "ns", Name: "ticket", SessionID: "native", SessionUID: "uid",
+		Namespace: "ns", Name: "ticket", SessionID: "native", SessionUID: "ns/ticket", RuntimeRef: config.Sessions.Router.RuntimeRef,
 	}
 	var paused atomic.Bool
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "ns", Name: "ticket", UID: "uid"},
-		Status:   resource.SessionStatus{SessionID: "native", State: "running"},
+		Status:   resource.SessionStatus{SessionID: "internal-id", NativeID: "native", State: "running"},
+		Spec:     resource.SessionSpec{RuntimeRef: b.RuntimeRef},
 	}
 	require.NoError(t, config.applySessionTools(b, &session.Spec))
 	if offline {
@@ -85,30 +88,42 @@ func newChatHandoffSession(t *testing.T, pause string, offline bool, configure f
 				}
 			}
 			var result any
+			accepted := rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}
 			switch req.Method {
 			case "initialize":
 				result = map[string]any{"protocolVersion": rpcwire.Version, "serverInfo": map[string]string{"name": rpcwire.ServerName, "version": "test"}}
 			case "session/get":
 				peer.reads.Add(1)
-				result = session
+				result = rpcwire.NewSessionV7(session)
 			case "session/resume":
-				peer.controls.Add(1)
 				var params struct {
-					Prompt *runtime.Input `json:"prompt"`
+					SessionRef rpcwire.SessionRefV7 `json:"sessionRef"`
 				}
-				if json.Unmarshal(req.Params, &params) != nil || params.Prompt == nil || len(params.Prompt.Content) != 1 {
+				decoder := json.NewDecoder(strings.NewReader(string(req.Params)))
+				decoder.DisallowUnknownFields()
+				if decoder.Decode(&params) != nil || params.SessionRef != (rpcwire.SessionRefV7{Namespace: "ns", Name: "ticket"}) {
 					return
 				}
 				resumed := session
 				resumed.Status.State = "idle"
 				resumed.Metadata.Generation = 1
 				resumed.Status.AppliedGeneration = 1
-				result = resource.SessionTransition{Session: resumed, PromptReceipt: &runtime.InputReceipt{
-					InputID: params.Prompt.InputID, Submission: "chat", Result: "applied", Acceptance: runtime.Acceptance{Sent: new(true)},
-				}}
-			case "session/prompt", "session/cancel", "session/answer":
+				result = rpcwire.NewSessionV7(resumed)
+			case "session/prompt":
 				peer.controls.Add(1)
-				result = struct{}{}
+				var params struct {
+					PromptID string `json:"promptId"`
+				}
+				if json.Unmarshal(req.Params, &params) != nil || !runtime.ValidInputID(params.PromptID) {
+					return
+				}
+				result = rpcwire.PromptReceipt{PromptID: params.PromptID, Evidence: accepted}
+			case "session/cancel":
+				peer.controls.Add(1)
+				result = rpcwire.CancelReceipt{Evidence: accepted, Result: "controlAcknowledged"}
+			case "session/answer":
+				peer.controls.Add(1)
+				result = rpcwire.AnswerReceipt{Interaction: "permission", Evidence: accepted}
 			default:
 				return
 			}
@@ -163,7 +178,7 @@ var chatControls = []struct{ method, body string }{
 	{"session/prompt", chatPrompt},
 	{"session/resume", chatPrompt},
 	{"session/cancel", chatCancel},
-	{"session/answer", `{"action":"answer","interaction":"permission","answer":true}`},
+	{"session/answer", chatAnswer},
 }
 
 func TestSessionChatHandoff(t *testing.T) {
@@ -201,7 +216,12 @@ func TestSessionChatHandoff(t *testing.T) {
 					s.coordinateBinding(t.Context(), bindingAttempt{id: "old"}, allEventSequences)
 					require.Equal(t, before, peer.reads.Load(), "handoff reached MASS while old control was paused")
 					close(peer.resume)
-					require.Equal(t, http.StatusOK, <-done)
+					if tc.method == "session/resume" {
+						require.Equal(t, http.StatusConflict, <-done)
+						require.Zero(t, peer.controls.Load())
+					} else {
+						require.Equal(t, http.StatusOK, <-done)
+					}
 					s.coordinateBinding(t.Context(), bindingAttempt{id: "old"}, allEventSequences)
 					require.Greater(t, peer.reads.Load(), before)
 				} else {
@@ -257,7 +277,11 @@ func TestSessionChatHandoffAfterDisconnect(t *testing.T) {
 				s.coordinateBinding(t.Context(), bindingAttempt{id: "old"}, allEventSequences)
 				return peer.reads.Load() > before
 			}, 3*time.Second, 10*time.Millisecond)
-			require.EqualValues(t, 1, peer.controls.Load())
+			if tc.method == "session/resume" {
+				require.Zero(t, peer.controls.Load())
+			} else {
+				require.EqualValues(t, 1, peer.controls.Load())
+			}
 		})
 	}
 }
@@ -270,7 +294,20 @@ func TestSessionChatUnknownAllowsIndependentInput(t *testing.T) {
 	peer.dropPromptReply.Store(true)
 	close(peer.resume)
 	require.Eventually(t, func() bool {
-		return chatControl(t, s, "old", `{"action":"prompt","text":"independent"}`) == http.StatusOK
+		return chatControl(t, s, "old", `{"action":"prompt","text":"independent",`+chatFixtureTarget+`}`) == http.StatusOK
 	}, 3*time.Second, 10*time.Millisecond)
 	require.EqualValues(t, 3, peer.controls.Load())
+}
+
+func TestSessionChatRejectsReplacedTarget(t *testing.T) {
+	s, peer := newChatHandoff(t, "", false)
+	for _, old := range []string{
+		strings.Replace(chatPrompt, `"bindingGeneration":1`, `"bindingGeneration":2`, 1),
+		strings.Replace(chatPrompt, `"sessionId":"native"`, `"sessionId":"other"`, 1),
+		strings.Replace(chatPrompt, `"name":"ticket"`, `"name":"other"`, 1),
+	} {
+		require.Equal(t, http.StatusConflict, chatControl(t, s, "old", old))
+	}
+	require.Zero(t, peer.controls.Load())
+	require.Zero(t, peer.reads.Load())
 }

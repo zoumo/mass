@@ -54,6 +54,6 @@ func TestTemplateSnapshotSurvivesRestart(t *testing.T) {
 	ready := verifyTemplateTicket(t, process, massd, peer, work, corefixture.TicketModel)
 	require.Equal(t, frozen.TemplateSnapshot, ready.TemplateSnapshot)
 	var observed resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: ready.SessionID}, &observed))
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: ready.Namespace, Name: ready.Name}, &observed))
 	require.False(t, observed.Spec.DisableNativeEvents)
 }

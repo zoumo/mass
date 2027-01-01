@@ -120,11 +120,6 @@ interface SessionService {
     | InputReceipt
     | OperationError;
 
-  /** 按 S 和输入 ID 读取持久请求证据，不派发输入或改变工作状态。 */
-  inputEvidence(session: SessionRef, inputId: InputId):
-    | InputEvidence
-    | OperationError;
-
   /** 仅对当前已有有效运行的 Session 直接派发，不隐式恢复；无有效运行时在
    * 派发前返回当前状态并要求先 resume，过期交互不能转向恢复后的新请求。 */
   answerInteraction(

@@ -140,7 +140,7 @@ func TestMCPRoleProcessReplay(t *testing.T) {
 	for _, attempt := range attempts {
 		require.Equal(t, old.ID, attempt.BindingID, "dispatch binding ID diverged from the session binding")
 		require.Equal(t, old.SessionID, attempt.SessionID, "dispatch Session ID diverged from the session binding")
-		require.Equal(t, old.SessionUID, attempt.SessionUID, "dispatch Session UID diverged from the session binding")
+		require.Equal(t, old.Namespace+"/"+old.Name, attempt.SessionUID, "dispatch Session name diverged from the binding")
 	}
 	oldInputs := replaySessionInputs(boundary, boundary.NativeID(t, old.SessionID))
 	require.Len(t, oldInputs, 1, "initial Ticket work was not delivered to its bound Session")

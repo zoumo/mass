@@ -70,7 +70,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     if (!bindings.data || bindings.loading || bindings.error || contextTargetVisible || !bindings.next) return
     void bindings.more()
   }, [bindings.data, bindings.loading, bindings.error, bindings.next, bindings.more, contextTargetVisible])
-  const statuses = useSessionAvatars([...visible.values()].filter(binding => binding.sessionUid).map(binding => bindingAvatarRef(binding.id)))
+  const statuses = useSessionAvatars([...visible.values()].filter(binding => binding.sessionId).map(binding => bindingAvatarRef(binding.id)))
   for (const binding of visible.values()) {
     const key = group ? binding.issueId || binding.role : ''
     const rows = groups.get(key) || []
@@ -103,7 +103,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
             const identifiers = sessionIdentifiers(binding)
             const description = identifiers ? `${title} · ${identifiers}` : title
             const workState = statuses.get(bindingAvatarRef(binding.id))?.state ?? 'unknown'
-            const status = binding.current && binding.sessionUid ? sessionStateLabel(workState) : stateLabel(binding.state)
+            const status = binding.current && binding.sessionId ? sessionStateLabel(workState) : stateLabel(binding.state)
             const ownership = binding.current ? (binding.state === 'unassigned' ? '当前绑定' : '当前会话') : '历史会话'
             const activity = new Date(binding.activityAt)
             const timestamp = time.format(activity)
@@ -167,7 +167,7 @@ function SelectedSession({ id, returnTo, filters }: { id: string; returnTo: stri
   </p>)
 
   const access = !binding.current || binding.state === 'dormant' ? 'history' : binding.role === 'router' ? 'observe' : 'control'
-  const identifiable = binding.sessionId && binding.sessionUid && binding.namespace && binding.name
+  const identifiable = binding.sessionId && binding.generation && binding.namespace && binding.name
   if (!identifiable || (access === 'control' && !canOpenChat(binding))) {
     return panels(<>
       <header className="sc-chat-header sc-width"><div className="sc-chat-title"><h2>{titleOf(binding)}</h2></div></header>
@@ -178,7 +178,7 @@ function SelectedSession({ id, returnTo, filters }: { id: string; returnTo: stri
       </p>
     </>)
   }
-  return <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, binding.namespace, binding.name, access])}
+  return <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.generation, binding.namespace, binding.name, access])}
     binding={binding} title={titleOf(binding)} access={access} verified={!entry.error} renderWorkspace={panels}/>
 }
 

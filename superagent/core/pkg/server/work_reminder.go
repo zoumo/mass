@@ -181,7 +181,7 @@ func (s *Server) waitForTicketStateChange(life context.Context, b sessionpkg.Ses
 			s.finishIdleReminder(life, b, w)
 			return false
 		}
-		if err != nil || event.SessionID != b.SessionID || event.SessionName != b.Name || event.Namespace != b.Namespace {
+		if err != nil || !previewEventMatches(event, b) {
 			return false
 		}
 		if cancelsTicketIdleTimer(event) {

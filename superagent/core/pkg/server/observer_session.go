@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -72,7 +73,8 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	if workspace {
-		if query.Get("sessionId") != binding.SessionID || query.Get("sessionUid") != binding.SessionUID {
+		if query.Get("sessionId") != binding.SessionID || query.Get("bindingGeneration") != strconv.Itoa(binding.Generation) ||
+			query.Get("namespace") != binding.Namespace || query.Get("name") != binding.Name {
 			s.fail(w, workspaceHistoryIdentityError("Session identity does not match the requested binding"))
 			return
 		}
@@ -104,7 +106,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 			s.fail(w, err)
 			return
 		}
-		s.write(w, http.StatusOK, projectSessionUsage(session))
+		s.write(w, http.StatusOK, projectSessionUsage(session, binding.Generation))
 		return
 	}
 	if view == "live" {
@@ -179,7 +181,9 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 
 type sessionBindingUsage struct {
 	SessionID    string                `json:"sessionId"`
-	SessionUID   string                `json:"sessionUid"`
+	Namespace    string                `json:"namespace"`
+	Name         string                `json:"name"`
+	Generation   int                   `json:"bindingGeneration"`
 	ContextUsage **sessionContextUsage `json:"contextUsage,omitempty"`
 	TokenUsage   *resource.TokenUsage  `json:"tokenUsage,omitempty"`
 }
@@ -189,9 +193,9 @@ type sessionContextUsage struct {
 	WindowTokens *int64 `json:"windowTokens,omitempty"`
 }
 
-func projectSessionUsage(session resource.Session) sessionBindingUsage {
+func projectSessionUsage(session resource.Session, generation int) sessionBindingUsage {
 	usage := sessionBindingUsage{
-		SessionID: session.Status.SessionID, SessionUID: session.Metadata.UID,
+		SessionID: session.Status.NativeID, Namespace: session.Metadata.Namespace, Name: session.Metadata.Name, Generation: generation,
 		TokenUsage: session.Status.TokenUsage,
 	}
 	if snapshot := session.Status.ContextUsage; snapshot != nil {
@@ -207,7 +211,7 @@ func projectSessionUsage(session resource.Session) sessionBindingUsage {
 	return usage
 }
 
-func readPreviewSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, ref resource.SessionRef, workspace bool) (resource.Session, error) {
+func readPreviewSession(ctx context.Context, c *coreMASS, b sessionpkg.SessionBinding, ref resource.SessionRef, workspace bool) (resource.Session, error) {
 	var session resource.Session
 	if err := c.GetSession(ctx, ref, &session); err == nil {
 		if previewSessionMatches(session, b) {
@@ -223,12 +227,12 @@ func readPreviewSession(ctx context.Context, c *client.Client, b sessionpkg.Sess
 }
 
 func previewSessionMatches(session resource.Session, b sessionpkg.SessionBinding) bool {
-	return session.Status.SessionID == b.SessionID && session.Metadata.UID == b.SessionUID &&
+	return sessionpkg.MatchesSessionIdentity(session, b.SessionID, b.SessionUID) && session.Spec.RuntimeRef == b.RuntimeRef &&
 		session.Metadata.Namespace == b.Namespace && session.Metadata.Name == b.Name
 }
 
 func previewEventMatches(e events.SessionEvent, b sessionpkg.SessionBinding) bool {
-	return e.SessionID == b.SessionID && e.Namespace == b.Namespace && e.SessionName == b.Name
+	return e.Namespace == b.Namespace && e.SessionName == b.Name
 }
 
 func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter, sub *client.Subscription, b sessionpkg.SessionBinding, workspace bool) {

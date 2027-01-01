@@ -20,9 +20,9 @@ generated:
 
 `Client.ListRuntimeModels(ctx, ref, refresh, out)` 调用 [v6 可选扩展](jsonrpc.md#v6-可选扩展)，将成功目录解入 `out`（可用 `*resource.RuntimeModelCatalog`），`refresh=false` 时省略该参数。未实现扩展时的 `-32601` 保留为协议错误，不合成为目录状态，也不自动重试。
 
-Go 调用者在开始请求之前保留 `input := input.WithID()` 的结果，或显式提供稳定的 `InputID`，可在丢回包时只读查询 `Client.InputEvidence`。`SendPrompt`、`CreateSessionWithInput` 要求调用者预填 ID；create 本身不承诺按输入 ID 幂等。
+Go 调用者在开始请求前保留 `input := input.WithID()` 的结果或显式提供稳定 ID。丢回包后重新校验稳定名称与原生目标，再对相同目标重投同一 Prompt；没有只读输入证据方法。create 本身不承诺按输入 ID 幂等。
 
-`Client.ResumeSessionWithOptions` 与 `Client.HandoffSession` 使用 `*resource.SessionTransition` 返回 Session 快照、可选警告和输入证据；提供 prompt 时检查 `PromptError` 与 `PromptReceipt`，无可靠回执视作结果未知。两者的 prompt 可以省略 ID，由服务端生成；如果需要按 ID 查询或安全重试，首次请求就提供固定 ID。`Client.ResumeSession` 不发问，只取 `Session`。
+`Client.ResumeSessionWithOptions` 与 `Client.HandoffSession` 使用 `*resource.SessionTransition` 返回 Session 快照、可选警告和输入证据；提供 prompt 时检查 `PromptError` 与 `PromptReceipt`，无可靠回执视作结果未知。两者的 prompt 可以省略 ID，由服务端生成；需要按同一 ID 重试时，首次请求就提供固定 ID。`Client.ResumeSession` 不发问，只取 `Session`。
 
 独立 v7 方法绑定中，`Client.CreateSessionV7` 与 `Client.ResumeSessionV7` 返回 `jsonrpc.SessionV7` 快照，不发送输入。`resource.SessionRef.NativeID` 对应 wire 的原生 `sessionId`，内部 `SessionID` 不能作为 v7 引用。`Client.SendPromptFromSessionV7` 仅从同一 idle 快照选择永久名称与原生目标，并调用一次 `Client.SendPromptV7`。可靠重试在首发前保留 `input.WithID()` 的结果和原快照，第二步失败时只处理 Prompt。客户端同时返回错误与已有的 `PromptReceipt`，没有可靠证据时返回零值回执，不自动重发。
 

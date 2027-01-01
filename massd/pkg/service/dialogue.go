@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -57,38 +56,6 @@ type dialogueHistory struct {
 type dialogueSubmission struct {
 	inputID string
 	origin  *events.AgentOrigin
-}
-
-func (s *Service) InputEvidence(ref resource.SessionRef, id string) (runtime.InputEvidence, error) {
-	if !runtime.ValidInputID(id) {
-		return runtime.InputEvidence{}, runtime.InvalidArgument("invalid inputId")
-	}
-	session, err := s.readSession(ref)
-	if err != nil {
-		return runtime.InputEvidence{}, err
-	}
-	entry, ok, err := s.findInput(session, id)
-	if err != nil {
-		return runtime.InputEvidence{}, err
-	}
-	if !ok {
-		return runtime.InputEvidence{}, store.ErrNotFound
-	}
-	evidence := runtime.InputEvidence{Purpose: entry.Request.Purpose, NativeID: entry.NativeID, Generation: entry.Generation}
-	if entry.Result != nil {
-		evidence.Receipt = agentrelay.MapInputReceipt(*entry.Result)
-	}
-	evidence.Receipt.InputID = id
-	if entry.Request.Purpose == agent.UserInputPurposeInternal && entry.ErrorCode == "" && evidence.Receipt.Result == agent.InputApplied &&
-		evidence.Receipt.Acceptance.Sent != nil && *evidence.Receipt.Acceptance.Sent {
-		raw, err := json.Marshal(entry.Request.Original)
-		if err != nil {
-			return runtime.InputEvidence{}, err
-		}
-		evidence.Applied = true
-		evidence.InputHash = fmt.Sprintf("%x", sha256.Sum256(raw))
-	}
-	return evidence, nil
 }
 
 func (s *Service) findInput(session resource.Session, id string) (events.InputJournal, bool, error) {

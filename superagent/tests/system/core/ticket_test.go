@@ -72,7 +72,8 @@ func (sys peerSystem) assertDormantTicket(t *testing.T, ticket ticketpkg.Ticket,
 	require.Equal(t, "dormant", b.State)
 	require.Empty(t, b.RetiredAt)
 	require.NotEmpty(t, b.SessionID)
-	require.NotEmpty(t, b.SessionUID)
+	require.NotEmpty(t, b.Namespace)
+	require.NotEmpty(t, b.Name)
 
 	before := corefixture.WorkEvents(t, sys.p, "ticket_reply")
 	status, body := corefixture.RequestMCPTool(t, sys.p.Endpoint, "reply_issue", token, ticketpkg.ReplyIssueRequest{
@@ -94,7 +95,9 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	firstInput := corefixture.TriggerInput("system-region-request")
 	firstInput.Message.Content[0].Text.Text = "Check the selected region and report the result."
 	first := corefixture.SubmitTriggerInput(t, p, f, firstInput)
-	corefixture.WaitRouteStatus(t, p, first.EventID, "sent")
+	sys.assertAgentStep(t, router, first.EventID, "route_trigger_messages")
+	routeRequest := corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+first.EventID)
+	require.NotEqual(t, "sent", routeRequest.Status, "Claude's unknown acceptance must not settle delivery")
 
 	var question delivery.OutboxItem
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -119,14 +122,12 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	blockedReply := replies[0]
 	require.Equal(t, blocked.StatusContent, blockedReply.Content)
 	require.Equal(t, *blocked.StatusContent, question.Content)
-	issueInput := corefixture.WaitDelivered(t, p, first.MessageID, "issue", issue.OwnerID)
-	corefixture.WaitWorkEvent(t, p, ticket.StartEventID, "sent")
-	corefixture.WaitWorkEvent(t, p, blockedReply.ID, "sent")
+	issueInput := routedIssueEvent(t, p, first.MessageID, issue.OwnerID)
 	for _, binding := range []sessionpkg.SessionBinding{router, issue, ticket} {
 		var session resource.Session
-		require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
-		require.Equal(t, binding.SessionUID, session.Metadata.UID)
-		require.Equal(t, binding.SessionID, session.Status.SessionID)
+		require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
+		require.Equal(t, binding.Namespace+"/"+binding.Name, session.Metadata.Namespace+"/"+session.Metadata.Name)
+		require.Equal(t, binding.SessionID, session.Status.NativeID)
 		require.Equal(t, agent.Metadata.UID, binding.RuntimeUID)
 		require.Equal(t, "claude", binding.RuntimeType)
 		require.Equal(t, "agent", session.Spec.RuntimeRef)
@@ -142,8 +143,6 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, question.ID, quoted.QuotedReply.OutboxID)
 
-	corefixture.WaitDelivered(t, p, answer.MessageID, "issue", issue.OwnerID)
-
 	var completed ticketpkg.Ticket
 	require.Eventually(t, func() bool {
 		completed = corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+blocked.ID)
@@ -157,13 +156,12 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.Equal(t, ready.Content, completed.StatusContent)
 	updates := corefixture.WorkEvents(t, p, "ticket_session_update")
 	require.Len(t, updates, 1)
-	update := corefixture.WaitWorkEvent(t, p, updates[0].ID, "sent")
+	update := updates[0]
 	require.Equal(t, blocked.ID, update.Recipient.TicketID)
-	corefixture.WaitWorkEvent(t, p, ready.ID, "sent")
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+blocked.ID).Items, 1)
 	dormant := sys.assertDormantTicket(t, completed, token)
 	require.Equal(t, ticket.SessionID, dormant.SessionID)
-	require.Equal(t, ticket.SessionUID, dormant.SessionUID)
+	require.Equal(t, ticket.Namespace+"/"+ticket.Name, dormant.Namespace+"/"+dormant.Name)
 
 	var final delivery.OutboxItem
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -239,11 +237,11 @@ type systemAgentTrace struct {
 func (sys peerSystem) assertAgentStep(t *testing.T, b sessionpkg.SessionBinding, event, step string) int {
 	t.Helper()
 	var session resource.Session
-	require.NoError(t, sys.mass.GetSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, &session))
-	require.Equal(t, b.SessionUID, session.Metadata.UID)
-	require.Equal(t, b.SessionID, session.Status.SessionID)
+	require.NoError(t, sys.mass.GetSession(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name}, &session))
+	require.Equal(t, b.Namespace+"/"+b.Name, session.Metadata.Namespace+"/"+session.Metadata.Name)
+	require.Equal(t, b.SessionID, session.Status.NativeID)
 	require.NotEmpty(t, session.Status.NativeID)
-	require.NotEqual(t, b.SessionID, session.Status.NativeID)
+	require.NotEqual(t, b.SessionID, session.Status.SessionID)
 	var pid int
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		paths, err := filepath.Glob(filepath.Join(sys.traceDir, "*.jsonl"))

@@ -22,7 +22,7 @@ func TestRoutingMarkdownPromptAcrossRestart(t *testing.T) {
 	deliver := func(suffix string) {
 		t.Helper()
 		var session resource.Session
-		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
+		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
 		require.Contains(t, session.Spec.SystemPrompt, "requestEventIds")
 		input := corefixture.TriggerInput(suffix)
 		receipt := corefixture.SubmitTriggerInput(t, process, f, input)
@@ -41,7 +41,7 @@ func TestRoutingMarkdownPromptAcrossRestart(t *testing.T) {
 	process = f.Start()
 	restarted := corefixture.WaitBinding(t, process, "router", "", "ready")
 	require.Equal(t, binding.ID, restarted.ID)
-	require.Equal(t, binding.SessionUID, restarted.SessionUID)
+	require.Equal(t, binding.Namespace+"/"+binding.Name, restarted.Namespace+"/"+restarted.Name)
 	deliver("upgrade-after-restart")
 }
 

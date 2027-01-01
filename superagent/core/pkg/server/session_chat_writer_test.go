@@ -69,7 +69,7 @@ func TestTicketWriterReleaseWithConcurrentAnswer(t *testing.T) {
 			}
 			done := make(chan int, 1)
 			go func() {
-				done <- chatControl(t, s, b.ID, `{"action":"answer","interaction":"permission","answer":true}`)
+				done <- chatControl(t, s, b.ID, chatAnswer)
 			}()
 			select {
 			case <-peer.paused:

@@ -11,6 +11,43 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
+func (c *Client) GetSessionV7(ctx context.Context, ref resource.SessionRef) (rpcwire.SessionV7, error) {
+	return c.sessionSnapshotV7(ctx, "session/get", ref, nil, false)
+}
+
+func (c *Client) UnarchiveSessionV7(ctx context.Context, ref resource.SessionRef) (rpcwire.SessionV7, error) {
+	return c.sessionSnapshotV7(ctx, "session/unarchive", ref, nil, false)
+}
+
+func (c *Client) ArchiveSessionV7(ctx context.Context, ref resource.SessionRef) (rpcwire.SessionV7, error) {
+	return c.sessionSnapshotV7(ctx, "session/archive", ref, nil, true)
+}
+
+func (c *Client) CloseSessionV7(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (rpcwire.SessionV7, error) {
+	return c.sessionSnapshotV7(ctx, "session/close", ref, precondition, true)
+}
+
+func (c *Client) sessionSnapshotV7(ctx context.Context, method string, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, work bool) (rpcwire.SessionV7, error) {
+	target, err := encodeSessionRefV7(ref)
+	if err != nil {
+		return rpcwire.SessionV7{}, err
+	}
+	params := struct {
+		SessionRef   sessionRefV7                       `json:"sessionRef"`
+		Precondition *resource.SessionClosePrecondition `json:"precondition,omitempty"`
+	}{target, precondition}
+	var snapshot rpcwire.SessionV7
+	if err := c.callWith(ctx, method, params, &snapshot, work, nil); err != nil {
+		return rpcwire.SessionV7{}, err
+	}
+	if snapshot.Metadata.Namespace == "" || snapshot.Metadata.Name == "" ||
+		ref.Name != "" && (snapshot.Metadata.Namespace != ref.Namespace || snapshot.Metadata.Name != ref.Name) ||
+		ref.NativeID != "" && snapshot.Status.Agent.SessionID != ref.NativeID {
+		return rpcwire.SessionV7{}, unconfirmedWork()
+	}
+	return snapshot, nil
+}
+
 type sessionRefV7 struct {
 	Namespace string `json:"namespace,omitempty"`
 	Name      string `json:"name,omitempty"`

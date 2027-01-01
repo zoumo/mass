@@ -47,7 +47,7 @@ export type DiagnosticRow = WorkbenchRow & {
   details?: string
   eventId?: string
   sessionId?: string
-  sessionUid?: string
+  generation?: number
   startEventId?: string
   reminderEventId?: string
   retiredAt?: string

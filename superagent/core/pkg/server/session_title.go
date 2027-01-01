@@ -85,10 +85,10 @@ func (s *Server) syncSessionTitle(ctx context.Context, sessionID string, target 
 	}
 	defer func() { _ = c.Close() }()
 
-	ref := resource.SessionRef{SessionID: sessionID}
+	ref := resource.SessionRef{NativeID: sessionID}
 	var observed resource.Session
 	if err := c.GetSession(call, ref, &observed); err != nil || observed.Spec.Archived ||
-		observed.Status.SessionID != sessionID || observed.Metadata.UID != target.sessionUID || !sessionPrepared(observed) {
+		observed.Status.NativeID != sessionID || sessionpkg.StableSessionKey(observed) != target.sessionUID || !sessionPrepared(observed) {
 		return
 	}
 	title := s.store.claimSessionTitle(call, target, observed)
@@ -97,7 +97,7 @@ func (s *Server) syncSessionTitle(ctx context.Context, sessionID string, target 
 	}
 	change := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: title}
 	var updated resource.ConfigUpdated
-	if err := c.SetSessionConfig(call, ref, change, &updated); err != nil {
+	if err := c.SetSessionConfig(call, resource.SessionRef{Namespace: observed.Metadata.Namespace, Name: observed.Metadata.Name}, change, &updated); err != nil {
 		if code := errorCode(err); code != "unsupported" {
 			slog.Warn("Core Session title sync was not confirmed", "sessionBindingId", target.bindingID, "errorCode", code)
 		}
@@ -107,14 +107,14 @@ func (s *Server) syncSessionTitle(ctx context.Context, sessionID string, target 
 func (s *Store) claimSessionTitle(ctx context.Context, target *sessionTitleTarget, observed resource.Session) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sessionID := observed.Status.SessionID
+	sessionID := observed.Status.NativeID
 	pending, ok := s.pendingSessionTitles.Load(sessionID)
 	if !ok || *pending.(*sessionTitleTarget) != *target || ctx.Err() != nil {
 		return ""
 	}
 	s.pendingSessionTitles.Delete(sessionID)
 	binding, err := readBinding(ctx, s.entClient().SessionBinding, sessionbinding.BusinessIDEQ(target.bindingID), sessionbinding.StateEQ("ready"))
-	if err != nil || binding.RetiredAt != "" || binding.SessionID != sessionID || binding.SessionUID != observed.Metadata.UID ||
+	if err != nil || binding.RetiredAt != "" || binding.SessionID != sessionID || binding.SessionUID != sessionpkg.StableSessionKey(observed) ||
 		binding.Namespace != observed.Metadata.Namespace || binding.Name != observed.Metadata.Name {
 		return ""
 	}

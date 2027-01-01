@@ -12,7 +12,7 @@ Set `client.Options.SocketPath` to dial an explicitly configured [local Unix soc
 
 An explicit clean `subscription/closed` notification yields `io.EOF`. An unexpected disconnect or queue overflow yields an error. Reconnect explicitly and query history if you need events from the gap. A connection failure or expired request context ends your wait. Reconcile an unknown side effect before repeating the call. The [WebSocket contract](../../../harness/bindings/websocket.md#连接与订阅隔离) defines isolation and closure behavior.
 
-Before sending input, keep the value returned by `Input.WithID()` or set a stable `InputID` yourself. `SendPrompt` and `CreateSessionWithInput` reject an input without an ID. If the response is lost, use `InputEvidence` on the same Session or retry with the exact prepared input; do not generate a new ID for the same request. Creating the Session itself is not idempotent by input ID.
+Before sending input, keep the value returned by `Input.WithID()` or set a stable `InputID` yourself. `SendPrompt` and `CreateSessionWithInput` reject an input without an ID. If the response is lost, verify the same target and retry with the exact prepared input. Creating the Session itself is not idempotent by input ID.
 
 ## Archive and resume a Session
 
@@ -28,7 +28,7 @@ Run `massctl session handoff review -n demo --to claude` to switch without sendi
 
 In Go, call `HandoffSession` by namespace/name or ID with `resource.SessionHandoff{Target: resource.SessionHandoffTarget{RuntimeRef: target}}` and a `*resource.SessionTransition`. There is no preliminary get. Set `Target.Model`, `Target.Effort` and `Prompt` as needed. Inspect `PromptError`, `PromptReceipt`, and `Warnings` separately from the Session snapshot. A prompt failure prints the snapshot and exits nonzero. The snapshot does not establish which Runtime is current when it arrives. The existing Session ID, history and subscription remain valid.
 
-Both `ResumeSessionWithOptions` and `HandoffSession` accept a prompt without an `InputID`. In that case, massd generates an ID and reports it in the receipt. If the reply is lost, retrying the original ID-less request is not idempotent; it has no input ID to deduplicate. To reconcile by ID after a lost reply, save a stable ID and the exact request before the first submission. Check the current target and call `InputEvidence` on the same Session with that ID before deciding whether to retry. Do not resend an ambiguous request with an omitted or new ID.
+The legacy combined operations can assign an ID, but an ID-less retry cannot deduplicate a lost reply. For the v7 methods, retain the ready snapshot and the input with its ID before calling `SendPromptFromSessionV7`. Retrying that prompt uses the same target precondition and ID; it does not repeat the lifecycle operation or look up evidence separately.
 
 ## Load retained history
 

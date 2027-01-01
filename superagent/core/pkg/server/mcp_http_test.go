@@ -24,21 +24,34 @@ const mcpTestMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07
 
 type roleSessionAPI struct {
 	transport.API
+	sessions map[string]resource.Session
 }
 
-func (roleSessionAPI) GetSession(ref resource.SessionRef) (resource.Session, error) {
-	if ref.SessionID == "" {
+func (api roleSessionAPI) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if ref.Namespace == "" || ref.Name == "" {
 		return resource.Session{}, transport.Invalid()
 	}
+	if session, ok := api.sessions[ref.Namespace+"/"+ref.Name]; ok {
+		return session, nil
+	}
 	return resource.Session{
-		Metadata: resource.Metadata{UID: ref.SessionID},
-		Status:   resource.SessionStatus{SessionID: ref.SessionID},
+		Metadata: resource.Metadata{Namespace: ref.Namespace, Name: ref.Name},
+		Status:   resource.SessionStatus{NativeID: ref.Name},
+		Spec:     resource.SessionSpec{RuntimeRef: "fixture"},
 	}, nil
 }
 
-func roleSessionEndpoint(t *testing.T) string {
+func (api roleSessionAPI) register(b sessionpkg.SessionBinding) {
+	api.sessions[b.Namespace+"/"+b.Name] = resource.Session{
+		Metadata: resource.Metadata{Namespace: b.Namespace, Name: b.Name},
+		Status:   resource.SessionStatus{NativeID: b.SessionID},
+		Spec:     resource.SessionSpec{RuntimeRef: b.RuntimeRef},
+	}
+}
+
+func roleSessionEndpoint(t *testing.T, api roleSessionAPI) string {
 	t.Helper()
-	rpc, err := transport.New(roleSessionAPI{}, transport.Options{WriteTimeout: time.Second, ServerVersion: "role-session"})
+	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "role-session"})
 	require.NoError(t, err)
 	server := httptest.NewServer(rpc)
 	t.Cleanup(func() {
@@ -55,8 +68,14 @@ func TestMCPModernAdmission(t *testing.T) {
 	var token string
 	require.NoError(t, store.database().QueryRowContext(t.Context(),
 		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
-	_, err = store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.name','','$.namespace','','$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
+	_, err = store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready','$.sessionId','router','$.sessionUid',(body->>'$.namespace')||'/'||(body->>'$.name')) WHERE role='router'`)
 	require.NoError(t, err)
+	var routerID string
+	require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT id FROM session_bindings WHERE role='router'").Scan(&routerID))
+	router, _, err := store.bindingCredentials(t.Context(), routerID)
+	require.NoError(t, err)
+	sessions := roleSessionAPI{sessions: make(map[string]resource.Session)}
+	sessions.register(router)
 	issueID := addBindingOwner(t.Context(), t, store.database(), "", "issue")
 	ticketID := addBindingOwner(t.Context(), t, store.database(), issueID, "ticket")
 	revoked := sessionpkg.SessionBinding{
@@ -72,7 +91,7 @@ func TestMCPModernAdmission(t *testing.T) {
 		SetToken("revoked-ticket-token").SetBody(body).
 		SetState(revoked.State).Exec(t.Context()))
 
-	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t)}}}).newHTTPAPI()
+	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t, sessions)}}}).newHTTPAPI()
 	server := httptest.NewServer(api.router)
 	t.Cleanup(server.Close)
 

@@ -10,10 +10,10 @@ import (
 )
 
 func TestBindingMatchesPreservesIdentityAndIgnoresConfirmedLiveValues(t *testing.T) {
-	binding := SessionBinding{Namespace: "ns", Name: "session", SessionID: "sid", SessionUID: "uid"}
+	binding := SessionBinding{Namespace: "ns", Name: "session", SessionID: "sid", SessionUID: "ns/session"}
 	spec := resource.SessionSpec{RuntimeRef: "claude", Config: &runtime.InitialSessionConfig{Model: "model-a", Effort: "high"}}
 	binding.RuntimeRef, binding.IdentityDigest = spec.RuntimeRef, SpecDigest(spec, true)
-	observed := resource.Session{Metadata: resource.Metadata{Namespace: "ns", Name: "session", UID: "uid"}, Status: resource.SessionStatus{SessionID: "sid"}, Spec: resource.SessionSpec{RuntimeRef: "claude", Config: &runtime.InitialSessionConfig{Model: "model-b", Effort: "low"}}}
+	observed := resource.Session{Metadata: resource.Metadata{Namespace: "ns", Name: "session", UID: "uid"}, Status: resource.SessionStatus{NativeID: "sid"}, Spec: resource.SessionSpec{RuntimeRef: "claude", Config: &runtime.InitialSessionConfig{Model: "model-b", Effort: "low"}}}
 
 	require.True(t, BindingMatches(binding, observed))
 	observed.Metadata.Name = "other"
@@ -34,7 +34,7 @@ func TestBindingMatchesUnconfirmedCreate(t *testing.T) {
 	observed := resource.Session{
 		Metadata: resource.Metadata{Namespace: "ns", Name: "session", UID: "uid", Annotations: BindingAnnotations(binding)},
 		Spec:     spec,
-		Status:   resource.SessionStatus{SessionID: "sid"},
+		Status:   resource.SessionStatus{NativeID: "sid"},
 	}
 	observed.Spec.Archived = true
 	observed.Spec.MCPServers = &[]runtime.MCPServer{}

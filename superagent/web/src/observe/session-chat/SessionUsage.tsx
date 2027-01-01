@@ -1,24 +1,27 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Download, Upload } from 'lucide-react'
-import { checkSessionRead, SessionIdentityError, type Binding } from './protocol'
+import { checkSessionRead, sessionTargetQuery, SessionIdentityError, type Binding } from './protocol'
 
 type Usage = {
   sessionId: string
-  sessionUid: string
+  namespace: string
+  name: string
+  bindingGeneration: number
   contextUsage?: { usedTokens: number; windowTokens?: number } | null
   tokenUsage?: { totalTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }
 }
 
 type Snapshot = { data?: Usage; attempt?: number; failed?: boolean; invalid?: boolean }
 
-export function useSessionUsage({ id, sessionId, sessionUid }: Binding, enabled: boolean, history: boolean, attempt: number) {
+export function useSessionUsage(binding: Binding, enabled: boolean, history: boolean, attempt: number) {
+  const { id, sessionId, namespace, name, generation } = binding
   const [snapshot, setSnapshot] = useState<Snapshot>({})
   const [online, setOnline] = useState(navigator.onLine)
   const sync = useRef<() => void>(() => {})
   const invalidate = useRef<() => void>(() => {})
   useEffect(() => {
-    if (!enabled || !sessionId || !sessionUid) return
-    const query = new URLSearchParams({ sessionId, sessionUid })
+    if (!enabled || !sessionId || !generation) return
+    const query = sessionTargetQuery({ ...binding, id, sessionId, namespace, name, generation })
     const path = '/apis/core/v1/session-bindings/' + encodeURIComponent(id) + '/usage?' + query
     const controller = new AbortController()
     const { signal } = controller
@@ -35,7 +38,7 @@ export function useSessionUsage({ id, sessionId, sessionUid }: Binding, enabled:
         const response = await fetch(path, { signal, credentials: 'omit', mode: 'same-origin', redirect: 'error', cache: 'no-store' })
         await checkSessionRead(response, '无法确认此绑定的 Session 用量。')
         const data: Usage = await response.json()
-        if (data.sessionId !== sessionId || data.sessionUid !== sessionUid) throw new SessionIdentityError()
+        if (data.sessionId !== sessionId || data.namespace !== namespace || data.name !== name || data.bindingGeneration !== generation) throw new SessionIdentityError()
         if (!signal.aborted) setSnapshot({ data, attempt })
       } catch (error) {
         if (!signal.aborted) setSnapshot(previous => error instanceof SessionIdentityError
@@ -71,7 +74,7 @@ export function useSessionUsage({ id, sessionId, sessionUid }: Binding, enabled:
       window.removeEventListener('offline', offline)
       window.removeEventListener('online', reconnect)
     }
-  }, [id, sessionId, sessionUid, enabled, history, attempt])
+  }, [id, sessionId, namespace, name, generation, enabled, history, attempt])
   return { snapshot, sync, invalidate, online }
 }
 

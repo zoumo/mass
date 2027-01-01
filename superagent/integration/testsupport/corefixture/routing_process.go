@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -248,15 +249,24 @@ type RouteBoundary struct {
 
 func (f *RouteBoundary) NativeID(t *testing.T, sessionID string) string {
 	t.Helper()
-	session, err := f.Svc.GetSession(resource.SessionRef{SessionID: sessionID})
+	session, err := f.Svc.GetSession(resource.SessionRef{NativeID: sessionID})
 	require.NoError(t, err)
 	require.NotEmpty(t, session.Status.NativeID)
 	return session.Status.NativeID
 }
 
-func (f *RouteBoundary) AppendHistory(t *testing.T, sessionID string, batch []events.SessionEvent) {
+func (f *RouteBoundary) AppendHistory(t *testing.T, nativeID string, batch []events.SessionEvent) {
 	t.Helper()
-	_, err := f.history.Append(sessionID, batch)
+	session, err := f.Svc.GetSession(resource.SessionRef{NativeID: nativeID})
+	require.NoError(t, err)
+	persisted := slices.Clone(batch)
+	for index := range persisted {
+		require.Equal(t, nativeID, persisted[index].SessionID)
+		require.Equal(t, session.Metadata.Namespace, persisted[index].Namespace)
+		require.Equal(t, session.Metadata.Name, persisted[index].SessionName)
+		persisted[index].SessionID = session.Status.SessionID
+	}
+	_, err = f.history.Append(session.Status.SessionID, persisted)
 	require.NoError(t, err)
 }
 
@@ -321,7 +331,7 @@ func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Co
 		_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: runtimeType, Config: runtime.Config{}}})
 		require.NoError(t, err)
 	}
-	api, err := transport.New(svc, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-route-boundary"})
+	api, err := transport.New(svc, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-route-boundary", FixtureV7Methods: true})
 	require.NoError(t, err)
 	upstream := httptest.NewServer(api)
 	f.Svc = svc
@@ -347,6 +357,13 @@ func DropRPCResponse(t *testing.T, upstream string, drop func(string) bool, drop
 }
 
 func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool, dropped func()) string {
+	t.Helper()
+	return ProxyRPCWithParams(t, upstream, func(method string, _ json.RawMessage, closeConnection func()) bool {
+		return intercept(method, closeConnection)
+	}, dropped)
+}
+
+func ProxyRPCWithParams(t *testing.T, upstream string, intercept func(string, json.RawMessage, func()) bool, dropped func()) string {
 	t.Helper()
 	// Drop a successful WebSocket response after massd has performed the operation.
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -385,8 +402,9 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 				var req struct {
 					Method string          `json:"method"`
 					ID     json.RawMessage `json:"id"`
+					Params json.RawMessage `json:"params"`
 				}
-				if json.Unmarshal(data, &req) == nil && intercept(req.Method, func() { _ = down.Close() }) {
+				if json.Unmarshal(data, &req) == nil && intercept(req.Method, req.Params, func() { _ = down.Close() }) {
 					mu.Lock()
 					dropID = string(req.ID)
 					mu.Unlock()
@@ -447,8 +465,9 @@ func MissingSessionRPC(t *testing.T, upstream string, missing func(string) bool)
 func FailSessionRead(t *testing.T, upstream, code, reason string, fail func(string) bool) string {
 	t.Helper()
 	return controlRPC(t, upstream, func(method string, params json.RawMessage) (string, string, bool) {
-		var request struct{ Session resource.SessionRef }
-		return code, reason, method == "session/get" && json.Unmarshal(params, &request) == nil && fail(request.Session.SessionID)
+		var request struct{ SessionRef resource.SessionRef }
+		return code, reason, method == "session/get" && json.Unmarshal(params, &request) == nil &&
+			fail(request.SessionRef.Namespace+"/"+request.SessionRef.Name)
 	}, nil, nil)
 }
 

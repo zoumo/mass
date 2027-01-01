@@ -47,7 +47,7 @@ func serveMASS(ctx context.Context, parent *childproc.Parent, data, tokenPath st
 		return err
 	}
 	instance, err := massd.Start(ctx, massd.Options{
-		DataDir: data, ExplicitRuntimesOnly: true, Transport: transport.Options{Token: string(token), WriteTimeout: time.Second},
+		DataDir: data, ExplicitRuntimesOnly: true, Transport: transport.Options{FixtureV7Methods: true, Token: string(token), WriteTimeout: time.Second},
 	})
 	if err != nil {
 		return err

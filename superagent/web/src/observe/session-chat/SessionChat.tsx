@@ -87,7 +87,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   const path = demo ? undefined : { issueID, issueTitle, ticketID: role === 'ticket' ? ownerID : undefined, ticketTitle: role === 'ticket' ? title : undefined }
   const readFailed = Boolean(owner.error || binding.error)
   const current = demo || (target?.id === bindingID && target?.ownerId === ownerID && target.role === role)
-  const ready = !readFailed && current && target && canOpenChat(target) && target.sessionId && target.sessionUid
+  const ready = !readFailed && current && target && canOpenChat(target) && target.sessionId && target.generation
   useEffect(() => { onAvailable(Boolean(ready)) }, [onAvailable, ready])
 
   let unavailable = '当前没有 Session 绑定'
@@ -127,7 +127,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
               <WorkbenchLink kind="session" label="查看原会话绑定" href={observerHome + '?' + new URLSearchParams({ view: 'session-bindings', id: target.previousSessionBindingId })}>原会话绑定</WorkbenchLink>
             </p>
           )}
-          <Chat key={JSON.stringify([target.id, target.sessionId, target.sessionUid, target.namespace, target.name])}
+          <Chat key={JSON.stringify([target.id, target.sessionId, target.generation, target.namespace, target.name])}
             binding={target} navigation={navigation} title={title || target.name} demo={demo} path={path}/>
         </>
         : <div className="panel sc-unavailable">
@@ -143,7 +143,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
 type Client = ReturnType<typeof liveSession> | ReturnType<typeof readOnlySession>
 type Demo = ReturnType<typeof demoSession>
 type Action = 'prompt' | 'cancel' | 'answer'
-type Receipt = { action: Action; value: unknown; failed?: boolean; draft?: string; inputId?: string }
+type Receipt = { action: Action; value: unknown; failed?: boolean; draft?: string; promptId?: string }
 type HistoryRow = { id: string; kind: 'event' | 'activity' | 'tool-result' }
 type PrependView = { expanded: HistoryRow[]; anchor?: { row: HistoryRow; offset: number } }
 const emptyLive: { events: SessionEvent[]; tail: SessionEvent[] } = { events: [], tail: [] }
@@ -162,8 +162,6 @@ function findHistoryRow(view: HTMLElement, { id, kind }: HistoryRow) {
 }
 
 const receiptLabels: Record<string, string> = {
-  applied: '已提交',
-  not_applied: '输入未应用',
   controlAcknowledged: '已确认取消请求，等待状态更新',
   noActiveWork: '当前没有可取消的工作',
 }
@@ -527,7 +525,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       current.close()
       window.clearInterval(poll)
     }
-  }, [attempt, binding.id, binding.namespace, binding.name, binding.sessionId, binding.sessionUid, demo, access, readOnly, suspended])
+  }, [attempt, binding.id, binding.namespace, binding.name, binding.sessionId, binding.generation, demo, access, readOnly, suspended])
 
   useLayoutEffect(() => {
     const node = viewport.current
@@ -574,13 +572,20 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         : action === 'cancel' ? await current.cancel()
         : await current.answer(interaction!, value)
       if (client.current !== current) return
-      if (input) pendingInput.current = undefined
-      setReceipt({ action, value: result, draft: input?.value, inputId: input?.id })
+      if (input) {
+        const resultReceipt = record(result)
+        const evidence = record(resultReceipt.evidence)
+        if (resultReceipt.promptId !== input.id || evidence.sent !== 'yes' || evidence.accepted !== 'yes') {
+          throw new Error('无法确认提示已接纳；可对相同目标重试。')
+        }
+        pendingInput.current = undefined
+      }
+      setReceipt({ action, value: result, draft: input?.value, promptId: input?.id })
       if (action === 'cancel' && record(result).result === 'controlAcknowledged') setCancelAcknowledgedAt(workStateKey)
-      if (action === 'prompt' && record(result).result !== 'not_applied') setDraft(previous => previous === value ? '' : previous)
+      if (action === 'prompt') setDraft(previous => previous === value ? '' : previous)
       if (interaction) setAnswered(previous => ({ ...previous, [interaction]: true }))
     } catch (error) {
-      if (client.current === current) setReceipt({ action, value: (error as Error).message, failed: true, inputId: input?.id })
+      if (client.current === current) setReceipt({ action, value: (error as Error).message, failed: true, promptId: input?.id })
     } finally {
       if (client.current === current) {
         locks.current.delete(key)
@@ -606,8 +611,8 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     : ready ? workLabels[work] || work || '工作状态未知' : connection === 'connecting' ? '正在连接' : '已断开'
   const showWorkHint = !raw && !readOnly && ready && work !== 'idle' && !running && !hasBlockingInteraction
   const recovering = pending.prompt && ['offline', 'closing'].includes(work)
-  const receiptText = receipt && (receipt.failed ? text(receipt.value) : receiptLabels[result] || result || '已收到回执')
-  const showReceipt = receipt && (receipt.failed || result === 'not_applied' || result === 'noActiveWork' ||
+  const receiptText = receipt && (receipt.failed ? text(receipt.value) : receipt.action === 'prompt' ? '已提交' : receiptLabels[result] || result || '已收到回执')
+  const showReceipt = receipt && (receipt.failed || result === 'noActiveWork' ||
     (result === 'controlAcknowledged' && ready && work === 'running' && cancelAcknowledgedAt === workStateKey))
   const reply = useMemo(() => ({
     answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction),
@@ -624,7 +629,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   </>
   const lastReceipt = receipt && <details><summary>最近回执 · {actionLabels[receipt.action]}</summary>
     <p>{receiptText}</p>
-    {receipt.inputId && <p>输入 ID：<code>{receipt.inputId}</code></p>}
+    {receipt.promptId && <p>输入 ID：<code>{receipt.promptId}</code></p>}
     {!receipt.failed && <>{receipt.draft && <pre>{receipt.draft}</pre>}<pre>{json(receipt.value)}</pre></>}
   </details>
 
@@ -708,7 +713,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       </div>
       <div className="sc-width sc-dock">
         {showReceipt &&
-          <p className={receipt.failed || result === 'not_applied' ? 'sc-error' : 'sc-subtle'} role="status">{receiptText}</p>}
+          <p className={receipt.failed ? 'sc-error' : 'sc-subtle'} role="status">{receiptText}</p>}
         {readOnly ? <div className="sc-subtle sc-readonly"><LockKeyhole size={14}/><span>{access === 'history' ? '仅查看 Session 历史' : 'Router Session，仅查看'}</span>{usageControl}</div> : <><form className="sc-composer" onSubmit={submit}>
           <textarea rows={2} aria-label="消息" placeholder="继续对话…" value={draft} onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {

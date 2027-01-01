@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -261,9 +263,33 @@ func assertHandoffThenImportV7RPC(t *testing.T, authority string) {
 	require.Equal(t, oldAnswer.EventID, oldHistory.Events[0].EventID)
 	require.Equal(t, &events.AgentOrigin{RuntimeName: "source", SessionID: oldNative}, oldHistory.Events[0].Agent)
 
-	endpoint := servePromptV7Test(t, restarted)
-	importSocket := dialPromptV7Test(t, endpoint)
 	params := fmt.Sprintf(`{"metadata":{"namespace":"demo","name":"imported"},"spec":{"runtimeRef":{"name":"reader"},"cwd":"/remote"},"sessionId":%q}`, oldNative)
+	openEndpoint := func(enabled bool) string {
+		rpc, err := New(restarted, Options{WriteTimeout: time.Second, FixtureV7Methods: enabled})
+		require.NoError(t, err)
+		server := httptest.NewServer(rpc)
+		t.Cleanup(server.Close)
+		t.Cleanup(rpc.Shutdown)
+		return observeV7URL(server)
+	}
+	legacy := dialPromptV7Test(t, openEndpoint(false))
+	legacyImport := callPromptV7Test(t, legacy, "session/import", params)
+	require.NotNil(t, legacyImport.Error)
+	require.EqualValues(t, rpc2.CodeMethodNotFound, legacyImport.Error.Code)
+	endpoint := openEndpoint(true)
+	importSocket := dialPromptV7Test(t, endpoint)
+	for _, method := range []string{"session/inputEvidence", "session/promptEvidence"} {
+		for _, connection := range []*websocket.Conn{legacy, importSocket} {
+			for _, params := range []string{
+				`{"session":{"namespace":"demo","name":"review"},"inputId":"unavailable"}`,
+				`{"sessionRef":{"namespace":"demo","name":"review"},"inputId":"unavailable"}`,
+			} {
+				reply := callPromptV7Test(t, connection, method, params)
+				require.NotNil(t, reply.Error)
+				require.EqualValues(t, rpc2.CodeMethodNotFound, reply.Error.Code)
+			}
+		}
+	}
 	blocked := callPromptV7Test(t, importSocket, "session/import", params)
 	require.NotNil(t, blocked.Error)
 	require.Contains(t, string(blocked.Error.Data), `"code":"conflict"`)

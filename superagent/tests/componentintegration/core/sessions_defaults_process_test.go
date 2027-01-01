@@ -58,7 +58,7 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 	p = f.StartConfigured()
 	restarted := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, routerBinding.ID, restarted.ID)
-	require.Equal(t, routerBinding.SessionUID, restarted.SessionUID)
+	require.Equal(t, routerBinding.Namespace+"/"+routerBinding.Name, restarted.Namespace+"/"+restarted.Name)
 	require.DirExists(t, workspace)
 }
 
@@ -71,7 +71,7 @@ func assertDefaultSession(t *testing.T, massd *client.Client, binding sessionpkg
 			Config     json.RawMessage `json:"config"`
 		} `json:"spec"`
 	}
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
 	require.Equal(t, runtimeName, session.Spec.RuntimeRef)
 	require.Equal(t, workspace, session.Spec.Cwd)
 	require.JSONEq(t, `{"permissionPreset":"fullAccess"}`, string(session.Spec.Config))

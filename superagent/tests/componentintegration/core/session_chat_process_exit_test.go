@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -31,7 +32,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	instance, err := massd.Start(ctx, massd.Options{
-		DataDir: t.TempDir(), ExplicitRuntimesOnly: true, Transport: transport.Options{WriteTimeout: time.Second},
+		DataDir: t.TempDir(), ExplicitRuntimesOnly: true, Transport: transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second},
 	})
 	require.NoError(t, err)
 	server := httptest.NewServer(instance.Handler())
@@ -65,8 +66,8 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		}
 		return false
 	}, 5*time.Second, 10*time.Millisecond)
-	selected := resource.SessionRef{SessionID: issue.SessionID}
-	unselected := resource.SessionRef{SessionID: router.SessionID}
+	selected := resource.SessionRef{Namespace: issue.Namespace, Name: issue.Name}
+	unselected := resource.SessionRef{Namespace: router.Namespace, Name: router.Name}
 	require.NotEqual(t, selected, unselected)
 
 	getSession := func(ref resource.SessionRef) resource.Session {
@@ -81,9 +82,10 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		require.NoError(t, rpc.GetRuntime(ctx, "agent", &current))
 		return current
 	}
-	selectedNativeID := getSession(selected).Status.NativeID
+	selectedStatus := getSession(selected).Status
+	selectedNativeID := selectedStatus.NativeID
 	require.NotEmpty(t, selectedNativeID)
-	require.NotEqual(t, selected.SessionID, selectedNativeID)
+	require.NotEqual(t, selectedStatus.SessionID, selectedNativeID)
 	waitIdle := func(ref resource.SessionRef) {
 		t.Helper()
 		require.Eventually(t, func() bool {
@@ -165,9 +167,13 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		var current resource.Runtime
 		return rpc.GetRuntime(ctx, "agent", &current) == nil && current.Status.State == "stopped"
 	}, 5*time.Second, 10*time.Millisecond)
-	for _, ref := range []resource.SessionRef{selected, unselected} {
+	for _, target := range []struct {
+		ref      resource.SessionRef
+		nativeID string
+	}{{selected, issue.SessionID}, {unselected, router.SessionID}} {
+		ref := target.ref
 		state := getSession(ref).Status
-		require.Equal(t, ref.SessionID, state.SessionID)
+		require.Equal(t, target.nativeID, state.NativeID)
 		require.Equal(t, events.SessionState("offline"), state.State)
 		require.Equal(t, resource.SessionReasonOwnerReleased, state.Reason)
 	}
@@ -191,15 +197,15 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	require.NoError(t, rpc.StopRuntime(ctx, "agent", nil))
 	require.Equal(t, "stopped", getRuntime().Status.State)
 
-	status, data := corefixture.Request(t, http.MethodPost, process.Endpoint, path, "", map[string]string{"action": "prompt", "text": "new chat prompt"})
+	status, data := corefixture.Request(t, http.MethodPost, process.Endpoint, path, "", map[string]any{"action": "prompt", "text": "new chat prompt", "target": chatFixtureTarget(issue)})
 	require.Equal(t, http.StatusOK, status, string(data))
-	var receipt runtime.InputReceipt
+	var receipt rpcwire.PromptReceipt
 	require.NoError(t, json.Unmarshal(data, &receipt))
-	require.Equal(t, "applied", string(receipt.Result))
+	require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}, receipt.Evidence)
 	waitIdle(selected)
 	resumed := getSession(selected)
-	require.Equal(t, issue.SessionID, resumed.Status.SessionID)
-	require.Equal(t, issue.SessionUID, resumed.Metadata.UID)
+	require.Equal(t, issue.SessionID, resumed.Status.NativeID)
+	require.Equal(t, issue.Namespace+"/"+issue.Name, resumed.Metadata.Namespace+"/"+resumed.Metadata.Name)
 	require.Equal(t, "running", getRuntime().Status.State)
 	require.Equal(t, notResumed, getSession(unselected))
 	var after []events.SessionEvent

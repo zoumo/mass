@@ -47,4 +47,8 @@ func seedObserverOutbox(t *testing.T, p *corefixture.Process, f *corefixture.Fix
 		OperationID: "browser-outbox-options", MessageID: m.MessageID,
 		Content: model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Choose what to do.**\n\n![Do not fetch](https://example.invalid/outbox-image.png)\n\n<span data-marker=\"outbox-raw-html\">raw HTML</span>","options":[{"id":"pause","label":"Pause"},{"id":"continue","label":"Continue"}]}`)},
 	})
+	corefixture.WaitDelivered(t, p, m.MessageID, "router", "")
+	for _, notice := range corefixture.WorkEvents(t, p, "outbox_failed") {
+		corefixture.WaitWorkEvent(t, p, notice.ID, "sent")
+	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -139,20 +140,11 @@ func TestTicketSubmissionReceipt(t *testing.T) {
 
 func TestPromptResumeRequiresDefinitePreDispatchRejection(t *testing.T) {
 	rejected := &runtime.OperationError{Code: "conflict", Reason: "session_resume_required"}
-	for _, receipt := range []runtime.InputReceipt{
-		{Submission: "started"},
-		{Result: "applied"},
-		{Acceptance: runtime.Acceptance{Sent: new(true)}},
-		{Acceptance: runtime.Acceptance{Sent: new(false), NativeAccepted: new(true)}},
-		{Acceptance: runtime.Acceptance{NativeRecorded: new(true)}},
-	} {
-		require.False(t, promptRequiresResume(receipt, rejected))
-		require.Equal(t, "blocked_unknown", classifyPromptAttempt(sessionpkg.Attempt{}, receipt, rejected).Status)
-	}
-	require.True(t, promptRequiresResume(runtime.InputReceipt{}, rejected))
-	require.True(t, promptRequiresResume(runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: new(false)}}, rejected))
-	require.False(t, promptRequiresResume(runtime.InputReceipt{}, &runtime.OperationError{Code: "conflict"}))
-	require.False(t, promptRequiresResume(runtime.InputReceipt{}, &runtime.OperationError{Code: "outcome_unknown", Reason: "session_resume_required"}))
+	require.False(t, promptRequiresResume(rpcwire.PromptReceipt{Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes}}, rejected))
+	require.False(t, promptRequiresResume(rpcwire.PromptReceipt{Evidence: rpcwire.DispatchEvidence{Accepted: rpcwire.EvidenceYes}}, rejected))
+	require.True(t, promptRequiresResume(rpcwire.PromptReceipt{}, rejected))
+	require.False(t, promptRequiresResume(rpcwire.PromptReceipt{}, &runtime.OperationError{Code: "conflict"}))
+	require.False(t, promptRequiresResume(rpcwire.PromptReceipt{}, &runtime.OperationError{Code: "outcome_unknown", Reason: "session_resume_required"}))
 }
 
 func readyReminderTicket(t *testing.T) (*Server, sessionpkg.SessionBinding) {
@@ -163,7 +155,11 @@ func readyReminderTicket(t *testing.T) (*Server, sessionpkg.SessionBinding) {
 	_, err := store.database().ExecContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue',NULL,'','','active',1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','issue'),
  ('ticket','mass-i1','','','active',1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','ticket')`)
 	require.NoError(t, err)
-	b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t2", IssueID: "mass-i1", TicketID: "mass-i1-t2", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
+	b := sessionpkg.SessionBinding{
+		ID: "current", Role: "ticket", OwnerID: "mass-i1-t2", IssueID: "mass-i1", TicketID: "mass-i1-t2",
+		State: "ready", Namespace: "default", Name: "ticket", RuntimeRef: "fixture",
+		SessionID: "session", SessionUID: "default/ticket", StartEventID: "B", Generation: 2,
+	}
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
 	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
@@ -171,7 +167,7 @@ func readyReminderTicket(t *testing.T) (*Server, sessionpkg.SessionBinding) {
 	require.NoError(t, err)
 	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('B','ticket_session_started','issue','mass-i1','ticket','mass-i1-t2','now',1,'sent',
- '[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
+ '[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"default/ticket","outcome":"delivered"}]')`)
 	require.NoError(t, err)
 	return server, b
 }
@@ -302,8 +298,9 @@ func (a *idleUsageAPI) GetSession(resource.SessionRef) (resource.Session, error)
 	used := a.reads.Add(1)
 	return resource.Session{
 		Metadata: resource.Metadata{Namespace: "default", Name: "ticket", UID: "uid", Generation: 1, ResourceVersion: strconv.FormatInt(used, 10)},
+		Spec:     resource.SessionSpec{RuntimeRef: "fixture"},
 		Status: resource.SessionStatus{
-			SessionID: "session", State: events.Idle, AppliedGeneration: 1,
+			NativeID: "session", State: events.Idle, AppliedGeneration: 1,
 			ContextUsage: &resource.ContextUsage{
 				State: resource.ContextUsageAvailable, Freshness: resource.ContextUsageFresh,
 				ObservedAt: time.Now(), UsedTokens: &used,
@@ -315,12 +312,11 @@ func (a *idleUsageAPI) GetSession(resource.SessionRef) (resource.Session, error)
 func idleUsageFixture(t *testing.T) (*Server, sessionpkg.SessionBinding, *idleUsageAPI, func() int) {
 	t.Helper()
 	s, b := readyReminderTicket(t)
-	b.Namespace, b.Name = "default", "ticket"
-	b.IdentityDigest = sessionpkg.SpecDigest(resource.SessionSpec{}, true)
+	b.IdentityDigest = sessionpkg.SpecDigest(resource.SessionSpec{RuntimeRef: b.RuntimeRef}, true)
 	broadcast, err := events.NewBroadcast(b.Namespace, b.Name, b.SessionID, 32)
 	require.NoError(t, err)
 	api := &idleUsageAPI{broadcast: broadcast}
-	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "idle-usage"})
+	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "idle-usage"})
 	require.NoError(t, err)
 	httpServer := httptest.NewServer(rpc)
 	t.Cleanup(func() {

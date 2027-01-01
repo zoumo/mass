@@ -177,7 +177,7 @@ func testTicketStopDispatchCrash(t *testing.T, phase string) {
 	require.Equal(t, "dispatching", dispatch.Status)
 	p.Stop(t, true)
 	native.open()
-	saved, err := boundary.Svc.ArchiveSession(resource.SessionRef{SessionID: binding.SessionID})
+	saved, err := boundary.Svc.ArchiveSession(resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})
 	require.NoError(t, err)
 	require.Equal(t, resource.SessionReasonOwnerReleased, saved.Status.Reason)
 	p = f.Start()
@@ -198,7 +198,7 @@ func testTicketStopDispatchCrash(t *testing.T, phase string) {
 	reopened := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "reopen_ticket", corefixture.StartRequest("reopen-stop", receipt.Ticket))
 	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "sent")
 	current := corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
-	require.Equal(t, binding.SessionUID, current.SessionUID)
+	require.Equal(t, binding.Namespace+"/"+binding.Name, current.Namespace+"/"+current.Name)
 	require.Equal(t, stop, current.Stop)
 	require.Equal(t, calls, cancels.Load(), "the original Stop must not interrupt reopened work")
 }

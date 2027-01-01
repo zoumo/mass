@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/resource"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -41,7 +42,8 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t)}}}).newHTTPAPI()
+	sessions := roleSessionAPI{sessions: make(map[string]resource.Session)}
+	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t, sessions)}}}).newHTTPAPI()
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
@@ -56,8 +58,8 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	require.NoError(t, tx.Commit())
 	ready := func(b *sessionpkg.SessionBinding) {
 		t.Helper()
-		b.State, b.SessionID, b.SessionUID = "ready", b.ID, b.ID
-		b.Name, b.Namespace = "", ""
+		b.State, b.SessionID, b.SessionUID = "ready", b.ID, b.Namespace+"/"+b.Name
+		sessions.register(*b)
 		tx, err := store.database().BeginTx(ctx, nil)
 		require.NoError(t, err)
 		defer func() { _ = tx.Rollback() }()

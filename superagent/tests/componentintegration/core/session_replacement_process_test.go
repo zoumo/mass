@@ -136,7 +136,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	previousToken := corefixture.RoleToken(t, fixture, original)
 	require.Eventually(t, func() bool {
 		var observed resource.Session
-		return mass.GetSession(t.Context(), resource.SessionRef{SessionID: original.SessionID}, &observed) == nil && observed.Status.State == "idle"
+		return mass.GetSession(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}, &observed) == nil && observed.Status.State == "idle"
 	}, 5*time.Second, 50*time.Millisecond)
 	process.Stop(t, false)
 	if role == "issue" && !codeMode {
@@ -146,7 +146,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	closeReleasedIssueSession(t, mass, original)
 	if role == "ticket" {
 		var archived resource.Session
-		require.NoError(t, mass.ArchiveSession(t.Context(), resource.SessionRef{SessionID: original.SessionID}, &archived))
+		require.NoError(t, mass.ArchiveSession(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}, &archived))
 		require.True(t, archived.Spec.Archived)
 	}
 	var running resource.Runtime
@@ -159,7 +159,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,content,refs,attempts)
  SELECT ?1,kind,sender_kind,sender_id,receiver_kind,receiver_id,?2,1,CASE WHEN ?1=?3 THEN 'dispatching' ELSE 'pending' END,content,refs,
  CASE WHEN ?1=?3 THEN json_array(json_object('id','lost','bindingId',?4,'sessionId',?5,'sessionUid',?6,'outcome','transport_unknown')) ELSE '[]' END
- FROM internal_events WHERE event_id=?7`, id, model.Now(), unknownID, original.ID, original.SessionID, original.SessionUID, oldID)
+ FROM internal_events WHERE event_id=?7`, id, model.Now(), unknownID, original.ID, original.SessionID, original.Namespace+"/"+original.Name, oldID)
 		require.NoError(t, err)
 		changed, err := result.RowsAffected()
 		require.NoError(t, err)
@@ -189,8 +189,8 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	waitInternalEvent(t, fixture, firstID, "pending")
 	require.Zero(t, closeCalls.Load(), "no Close without a verified native owner")
 	var sibling resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: companion.SessionID}, &sibling))
-	require.Equal(t, companion.SessionUID, sibling.Metadata.UID)
+	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{Namespace: companion.Namespace, Name: companion.Name}, &sibling))
+	require.Equal(t, companion.Namespace+"/"+companion.Name, sibling.Metadata.Namespace+"/"+sibling.Metadata.Name)
 	require.Equal(t, "idle", string(sibling.Status.State), "Core must not stop a shared Runtime just to replace one Session")
 
 	var stopped resource.Runtime
@@ -238,7 +238,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	ready := corefixture.WaitBinding(t, process, role, identity, "ready")
 	require.Equal(t, retired.Recovery.ReplacementSessionBindingID, ready.ID)
 	require.Equal(t, retired.Recovery.ReplacementName, ready.Name)
-	require.NotEqual(t, original.SessionUID, ready.SessionUID)
+	require.NotEqual(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
 	require.Equal(t, original.ID, ready.PreviousSessionBindingID)
 	require.EqualValues(t, 1, createCalls.Load(), "lost Create must be looked up by the reserved name")
 	var sessions resource.SessionPage
@@ -249,7 +249,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 			continue
 		}
 		replacements++
-		require.Equal(t, ready.SessionUID, item.Metadata.UID)
+		require.Equal(t, ready.Namespace+"/"+ready.Name, item.Metadata.Namespace+"/"+item.Metadata.Name)
 		require.NotNil(t, item.Spec.MCPServers)
 		var servers []string
 		for _, server := range *item.Spec.MCPServers {

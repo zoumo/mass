@@ -12,7 +12,7 @@ import (
 )
 
 func TestSessionBindingUsage(t *testing.T) {
-	const identity = `"sessionId":"native","sessionUid":"uid"`
+	const identity = `"sessionId":"native","namespace":"ns","name":"ticket","bindingGeneration":1`
 	for _, test := range []struct {
 		name    string
 		role    string
@@ -36,7 +36,7 @@ func TestSessionBindingUsage(t *testing.T) {
 			if test.role == "router" {
 				_, err := server.store.database().ExecContext(t.Context(), `DELETE FROM session_bindings WHERE id='old'`)
 				require.NoError(t, err)
-				require.NoError(t, server.store.database().QueryRowContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.namespace','ns','$.name','ticket','$.sessionId','native','$.sessionUid','uid') WHERE role='router' RETURNING id`).Scan(&id))
+				require.NoError(t, server.store.database().QueryRowContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.namespace','ns','$.name','ticket','$.sessionId','native','$.sessionUid','ns/ticket') WHERE role='router' RETURNING id`).Scan(&id))
 			}
 			if test.name == "history" {
 				_, err := server.store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='revoked',body=json_set(body,'$.state','revoked','$.retiredAt','now','$.retiredReason','replaced') WHERE id='old'`)
@@ -54,9 +54,9 @@ func TestSessionBindingUsage(t *testing.T) {
 				require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 				return rec
 			}
-			require.Equal(t, 503, read("?sessionId=native&sessionUid=wrong").Code)
+			require.Equal(t, 503, read("?sessionId=native&namespace=ns&name=ticket&bindingGeneration=2").Code)
 			require.Zero(t, peer.reads.Load())
-			rec := read("?sessionId=native&sessionUid=uid")
+			rec := read("?sessionId=native&namespace=ns&name=ticket&bindingGeneration=1")
 			require.Equal(t, 200, rec.Code, rec.Body.String())
 			require.JSONEq(t, "{"+identity+test.want+"}", rec.Body.String())
 			require.EqualValues(t, 1, peer.reads.Load())
@@ -71,7 +71,7 @@ func TestSessionUsageBindingChanged(t *testing.T) {
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, coreResourcePrefix+"session-bindings/old/usage?sessionId=native&sessionUid=uid", nil))
+		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, coreResourcePrefix+"session-bindings/old/usage?sessionId=native&namespace=ns&name=ticket&bindingGeneration=1", nil))
 		done <- rec
 	}()
 	select {
@@ -87,14 +87,14 @@ func TestSessionUsageBindingChanged(t *testing.T) {
 
 func TestSessionUsageUnconfirmed(t *testing.T) {
 	server, peer := newChatHandoffSession(t, "", true, func(session *resource.Session) {
-		session.Metadata.UID = "other"
+		session.Status.NativeID = "other"
 		session.Status.TokenUsage = &resource.TokenUsage{TotalTokens: 42}
 	})
 	handler := server.newHTTPAPI().router
 	check := func() {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, coreResourcePrefix+"session-bindings/old/usage?sessionId=native&sessionUid=uid", nil))
+		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, coreResourcePrefix+"session-bindings/old/usage?sessionId=native&namespace=ns&name=ticket&bindingGeneration=1", nil))
 		require.Equal(t, 503, rec.Code)
 		require.NotContains(t, rec.Body.String(), "tokenUsage")
 	}

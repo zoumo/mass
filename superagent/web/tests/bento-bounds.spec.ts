@@ -213,7 +213,7 @@ test('Bento Ticket follows both sources and skips events without reply lanes', a
 
 test('Bento diagnostic history batches saved events over fixed protocol pages', async ({ page }) => {
   await page.route('**/session-bindings/batches?*', route => route.fulfill({
-    json: { id: 'batches', sessionId: 'session', sessionUid: 'uid', role: 'issue' },
+    json: { id: 'batches', sessionId: 'session', generation: 1, role: 'issue' },
   }))
   await page.route('**/session-bindings/batches/live', route => route.fulfill({ status: 503 }))
   await page.route('**/session-bindings/batches/history?*', route => {
