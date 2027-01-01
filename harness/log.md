@@ -2,6 +2,7 @@
 
 ## 2027-01-02
 
+- [同步导入](modules/service/import.md#原生读取)持久保存用户来源；Claude 回放、摘要及其他非原话标记优先于人工来源标签，旧无分类的用户正文仍可查但不进入交接首问。
 - [同步导入](modules/service/import.md#原生读取)持久保存助手来源；交接首问只引用来源已证实为主线的导入助手正文，不改变实时历史规则。
 - [Core 批次结算](modules/service/session.md#输入身份与证据)：匹配的成功 Prompt 响应可证明写出，不由此推断接纳。自动恢复复用原 Prompt ID；经 Operator 授权的重新派发使用新 ID。不变更 MASS wire 或持久格式。
 - [TypeSpec v0.3.68](typespec/README.md)：[标题配置回执](modules/runtime/session-config.md#接受证据与失败)在 Runtime 合同中保留可归属本次请求的完整写出或匹配响应；标题拒绝与接纳未知仍分别报告，不改变 v7 wire 形状。

@@ -86,6 +86,12 @@ func (s *Service) handoffPrefixFor(session resource.Session, target string, wind
 			if payload.Root == target || !payload.CountsAsMainlineHuman() || payload.AliasOf != "" {
 				return "", "", false
 			}
+			if position <= session.Recovery.ImportedThrough {
+				imported, _ := event.Meta["nativeImport"].(map[string]any)
+				if imported["userSource"] != string(runtime.ImportUserMainline) {
+					return "", "", false
+				}
+			}
 			return "User", handoffUserText(payload.Content), true
 		case events.InputJournal:
 			if payload.NativeID == target || payload.Request.Purpose != agent.UserInputPurposeUser ||

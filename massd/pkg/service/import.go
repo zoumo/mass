@@ -322,6 +322,11 @@ func importEvent(session resource.Session, provider string, source events.Source
 		if redactUnboundHandoffContext(row) == nil {
 			return events.SessionEvent{}, key, nil
 		}
+		origin := fact.UserSource
+		if origin == "" || origin == runtime.ImportUserMainline && !row.CountsAsMainlineHuman() {
+			origin = runtime.ImportUserUnverified
+		}
+		nativeImport["userSource"] = string(origin)
 		base.ItemID = nativeItemKey(row.Root, row.Key)
 		payload = *row
 	case agent.AgentMessage:

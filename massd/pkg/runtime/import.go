@@ -30,12 +30,24 @@ const (
 	ImportAssistantUnverified ImportAssistantSource = "unverified"
 )
 
+type ImportUserSource string
+
+const (
+	ImportUserMainline   ImportUserSource = "mainline"
+	ImportUserReplay     ImportUserSource = "replay"
+	ImportUserSummary    ImportUserSource = "summary"
+	ImportUserInternal   ImportUserSource = "internal"
+	ImportUserSubtask    ImportUserSource = "subtask"
+	ImportUserUnverified ImportUserSource = "unverified"
+)
+
 type ImportFact struct {
 	RecordID        string
 	ParentID        string
 	Ordinal         int
 	Time            time.Time
 	AssistantSource ImportAssistantSource
+	UserSource      ImportUserSource
 	Meta            map[string]any
 	Payload         agent.Payload
 }

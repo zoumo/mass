@@ -187,12 +187,13 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 		return nil, runtime.ImportSourceChanged()
 	}
 	base := runtime.ImportFact{RecordID: message.UUID}
+	subtask := envelope.Sidechain || envelope.AgentID != "" || envelope.AgentSnake != "" ||
+		envelope.ParentTool != "" || envelope.SourceTool != "" || envelope.TeamName != ""
 	if content.Role == "assistant" {
 		switch {
 		case envelope.Synthetic || envelope.Meta || envelope.Compact:
 			base.AssistantSource = runtime.ImportAssistantSynthetic
-		case envelope.Sidechain || envelope.AgentID != "" || envelope.AgentSnake != "" ||
-			envelope.ParentTool != "" || envelope.SourceTool != "" || envelope.TeamName != "":
+		case subtask:
 			base.AssistantSource = runtime.ImportAssistantSubtask
 		case envelope.Cwd == nil || envelope.Replay || envelope.Origin.Kind != "":
 			base.AssistantSource = runtime.ImportAssistantUnverified
@@ -213,6 +214,7 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 	var facts []runtime.ImportFact
 	var user []agent.ContentBlock
 	userPosition := -1
+	hasToolResult := false
 	for index, block := range blocks {
 		fact := base
 		fact.Ordinal = index
@@ -260,6 +262,7 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 			if content.Role != "user" || !ok || tool.completed {
 				return nil, runtime.ImportSourceChanged()
 			}
+			hasToolResult = true
 			tool.completed = true
 			tools[block.ToolUseID] = tool
 			call := tool.call
@@ -280,8 +283,24 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 	if userPosition != -1 {
 		fact := &facts[userPosition]
 		fact.Payload = agent.UserMessage{MessageID: message.UUID, Content: user}
+		switch {
+		case envelope.Replay:
+			fact.UserSource = runtime.ImportUserReplay
+		case envelope.Compact:
+			fact.UserSource = runtime.ImportUserSummary
+		case envelope.Synthetic || envelope.Meta || hasToolResult:
+			fact.UserSource = runtime.ImportUserInternal
+		case subtask:
+			fact.UserSource = runtime.ImportUserSubtask
+		case envelope.Origin.Kind == "human":
+			fact.UserSource = runtime.ImportUserMainline
+		}
+		origin := envelope.Origin.Kind
+		if origin == "human" && fact.UserSource != runtime.ImportUserMainline {
+			origin = ""
+		}
 		meta := map[string]any{
-			"uuid": message.UUID, "originKind": envelope.Origin.Kind,
+			"uuid": message.UUID, "originKind": origin, "isToolResult": hasToolResult,
 			"isSynthetic": envelope.Synthetic, "userMessageUuid": envelope.UserMessage, "parentToolUseId": envelope.ParentTool,
 		}
 		if envelope.AgentID == "" {
@@ -289,8 +308,9 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 		}
 		meta["agentId"] = envelope.AgentID
 		for _, block := range user {
-			meta["isInterrupt"] = meta["isInterrupt"] == true || agent.IsClaudeInterruptPlaceholder(block.Text.Text)
-			meta["isCommandReplay"] = meta["isCommandReplay"] == true || strings.HasPrefix(block.Text.Text, "<local-command-") || strings.HasPrefix(block.Text.Text, "<command-name>")
+			text := strings.TrimSpace(block.Text.Text)
+			meta["isInterrupt"] = meta["isInterrupt"] == true || agent.IsClaudeInterruptPlaceholder(text)
+			meta["isCommandReplay"] = meta["isCommandReplay"] == true || strings.HasPrefix(text, "<local-command-") || strings.HasPrefix(text, "<command-name>")
 		}
 		fact.Meta = map[string]any{"claude": meta}
 	}
