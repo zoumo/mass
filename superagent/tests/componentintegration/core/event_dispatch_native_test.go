@@ -499,13 +499,15 @@ func (p *nativeSubmitPeer) nativeID(t *testing.T, sessionID string) string {
 
 func massNativeID(t *testing.T, mass *client.Client, sessionID string) string {
 	t.Helper()
-	require.NotNil(t, mass)
-	var session resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: sessionID}, &session))
-	require.Equal(t, sessionID, session.Status.SessionID)
-	require.NotEmpty(t, session.Status.NativeID)
-	require.NotEqual(t, sessionID, session.Status.NativeID)
-	return session.Status.NativeID
+	return nativeSessionRef(t, mass, sessionID).NativeID
+}
+
+func nativeSessionRef(t *testing.T, mass *client.Client, sessionID string) resource.SessionRef {
+	t.Helper()
+	snapshot, err := mass.GetSessionV7(t.Context(), resource.SessionRef{NativeID: sessionID})
+	require.NoError(t, err)
+	require.Equal(t, sessionID, snapshot.Status.Agent.SessionID)
+	return resource.SessionRef{Namespace: snapshot.Metadata.Namespace, Name: snapshot.Metadata.Name, NativeID: sessionID}
 }
 
 func nativeSubmitRuntimeSpec(relay, addr string) resource.RuntimeSpec {

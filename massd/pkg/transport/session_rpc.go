@@ -254,28 +254,6 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.SendPrompt(ctx, ref, input)
 		}, true, nil
 
-	case "session/inputEvidence":
-		var params struct {
-			Session json.RawMessage `json:"session"`
-			InputID string          `json:"inputId"`
-		}
-		if decodeFixedObject(raw, &params) != nil || !runtime.ValidInputID(params.InputID) {
-			return nil, true, errInvalidRPCParams
-		}
-		ref, err := decodeSessionRef(params.Session)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(context.Context) (any, error) {
-			reader, ok := c.api.(interface {
-				InputEvidence(resource.SessionRef, string) (runtime.InputEvidence, error)
-			})
-			if !ok {
-				return nil, runtime.Unsupported()
-			}
-			return reader.InputEvidence(ref, params.InputID)
-		}, true, nil
-
 	case "session/answer":
 		ref, interaction, answer, err := decodeSessionAnswer(raw)
 		if err != nil {

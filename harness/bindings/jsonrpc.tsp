@@ -102,7 +102,6 @@ interface Methods {
   ): Session;
   `session/inject`(session: SessionRef, input: SessionInput): InjectReceipt;
   `session/prompt`(session: SessionRef, input: SessionInput): InputReceipt;
-  `session/inputEvidence`(session: SessionRef, inputId: InputId): InputEvidence;
   `session/answer`(
     session: SessionRef,
     interaction: InteractionRef,

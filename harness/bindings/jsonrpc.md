@@ -108,7 +108,6 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session/close` | `{session: SessionRef, precondition?: SessionClosePrecondition}` | Session |
 | `session/inject` | `{session: SessionRef, input: SessionInput}` | InjectReceipt |
 | `session/prompt` | `{session: SessionRef, input: SessionInput}` | InputReceipt |
-| `session/inputEvidence` | `{session: SessionRef, inputId: InputId}` | InputEvidence |
 | `session/answer` | `{session: SessionRef, interaction: InteractionRef, answer: InteractionAnswer}` | InteractionReceipt |
 | `session/setConfig` | `{session: SessionRef, change: ConfigChange}` | ConfigUpdated |
 | `session/cancel` | `{session: SessionRef}` | 成功返回 CancelReceipt，业务失败在 `error.data.receipt` 保留 `acceptance`。仅 `sent: false` 证明未发送，缺失的证据表示未知。控制确认不代表工作结束。 |
@@ -204,7 +203,7 @@ Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当�
 
 `evidence.sent` 表示完整写出，`evidence.accepted` 表示明确接纳，均必填，各自为 `yes`、`no` 或 `unknown`。已知未完整写出或明确不接纳用对应的 `no`；不能以写出证据推断接纳，也不能把未知当拒绝。断线、超时或没有响应不证明未派发。
 
-v7 不提供 `session/inputEvidence`、`session/promptEvidence` 或等价查询。恢复方可用原 ID 再调用 prompt，遵守[去重与恢复规则](../modules/service/session.md#v7-prompt-去重与恢复)；没有记录时允许产生额外输入。此声明不改变 v6 握手或 v6 方法。
+不提供 `session/inputEvidence`、`session/promptEvidence` 或等价查询；旧查询返回方法不存在。恢复方可用原 ID 再调用 prompt，遵守[去重与恢复规则](../modules/service/session.md#v7-prompt-去重与恢复)；没有记录时允许产生额外输入。握手版本留待统一切换。
 
 ## v7 Session 操作回执
 

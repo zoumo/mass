@@ -294,19 +294,6 @@ func (c *Client) SendPrompt(ctx context.Context, ref resource.SessionRef, input 
 	return c.callWork(ctx, "session/prompt", sessionPromptParams{Session: ref, Input: input}, out)
 }
 
-func (c *Client) InputEvidence(ctx context.Context, ref resource.SessionRef, id string, out *runtime.InputEvidence) error {
-	if out == nil || !runtime.ValidInputID(id) {
-		return invalid()
-	}
-	if err := validateSessionRef(ref); err != nil {
-		return err
-	}
-	return c.callWork(ctx, "session/inputEvidence", struct {
-		Session resource.SessionRef `json:"session"`
-		InputID string              `json:"inputId"`
-	}{ref, id}, out)
-}
-
 // Inject appends context without requesting a response. After the RPC attempt,
 // out holds the observed receipt even on a service error, or its zero value
 // when no receipt arrived.

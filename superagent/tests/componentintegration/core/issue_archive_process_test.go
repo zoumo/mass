@@ -22,17 +22,18 @@ import (
 
 func waitIssueArchive(t *testing.T, boundary *corefixture.RouteBoundary, p *corefixture.Process, value any) {
 	t.Helper()
-	var id, sessionUID string
+	var id, sessionName string
 	switch b := value.(type) {
 	case sessionpkg.SessionBinding:
-		id, sessionUID = b.ID, b.SessionUID
+		id, sessionName = b.ID, b.Namespace+"/"+b.Name
 	default:
 		t.Fatalf("unsupported binding type %T", value)
 	}
 	require.Eventually(t, func() bool {
 		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+id)
-		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: current.SessionID})
-		return err == nil && session.Spec.Archived && current.Archive == nil && current.SessionUID == session.Metadata.UID && (sessionUID == "" || sessionUID == current.SessionUID)
+		session, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: current.Namespace, Name: current.Name})
+		return err == nil && session.Spec.Archived && current.Archive == nil && current.SessionID == session.Status.NativeID &&
+			sessionName == session.Metadata.Namespace+"/"+session.Metadata.Name
 	}, 10*time.Second, 30*time.Millisecond, "binding %s", id)
 }
 
@@ -44,7 +45,7 @@ func TestManualArchiveFencesRoleToolsUntilInput(t *testing.T) {
 	p := f.Start()
 	denyArchived := func(b sessionpkg.SessionBinding, token, tool string, args any) {
 		t.Helper()
-		ref := resource.SessionRef{SessionID: b.SessionID}
+		ref := resource.SessionRef{Namespace: b.Namespace, Name: b.Name}
 		archived, err := boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
 		require.NoError(t, err)
 		require.True(t, archived.Spec.Archived)
@@ -53,7 +54,7 @@ func TestManualArchiveFencesRoleToolsUntilInput(t *testing.T) {
 		current, err := boundary.Svc.GetSession(ref)
 		require.NoError(t, err)
 		require.True(t, current.Spec.Archived)
-		require.Equal(t, b.SessionUID, current.Metadata.UID)
+		require.Equal(t, b.Namespace+"/"+b.Name, current.Metadata.Namespace+"/"+current.Metadata.Name)
 	}
 
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -121,13 +122,13 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	// Issue that must not wait on its successor's pending reply.
 	db := issueRecoveryDB(t, f)
 	historical := func(current sessionpkg.SessionBinding) sessionpkg.SessionBinding {
-		original, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: current.SessionID})
+		original, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: current.Namespace, Name: current.Name})
 		require.NoError(t, err)
 		old := current
 		old.ID, old.Name, old.Generation = "old-"+current.ID, "old-"+current.Name, 0
 		session, err := boundary.Svc.CreateSession(t.Context(), resource.Session{Metadata: resource.Metadata{Namespace: old.Namespace, Name: old.Name}, Spec: original.Spec})
 		require.NoError(t, err)
-		old.SessionID, old.SessionUID = session.Status.SessionID, session.Metadata.UID
+		old.SessionID, old.SessionUID = session.Status.NativeID, session.Metadata.Namespace+"/"+session.Metadata.Name
 		old.State, old.RetiredAt, old.RetiredReason = "revoked", current.CreatedAt, "replaced"
 		raw, err := json.Marshal(old)
 		require.NoError(t, err)
@@ -177,7 +178,7 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 		return current.Archive != nil && current.Archive.LastError == "awaiting_settlement"
 	}, 5*time.Second, 30*time.Millisecond)
 	for _, binding := range []sessionpkg.SessionBinding{b, router, other} {
-		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
+		session, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})
 		require.NoError(t, err)
 		require.False(t, session.Spec.Archived)
 	}
@@ -187,7 +188,7 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID)
 		return current.Archive != nil && current.Archive.LastError != "" && current.Archive.LastError != "awaiting_settlement"
 	}, 5*time.Second, 30*time.Millisecond)
-	session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: b.SessionID})
+	session, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: b.Namespace, Name: b.Name})
 	require.NoError(t, err)
 	require.False(t, session.Spec.Archived)
 	require.Equal(t, events.Running, session.Status.State)
@@ -347,7 +348,7 @@ func TestIssueArchiveRestartBeforeAndAfterApply(t *testing.T) {
 			}
 			p.Stop(t, true)
 			applied.open()
-			found, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
+			found, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})
 			require.NoError(t, err)
 			require.Equal(t, phase == "after_apply", found.Spec.Archived)
 			p = f.Start()
@@ -388,8 +389,8 @@ func TestRetiredArchiveRejectsSessionIDReusedByCurrentBinding(t *testing.T) {
 		binding := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 		return binding.Archive == nil && binding.LastError == "archive_obsolete"
 	}, 5*time.Second, 25*time.Millisecond)
-	found, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: current.SessionID})
+	found, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: current.Namespace, Name: current.Name})
 	require.NoError(t, err)
-	require.Equal(t, current.SessionUID, found.Metadata.UID)
+	require.Equal(t, current.Namespace+"/"+current.Name, found.Metadata.Namespace+"/"+found.Metadata.Name)
 	require.False(t, found.Spec.Archived)
 }

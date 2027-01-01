@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -47,7 +46,7 @@ func appliedLocalRuntime(b sessionpkg.SessionBinding, observed resource.Session,
 		rt.Status.AppliedGeneration == rt.Metadata.Generation && localRuntimeConfig(rt)
 }
 
-func routerReplacementLocal(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding) bool {
+func routerReplacementLocal(ctx context.Context, c *coreMASS, b sessionpkg.SessionBinding) bool {
 	var rt resource.Runtime
 	if c.GetRuntime(ctx, b.RuntimeRef, &rt) != nil {
 		return false
@@ -80,7 +79,7 @@ func isolationMethod(method string) bool {
 		method == "runtime_stopped" || strings.HasPrefix(method, stoppedRuntimeUID)
 }
 
-func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, observed resource.Session) (*sessionpkg.BindingClose, error) {
+func (s *Server) isolateReplacement(ctx, call context.Context, c *coreMASS, b sessionpkg.SessionBinding, observed resource.Session) (*sessionpkg.BindingClose, error) {
 	unconfirmed := model.Problem("conflict", isolationUnconfirmed)
 	if b.SessionUID == "" || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, observed) {
 		return nil, unconfirmed
@@ -112,7 +111,7 @@ func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client,
 		return nil, err
 	}
 	var current resource.Session
-	if err := c.GetSession(call, resource.SessionRef{SessionID: observed.Status.SessionID}, &current); err != nil ||
+	if err := c.GetSession(call, bindingSessionRef(b), &current); err != nil ||
 		current.Metadata.ResourceVersion != observed.Metadata.ResourceVersion || current.Status.State != observed.Status.State ||
 		!sessionpkg.BindingMatches(b, current) {
 		s.store.releaseReplacementClaim(ctx, claimed)
@@ -136,7 +135,7 @@ func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client,
 	release, err := closeOwnedWriter(call, c, b, current)
 	if err != nil {
 		var after resource.Session
-		if c.GetSession(call, resource.SessionRef{SessionID: observed.Status.SessionID}, &after) == nil &&
+		if c.GetSession(call, bindingSessionRef(b), &after) == nil && sessionpkg.BindingMatches(b, after) &&
 			after.Metadata.ResourceVersion == observed.Metadata.ResourceVersion && sessionOwnsClose(after) {
 			s.store.releaseReplacementClaim(ctx, claimed)
 		}
@@ -145,12 +144,12 @@ func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client,
 	return release, nil
 }
 
-func closeOwnedWriter(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, observed resource.Session) (*sessionpkg.BindingClose, error) {
+func closeOwnedWriter(ctx context.Context, c *coreMASS, b sessionpkg.SessionBinding, observed resource.Session) (*sessionpkg.BindingClose, error) {
 	unconfirmed := model.Problem("conflict", isolationUnconfirmed)
 	if !sessionOwnsClose(observed) || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, observed) {
 		return nil, unconfirmed
 	}
-	ref := resource.SessionRef{SessionID: observed.Status.SessionID}
+	ref := bindingSessionRef(b)
 	var closed resource.Session
 	if err := c.CloseSessionWithPrecondition(ctx, ref, observed.Metadata.ResourceVersion, &closed); err != nil ||
 		!sessionpkg.BindingMatches(b, closed) || sessionpkg.OfflineSessionVersion(closed) == "" ||
@@ -195,7 +194,7 @@ func (s *Store) runtimeReleaseCandidates(ctx context.Context, targetID, runtimeU
 
 // A shared Runtime stop can account for another retired binding only if Core
 // recorded the same Runtime instance and massd verifies that binding offline.
-func (s *Server) observeRuntimeReleases(ctx context.Context, c *client.Client, rt resource.Runtime, targetID string) []sessionpkg.RuntimeBindingRelease {
+func (s *Server) observeRuntimeReleases(ctx context.Context, c *coreMASS, rt resource.Runtime, targetID string) []sessionpkg.RuntimeBindingRelease {
 	candidates := s.store.runtimeReleaseCandidates(ctx, targetID, rt.Metadata.UID, rt.Metadata.ResourceVersion)
 	var releases []sessionpkg.RuntimeBindingRelease
 	for _, b := range candidates {

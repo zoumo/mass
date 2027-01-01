@@ -15,8 +15,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
@@ -29,9 +29,26 @@ import (
 type sessionChatCommand struct {
 	Action      string          `json:"action" enum:"prompt,cancel,answer"`
 	Text        string          `json:"text,omitempty"`
-	InputID     string          `json:"inputId,omitempty"`
+	PromptID    string          `json:"promptId,omitempty"`
+	Target      chatTarget      `json:"target"`
 	Interaction string          `json:"interaction,omitempty"`
 	Answer      json.RawMessage `json:"answer,omitempty"`
+}
+
+type chatTarget struct {
+	Namespace  string `json:"namespace"`
+	Name       string `json:"name"`
+	SessionID  string `json:"sessionId"`
+	Generation int    `json:"bindingGeneration"`
+}
+
+type sessionChatError struct {
+	Error   *model.Error           `json:"error"`
+	Receipt *rpcwire.PromptReceipt `json:"receipt,omitempty"`
+}
+
+func (target chatTarget) matches(binding sessionpkg.SessionBinding) bool {
+	return target == (chatTarget{binding.Namespace, binding.Name, binding.SessionID, binding.Generation})
 }
 
 type sessionChatFrame struct {
@@ -101,17 +118,21 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 			}}},
 		}}),
 	}, s.observeResourceHTTP(http.HandlerFunc(s.streamSessionChat)).ServeHTTP)
+	commandResponses := responses(jsonResponse("MASS operation receipt", &huma.Schema{AnyOf: []*huma.Schema{
+		api.schema(reflect.TypeFor[rpcwire.PromptReceipt]()),
+		api.schema(reflect.TypeFor[rpcwire.CancelReceipt]()),
+		api.schema(reflect.TypeFor[rpcwire.AnswerReceipt]()),
+	}}))
+	for _, status := range []string{"400", "403", "404", "409", "503"} {
+		commandResponses[status] = jsonResponse(commandResponses[status].Description, api.schema(reflect.TypeFor[sessionChatError]()))
+	}
 	register(huma.Operation{
 		Method: http.MethodPost, Path: path, OperationID: "controlSessionChat",
 		Summary:     "Send, cancel or answer in an Issue or Ticket chat",
-		Description: "A prompt resumes a verified offline Session before sending the input. Commands accept up to 32 MiB.",
+		Description: "All commands target the permanent Session name, native Session ID and Core binding generation. A prompt resumes without input before sending a separate prompt. Commands accept up to 32 MiB.",
 		Tags:        []string{"Core"}, Parameters: []*huma.Param{bindingParam},
 		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[sessionChatCommand]()))},
-		Responses: responses(jsonResponse("MASS operation receipt", &huma.Schema{AnyOf: []*huma.Schema{
-			api.schema(reflect.TypeFor[runtime.InputReceipt]()),
-			api.schema(reflect.TypeFor[runtime.CancelReceipt]()),
-			api.schema(reflect.TypeFor[runtime.InteractionReceipt]()),
-		}})),
+		Responses:   commandResponses,
 	}, s.controlSessionChat)
 }
 
@@ -164,7 +185,7 @@ func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (sessionpkg.
 type chatSession struct {
 	binding sessionpkg.SessionBinding
 	ref     resource.SessionRef
-	client  *client.Client
+	client  *coreMASS
 	server  *Server
 }
 
@@ -256,7 +277,10 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 	s.write(w, http.StatusOK, page)
 }
 
-func readSessionHistoryPage(ctx context.Context, historyClient *client.Client, ref resource.SessionRef, query massstore.HistoryQuery) (massstore.HistoryPage, error) {
+func readSessionHistoryPage(ctx context.Context, historyClient *coreMASS, ref resource.SessionRef, query massstore.HistoryQuery) (massstore.HistoryPage, error) {
+	if query.Order != "" && query.Order != massstore.HistoryOrderAsc && query.Order != massstore.HistoryOrderDesc {
+		return massstore.HistoryPage{}, model.Problem("invalid_argument", "invalid history order")
+	}
 	for {
 		var page massstore.HistoryPage
 		err := historyClient.History(ctx, ref, query, &page)
@@ -364,6 +388,11 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if !command.Target.matches(chat.binding) {
+		_ = chat.client.Close()
+		s.fail(w, model.Problem("conflict", "Session command target changed"))
+		return
+	}
 	state, err := chat.state(ctx)
 	if err != nil {
 		_ = chat.client.Close()
@@ -386,16 +415,17 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 	select {
 	case outcome := <-done:
 		if outcome.err != nil {
-			s.failSessionChat(w, outcome.err)
+			receipt, _ := outcome.receipt.(rpcwire.PromptReceipt)
+			s.failSessionChat(w, outcome.err, receipt)
 			return
 		}
 		s.write(w, http.StatusOK, outcome.receipt)
 	case <-ctx.Done():
-		s.failSessionChat(w, model.Problem("outcome_unknown", "Session control result unconfirmed; inspect the event stream before sending again"))
+		s.failSessionChat(w, model.Problem("outcome_unknown", "Session control result unconfirmed"))
 	}
 }
 
-// Inputs use the native Session UID. Cancel and Answer must remain available
+// Inputs reserve the permanent Session name. Cancel and Answer remain available
 // during input, so handoff also reserves their independent keys.
 type (
 	sessionCancelKey string
@@ -428,34 +458,34 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 	switch command.Action {
 	case "prompt":
 		if strings.TrimSpace(command.Text) != "" && command.Interaction == "" && len(command.Answer) == 0 &&
-			(command.InputID == "" || runtime.ValidInputID(command.InputID)) {
-			return chat.prompt(ctx, state, (runtime.Input{InputID: command.InputID, Content: []events.ContentBlock{events.Text(command.Text)}}).WithID())
+			(command.PromptID == "" || runtime.ValidInputID(command.PromptID)) {
+			return chat.prompt(ctx, state, (runtime.Input{InputID: command.PromptID, Content: []events.ContentBlock{events.Text(command.Text)}}).WithID())
 		}
 	case "cancel":
-		if command.Text != "" || command.InputID != "" || command.Interaction != "" || len(command.Answer) != 0 {
+		if command.Text != "" || command.PromptID != "" || command.Interaction != "" || len(command.Answer) != 0 {
 			break
 		}
 		if state != events.Running {
 			return nil, model.Problem("conflict", "Session is not running")
 		}
-		var receipt runtime.CancelReceipt
+		var receipt rpcwire.CancelReceipt
 		err := chat.control(ctx, sessionCancelKey(chat.binding.SessionUID), func(ctx context.Context) error {
-			return chat.client.Cancel(ctx, chat.ref, &receipt)
+			return chat.client.CancelV7(ctx, wireRef(chat.ref), &receipt)
 		})
-		return receipt, err
+		return errorReceipt(err, receipt), err
 	case "answer":
-		if command.Text == "" && command.InputID == "" && command.Interaction != "" && len(command.Answer) != 0 {
+		if command.Text == "" && command.PromptID == "" && command.Interaction != "" && len(command.Answer) != 0 {
 			decoder := json.NewDecoder(bytes.NewReader(command.Answer))
 			decoder.UseNumber()
 			var answer any
 			if err := decoder.Decode(&answer); err != nil {
 				break
 			}
-			var receipt runtime.InteractionReceipt
+			var receipt rpcwire.AnswerReceipt
 			err := chat.control(ctx, sessionAnswerKey(chat.binding.SessionUID), func(ctx context.Context) error {
-				return chat.client.Answer(ctx, chat.ref, command.Interaction, answer, &receipt)
+				return chat.client.AnswerV7(ctx, wireRef(chat.ref), command.Interaction, answer, &receipt)
 			})
-			return receipt, err
+			return errorReceipt(err, receipt), err
 		}
 	}
 	return nil, model.Problem("invalid_argument", "Invalid Session chat command")
@@ -483,8 +513,8 @@ func (chat chatSession) awaitClose(ctx context.Context, state events.SessionStat
 	return state, nil
 }
 
-func (chat chatSession) prompt(ctx context.Context, state events.SessionState, input runtime.Input) (runtime.InputReceipt, error) {
-	var receipt runtime.InputReceipt
+func (chat chatSession) prompt(ctx context.Context, state events.SessionState, input runtime.Input) (rpcwire.PromptReceipt, error) {
+	var receipt rpcwire.PromptReceipt
 	state, err := chat.awaitClose(ctx, state)
 	if err != nil {
 		return receipt, err
@@ -498,91 +528,94 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 				return err
 			}
 		}
-		if state != "offline" && chat.binding.State != "pending" {
-			err := chat.client.SendPrompt(owner, chat.ref, input, &receipt)
+		snapshot, err := chat.promptSnapshot(owner)
+		if err != nil {
+			return err
+		}
+		if snapshot.Status.State != "offline" && !snapshot.Spec.Archived && chat.binding.State != "pending" {
+			receipt, err = chat.client.prompt(owner, snapshot, input)
 			if !promptRequiresResume(receipt, err) {
 				return err
 			}
 		}
-		var err error
-		receipt, err = chat.resume(owner, input)
+		snapshot, err = chat.resume(owner, snapshot)
+		if err != nil {
+			return err
+		}
+		if err := chat.requirePromptCurrent(owner); err != nil {
+			return err
+		}
+		receipt, err = chat.client.prompt(owner, snapshot, input)
 		return err
 	})
 	return receipt, err
 }
 
-type chatResumeInput struct {
-	input     runtime.Input
-	attempted bool
-	receipt   runtime.InputReceipt
-	err       error
-}
-
-func (chat chatSession) resume(ctx context.Context, input runtime.Input) (runtime.InputReceipt, error) {
-	var receipt runtime.InputReceipt
+func (chat chatSession) resume(ctx context.Context, previous resource.Session) (resource.Session, error) {
 	s := chat.server
 	b, token, err := s.store.bindingCredentials(ctx, chat.binding.ID)
 	if err != nil {
-		return receipt, err
+		return resource.Session{}, err
 	}
 	if err := chat.checkIdentity(b); err != nil {
-		return receipt, err
+		return resource.Session{}, err
 	}
 	if !s.runtimeOperations.TryRLock() {
-		return receipt, model.Problem("conflict", "Runtime operation in progress")
+		return resource.Session{}, model.Problem("conflict", "Runtime operation in progress")
 	}
 	defer s.runtimeOperations.RUnlock()
 	if b.AwaitingArchivedInput() {
-		initial := chatResumeInput{input: input}
-		s.prepare(ctx, ctx, b, token, &initial)
-		if initial.attempted {
-			return initial.receipt, initial.err
-		}
-		current, err := s.store.sessionChatBinding(ctx, b.ID)
+		s.prepare(ctx, ctx, b, token, true)
+		current, _, err := s.store.bindingCredentials(ctx, b.ID)
 		if err != nil {
-			return receipt, err
+			return resource.Session{}, err
+		}
+		if err := chat.checkIdentity(current); err != nil {
+			return resource.Session{}, err
 		}
 		if current.State != "ready" {
-			return receipt, model.Problem("conflict", "Session is not ready")
+			if current.Recovery != nil && current.Recovery.Resume != nil &&
+				current.Recovery.Resume.Classification == "outcome_unknown" {
+				return resource.Session{}, model.Problem("outcome_unknown", "Resume result unconfirmed; no prompt was sent")
+			}
+			return resource.Session{}, model.Problem("conflict", "Session is not ready")
 		}
-		if err := chat.requirePromptCurrent(ctx); err != nil {
-			return receipt, err
-		}
-		err = chat.client.SendPrompt(ctx, chat.ref, input, &receipt)
-		return receipt, err
+		return chat.promptSnapshot(ctx)
 	}
 	if b.State != "ready" {
-		return receipt, model.Problem("conflict", "Session is not ready")
-	}
-	var session resource.Session
-	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
-		return receipt, err
-	}
-	if !sessionpkg.BindingMatches(b, session) || !s.config.matchesSessionTools(b, session.Spec) {
-		return receipt, model.Problem("conflict", "Session configuration changed")
-	}
-	if session.Status.State == "closing" || session.Status.State == "opening" {
-		return receipt, model.Problem("conflict", "Session is changing state")
+		return resource.Session{}, model.Problem("conflict", "Session is not ready")
 	}
 	if err := chat.requirePromptCurrent(ctx); err != nil {
-		return receipt, err
+		return resource.Session{}, err
 	}
-	resumed, err := resumeInput(ctx, chat.client, b, input)
-	if err != nil {
-		return receipt, err
-	}
-	return resumeInputOutcome(resumed)
+	return resumeForPrompt(ctx, chat.client, b, previous)
 }
 
-func (s *Server) failSessionChat(w http.ResponseWriter, err error) {
+func (chat chatSession) promptSnapshot(ctx context.Context) (resource.Session, error) {
+	var session resource.Session
+	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
+		return resource.Session{}, err
+	}
+	if !sessionpkg.BindingMatches(chat.binding, session) || !chat.server.config.matchesSessionTools(chat.binding, session.Spec) {
+		return resource.Session{}, model.Problem("conflict", "Session configuration changed")
+	}
+	if session.Status.State == "closing" || session.Status.State == "opening" {
+		return resource.Session{}, model.Problem("conflict", "Session is changing state")
+	}
+	return session, nil
+}
+
+func (s *Server) failSessionChat(w http.ResponseWriter, err error, receipts ...rpcwire.PromptReceipt) {
 	if operation, ok := errors.AsType[*runtime.OperationError](err); ok {
 		err = model.Problem(operation.Code, operation.Message)
 	}
+	status, failure := coreFailure(err)
 	if errorCode(err) == "outcome_unknown" {
-		if failure, ok := errors.AsType[*model.Error](err); ok {
-			s.write(w, http.StatusServiceUnavailable, coreHTTPError{Error: failure})
-			return
-		}
+		status = http.StatusServiceUnavailable
 	}
-	s.fail(w, err)
+	if len(receipts) > 0 && receipts[0].PromptID != "" {
+		s.write(w, status, sessionChatError{Error: failure.Error, Receipt: &receipts[0]})
+		return
+	}
+	s.write(w, status, failure)
 }

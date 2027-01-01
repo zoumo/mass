@@ -30,6 +30,7 @@ type rpcEndpoint struct {
 	externalSlots chan struct{}
 	messageBytes  int64
 	callSlots     chan struct{}
+	v7Methods     bool
 
 	mu             sync.Mutex
 	closed         bool
@@ -62,6 +63,7 @@ func newRPCEndpoint(life context.Context, api API, opts Options) *rpcEndpoint {
 		externalSlots: make(chan struct{}, opts.MaxWebSocketConnections),
 		messageBytes:  opts.MaxWebSocketMessageBytes,
 		callSlots:     make(chan struct{}, opts.MaxConcurrentRPCs),
+		v7Methods:     opts.FixtureV7Methods,
 		conns:         map[*rpc2.Conn]rpcConnectionEntry{},
 	}
 }
@@ -281,7 +283,28 @@ func (h *rpcHandler) Handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.Requ
 }
 
 func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.Request) {
-	c.handleVersion(ctx, conn, req, false)
+	c.handleVersion(ctx, conn, req, c.endpoint != nil && c.endpoint.v7Methods && usesFixtureV7Params(req))
+}
+
+func usesFixtureV7Params(req *rpc2.Request) bool {
+	if req.Params == nil {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(*req.Params, &fields) != nil {
+		return false
+	}
+	switch req.Method {
+	case "session/create", "runtime/create":
+		return fields["metadata"] != nil
+	case "runtime/list", "session/list":
+		return fields["page"] != nil
+	case "runtime/get", "runtime/start", "runtime/stop", "runtime/delete", "runtime/update", "runtime/listModels":
+		ref := bytes.TrimSpace(fields["runtimeRef"])
+		return len(ref) > 0 && ref[0] == '{'
+	default:
+		return fields["sessionRef"] != nil
+	}
 }
 
 func (c *rpcConnection) handleVersion(ctx context.Context, conn *rpc2.Conn, req *rpc2.Request, v7 bool) {

@@ -29,24 +29,19 @@ import (
 )
 
 type codeModeTestSessionAPI struct {
-	transport.API
+	roleSessionAPI
 	archived map[string]bool
 }
 
 func (a *codeModeTestSessionAPI) GetSession(ref resource.SessionRef) (resource.Session, error) {
-	if ref.SessionID == "" {
-		return resource.Session{}, transport.Invalid()
-	}
-	return resource.Session{
-		Metadata: resource.Metadata{UID: ref.SessionID + "-uid"},
-		Status:   resource.SessionStatus{SessionID: ref.SessionID},
-		Spec:     resource.SessionSpec{Archived: a.archived[ref.SessionID]},
-	}, nil
+	session, err := a.roleSessionAPI.GetSession(ref)
+	session.Spec.Archived = a.archived[session.Status.NativeID]
+	return session, err
 }
 
 func startCodeModeTestSessionEndpoint(t *testing.T, api *codeModeTestSessionAPI) string {
 	t.Helper()
-	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "code-mode-test"})
+	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "code-mode-test"})
 	require.NoError(t, err)
 	srv := httptest.NewServer(rpc)
 	t.Cleanup(func() {
@@ -75,7 +70,7 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 	store.telemetry.mcpToolDuration, err = meterProvider.Meter("test").Float64Histogram("superagent.mcp.tool.duration")
 	require.NoError(t, err)
 
-	sessionAPI := &codeModeTestSessionAPI{archived: map[string]bool{}}
+	sessionAPI := &codeModeTestSessionAPI{sessions: make(map[string]resource.Session), archived: map[string]bool{}}
 	cfg.Massd = &MassdConfig{Endpoint: startCodeModeTestSessionEndpoint(t, sessionAPI)}
 	srv := &Server{store: store, config: cfg, credentials: creds}
 	api := srv.newHTTPAPI()
@@ -98,8 +93,8 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 
 	markReady := func(b *sessionpkg.SessionBinding, sessionID string) {
 		t.Helper()
-		b.State, b.SessionID, b.SessionUID = "ready", sessionID, sessionID+"-uid"
-		b.Name, b.Namespace = "", ""
+		b.State, b.SessionID, b.SessionUID = "ready", sessionID, b.Namespace+"/"+b.Name
+		sessionAPI.register(*b)
 		tx, err := store.database().BeginTx(ctx, nil)
 		require.NoError(t, err)
 		defer func() { _ = tx.Rollback() }()

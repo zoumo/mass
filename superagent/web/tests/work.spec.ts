@@ -149,7 +149,7 @@ sessionReuseTest('A reopened Ticket links both replies to one binding and retain
   request.get(`${endpoint}/apis/core/v1/tickets/${ticketId}?trace=true`),
  ].map(async response => (await response).json()))
  expect(originalSessionBindingId).toBe(currentSessionBindingId)
- expect(current).toMatchObject({ id: currentSessionBindingId, state: 'ready', sessionId: original.sessionId, sessionUid: original.sessionUid })
+ expect(current).toMatchObject({ id: currentSessionBindingId, state: 'ready', sessionId: original.sessionId, generation: original.generation })
  expect(savedTicket.currentSessionBindingId).toBe(currentSessionBindingId)
  await page.goto(`${endpoint}/console/ticket?id=${ticketId}`)
  const ticket = page.getByRole('article',{name:'当前 Ticket'})

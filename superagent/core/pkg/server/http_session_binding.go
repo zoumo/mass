@@ -1,9 +1,12 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -11,6 +14,77 @@ import (
 )
 
 const sessionBindingPath = coreResourcePrefix + "session-bindings/{bindingId}"
+
+func publicRecovery(recovery sessionpkg.Recovery) sessionpkg.Recovery {
+	if !strings.Contains(recovery.SessionUID, "/") {
+		recovery.SessionID = ""
+	}
+	recovery.SessionUID = ""
+	recovery.RelatedReleases = slices.Clone(recovery.RelatedReleases)
+	for index := range recovery.RelatedReleases {
+		if !strings.Contains(recovery.RelatedReleases[index].SessionUID, "/") {
+			recovery.RelatedReleases[index].SessionID = ""
+		}
+		recovery.RelatedReleases[index].SessionUID = ""
+	}
+	return recovery
+}
+
+func publicSessionBinding(binding sessionpkg.SessionBinding) sessionpkg.SessionBinding {
+	if binding.SessionUID != binding.Namespace+"/"+binding.Name {
+		binding.SessionID = ""
+	}
+	binding.SessionUID = ""
+	if binding.Recovery != nil {
+		recovery := publicRecovery(*binding.Recovery)
+		binding.Recovery = &recovery
+	}
+	if binding.ConfigChange != nil {
+		change := *binding.ConfigChange
+		change.SessionUID = ""
+		binding.ConfigChange = &change
+	}
+	return binding
+}
+
+func publicBindingJSON(raw json.RawMessage) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	var binding sessionpkg.SessionBinding
+	if err := json.Unmarshal(raw, &binding); err != nil {
+		return nil, err
+	}
+	if binding.SessionUID != binding.Namespace+"/"+binding.Name {
+		delete(fields, "sessionId")
+	}
+	delete(fields, "sessionUid")
+	if value := fields["recovery"]; value != nil {
+		var recovery sessionpkg.Recovery
+		if err := json.Unmarshal(value, &recovery); err != nil {
+			return nil, err
+		}
+		projected, err := json.Marshal(publicRecovery(recovery))
+		if err != nil {
+			return nil, err
+		}
+		fields["recovery"] = projected
+	}
+	if value := fields["configChange"]; value != nil {
+		var change sessionpkg.BindingConfigChange
+		if err := json.Unmarshal(value, &change); err != nil {
+			return nil, err
+		}
+		change.SessionUID = ""
+		projected, err := json.Marshal(change)
+		if err != nil {
+			return nil, err
+		}
+		fields["configChange"] = projected
+	}
+	return json.Marshal(fields)
+}
 
 func (sessionContextUsage) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
 	schema.Nullable = true
@@ -40,15 +114,17 @@ func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 
 	bindingParam := pathParam("bindingId")
 	workspaceIdentity := []*huma.Param{
-		queryString("sessionId", "Expected MASS Session ID for the workspace view"),
-		queryString("sessionUid", "Expected MASS Session UID for the workspace view"),
+		queryString("sessionId", "Expected current native Session ID"),
+		queryString("namespace", "Expected permanent Session namespace"),
+		queryString("name", "Expected permanent Session name"),
+		queryString("bindingGeneration", "Expected Core binding generation"),
 	}
 	history := huma.Operation{
 		Method: http.MethodGet, Path: sessionBindingPath + "/history", OperationID: "getSessionBindingHistory",
 		Summary: "Read verified Session history", Tags: []string{"Core"},
 		Parameters: append([]*huma.Param{
 			bindingParam, queryString("cursor", "Opaque cursor returned by the preceding history page"),
-			queryString("view", "Use workspace to require history attributable to this binding and Session UID"),
+			queryString("view", "Use workspace to require history attributable to this binding and Session name"),
 			sessionHistoryOrder("Persistent append order for view=workspace"),
 		}, workspaceIdentity...),
 		Responses: api.readResponses(api.schema(reflect.TypeFor[sessionPreviewHistory]()), true),

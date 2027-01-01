@@ -25,6 +25,7 @@ const inlineMessageBytes = 2 * 1024
 type internalEventBatch struct {
 	bindingID      string
 	historyOnly    bool
+	retryPromptID  string
 	targetRevision int
 	input          runtime.Input
 	items          []internalEvent
@@ -164,6 +165,18 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 			if len(attempts) > 0 {
 				q.last = attempts[len(attempts)-1]
 			}
+			promptID := q.last.recoverablePrompt(b)
+			if promptID != "" && q.item.Kind != replyReminderKind {
+				if len(queue) > 0 && (queue[0].last.recoverablePrompt(b) != promptID || queue[0].last.InputHash != q.last.InputHash) {
+					break
+				}
+				batch.retryPromptID = promptID
+				queue = append(queue, q)
+				if len(queue) == batchLimit+1 {
+					break
+				}
+				continue
+			}
 			if perEvent {
 				switch {
 				case q.last.approvedContextRetry(b, q.item):
@@ -184,7 +197,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 				if len(attempts) == 0 {
 					return batch, storageError()
 				}
-				if routerHistoryOnly(b, attempts) {
+				if !q.last.approvedRetry(b) {
 					history = append(history, q)
 					continue
 				}
@@ -348,6 +361,9 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		}
 		if handoff.ID != "" && batch.items[0].Kind != replyReminderKind {
 			batch.items = append(batch.items, handoff)
+		}
+		if batch.retryPromptID != "" && (batch.method != "start_or_steer" || queue[0].last.InputHash != inputHash(batch.input.Content)) {
+			batch.historyOnly = true
 		}
 	}
 	if s.telemetry.tracesEnabled {
@@ -585,8 +601,9 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 			return err
 		}
 	}
+	promptID := batch.promptID(attemptID)
 	attempt, err := json.Marshal(eventAttempt{
-		ID: attemptID, BindingID: b.ID, BindingGeneration: b.Generation, StartEventID: b.StartEventID, SessionID: b.SessionID, SessionUID: b.SessionUID,
+		ID: attemptID, PromptID: promptID, BindingID: b.ID, BindingGeneration: b.Generation, StartEventID: b.StartEventID, SessionID: b.SessionID, SessionUID: b.SessionUID,
 		Method: batch.method, InputHash: inputHash(batch.input.Content), StartedAt: model.Now(),
 	})
 	if err != nil {
@@ -608,8 +625,9 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 			if json.Unmarshal([]byte(item.attempts), &attempts) != nil || len(attempts) == 0 {
 				return storageError()
 			}
-			if b.Role == "router" && routerHistoryOnly(b, attempts) ||
-				(b.Role == "issue" || b.Role == "ticket") && !attempts[len(attempts)-1].approvedContextRetry(b, item) {
+			last := attempts[len(attempts)-1]
+			retrying := batch.retryPromptID != "" && last.recoverablePrompt(b) == promptID && last.InputHash == inputHash(batch.input.Content)
+			if !retrying && (b.Role != "router" || !last.approvedRetry(b)) && !last.approvedContextRetry(b, item) {
 				return model.Problem("failed_precondition", "event input is unconfirmed; verify the previous effect before retrying")
 			}
 		}
@@ -632,7 +650,25 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 	return tx.Commit()
 }
 
+func (batch internalEventBatch) promptID(attemptID string) string {
+	if batch.method != "start_or_steer" {
+		return ""
+	}
+	if batch.retryPromptID != "" {
+		return batch.retryPromptID
+	}
+	return attemptID
+}
+
 func (s *Store) admitResumeInput(ctx context.Context, b sessionpkg.SessionBinding, batch internalEventBatch, attemptID string) error {
+	return s.checkAdmittedPrompt(ctx, b, batch, attemptID, true)
+}
+
+func (s *Store) checkPromptRetry(ctx context.Context, b sessionpkg.SessionBinding, batch internalEventBatch, attemptID string) error {
+	return s.checkAdmittedPrompt(ctx, b, batch, attemptID, false)
+}
+
+func (s *Store) checkAdmittedPrompt(ctx context.Context, b sessionpkg.SessionBinding, batch internalEventBatch, attemptID string, markResume bool) error {
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -648,6 +684,16 @@ func (s *Store) admitResumeInput(ctx context.Context, b sessionpkg.SessionBindin
 		}
 		if !current {
 			return model.Problem("stale_binding", "internal event is no longer current")
+		}
+		if !markResume {
+			var valid bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events
+ WHERE event_id=? AND delivery_status='dispatching' AND attempts->>'$[#-1].id'=?
+ AND attempts->>'$[#-1].outcome' IS NULL)`, item.ID, attemptID).Scan(&valid)
+			if err != nil || !valid {
+				return model.Problem("stale_binding", "internal event attempt is no longer eligible for Prompt")
+			}
+			continue
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE internal_events
  SET attempts=json_set(attempts,'$[#-1].resumeInput',json('true'))
@@ -786,6 +832,7 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b sessionp
 		trace.SpanFromContext(call).SetAttributes(attribute.String("superagent.event.id", batch.items[0].ID))
 	}
 	a := sessionpkg.Attempt{ID: model.NewID("attempt")}
+	a.PromptID = batch.promptID(a.ID)
 	admitted := false
 	a, watch := s.dispatchSessionInput(call, b, a, batch, func() error {
 		err := s.store.admitInternalBatch(call, b, batch, a.ID)

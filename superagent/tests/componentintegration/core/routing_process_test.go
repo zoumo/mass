@@ -561,7 +561,7 @@ func TestRoutingRestartWithPendingEvents(t *testing.T) {
 	p = f.Start()
 	restarted := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.ID, restarted.ID)
-	require.Equal(t, router.SessionUID, restarted.SessionUID)
+	require.Equal(t, router.Namespace+"/"+router.Name, restarted.Namespace+"/"+restarted.Name)
 	require.Len(t, corefixture.Bindings(t, p), 1)
 	require.Len(t, corefixture.Page(t, p, "trigger-messages").Items, 1)
 	require.Len(t, corefixture.RoutingEvents(t, p, m.MessageID), 1)
@@ -576,7 +576,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	router := startRoleMCP(t, f, routerBinding)
 	var routerSession resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: routerBinding.SessionID}, &routerSession))
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: routerBinding.Namespace, Name: routerBinding.Name}, &routerSession))
 	require.Contains(t, routerSession.Spec.SystemPrompt, "deduplicate by event_id")
 	require.Contains(t, routerSession.Spec.SystemPrompt, "routing.requestEventId")
 	require.Contains(t, routerSession.Spec.SystemPrompt, "native subagents")
@@ -610,7 +610,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	binding := corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready")
 	issue := startRoleMCP(t, f, binding)
 	var issueSession resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &issueSession))
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &issueSession))
 	require.NotContains(t, issueSession.Spec.SystemPrompt, "checkReplyRequired")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "reply_trigger_message")
 	require.NotContains(t, issueSession.Spec.SystemPrompt, "messageContent")
@@ -705,10 +705,10 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	history := newReconciliationGate(t, 1)
 	defer history.open()
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-		if method == "session/inputEvidence" && recovering.Load() {
+		if method == "session/prompt" && recovering.Load() {
 			switch reads.Add(1) {
 			case 1:
-				return "not_found", "fixture_evidence_withheld", true
+				return "outcome_unknown", "fixture_prompt_acceptance_unconfirmed", true
 			case 2:
 				history.enter(method)
 			}
@@ -760,11 +760,11 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 
 	recovering.Store(true)
 	p = f.Start()
-	require.Equal(t, "session/inputEvidence", history.next(t))
+	require.Equal(t, "session/prompt", history.next(t))
 	corefixture.WaitRouteStatus(t, p, bID, "dispatching")
 	bindingPath := "session-bindings/" + b.ID
-	require.Equal(t, "dispatch_effect_unconfirmed", corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, bindingPath).LastError)
-	require.Equal(t, original, readAttempts())
+	require.NotEmpty(t, readAttempts())
+	require.Contains(t, readAttempts(), original[1:len(original)-1])
 	peer.quiet(t, 250*time.Millisecond)
 	aToken, bToken := corefixture.RoleToken(t, f, a), corefixture.RoleToken(t, f, b)
 	ret := routing.DeclineMessageRequest{EventID: bID, Reason: "The second scope needs Router review"}
@@ -779,7 +779,7 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, bindingPath).LastError == ""
 	}, 5*time.Second, 25*time.Millisecond)
-	require.Equal(t, original, readAttempts())
+	require.Contains(t, readAttempts(), original[1:len(original)-1])
 	routerInput := peer.next(t, "turn/start")
 	require.Equal(t, peer.nativeID(t, router.SessionID), routerInput.session)
 	event := decodeInternalBatch(t, routerInput, returnID)[0]

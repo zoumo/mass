@@ -29,11 +29,11 @@ func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmit
 	t.Helper()
 	require.Equal(t, want, bindingProfile(binding))
 	var session resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
 	require.Equal(t, want.RuntimeRef, session.Spec.RuntimeRef)
 	require.Equal(t, binding.Workspace, session.Spec.Cwd)
 	require.Equal(t, binding.Namespace, session.Metadata.Namespace)
-	require.Equal(t, binding.SessionUID, session.Metadata.UID)
+	require.Equal(t, binding.Namespace+"/"+binding.Name, session.Metadata.Namespace+"/"+session.Metadata.Name)
 	config := runtime.InitialSessionConfig{Model: want.Model, Effort: want.Effort, PermissionPreset: agent.PermissionPresetFullAccess}
 	require.Equal(t, &config, session.Spec.Config)
 	tools := &runtime.ToolOptions{Elicitation: new(false)}
@@ -189,7 +189,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	routerProfile := sessionpkg.ExecutionProfile{RuntimeRef: "router-agent", Model: "router-model", Effort: "low"}
 	require.Equal(t, routerWorkspace, routerBinding.Workspace)
 	assertSessionProfile(t, massd, peer, routerBinding, routerProfile)
-	routerRef := resource.SessionRef{SessionID: routerBinding.SessionID}
+	routerRef := resource.SessionRef{Namespace: routerBinding.Namespace, Name: routerBinding.Name}
 	var savedRouter resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), routerRef, &savedRouter))
 	require.NotEmpty(t, savedRouter.Spec.SystemPrompt)
@@ -208,7 +208,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Equal(t, f.Dir, issueBinding.Workspace)
 	assertSessionProfile(t, massd, peer, issueBinding, issueProfile)
 	var issueSession resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: issueBinding.SessionID}, &issueSession))
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: issueBinding.Namespace, Name: issueBinding.Name}, &issueSession))
 	_, templateJSON, found := strings.Cut(issueSession.Spec.SystemPrompt, "\nConfigured Ticket Agent templates\n")
 	require.True(t, found)
 	var promptTemplates []map[string]string
@@ -289,7 +289,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	originalSpecs := make([]resource.SessionSpec, 0, len(originalBindings))
 	for _, binding := range originalBindings {
 		var session resource.Session
-		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
+		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
 		originalSpecs = append(originalSpecs, session.Spec)
 	}
 
@@ -307,9 +307,9 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		require.Equal(t, binding.Name, restored.Name)
 		require.Equal(t, binding.Namespace, restored.Namespace)
 		require.Equal(t, binding.SessionID, restored.SessionID)
-		require.Equal(t, binding.SessionUID, restored.SessionUID)
+		require.Equal(t, binding.Namespace+"/"+binding.Name, restored.Namespace+"/"+restored.Name)
 		var session resource.Session
-		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: restored.SessionID}, &session))
+		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: restored.Namespace, Name: restored.Name}, &session))
 		require.Equal(t, originalSpecs[i], session.Spec)
 		assertSessionProfile(t, massd, peer, restored, bindingProfile(binding))
 	}
@@ -326,7 +326,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	recovered := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	require.Equal(t, first.ID, recovered.ID)
 	require.Equal(t, first.SessionID, recovered.SessionID)
-	require.Equal(t, first.SessionUID, recovered.SessionUID)
+	require.Equal(t, first.Namespace+"/"+first.Name, recovered.Namespace+"/"+recovered.Name)
 	assertSessionProfile(t, massd, peer, recovered, corefixture.TicketModel)
 	retry := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", started)
 	require.Equal(t, work.Ticket, retry.Ticket)
@@ -373,7 +373,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		binding := verifyTemplateTicket(t, p, massd, peer, selected, selection.want)
 		if selection.name == "native" {
 			var session resource.Session
-			require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
+			require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
 			rawConfig, err := json.Marshal(session.Spec.Config)
 			require.NoError(t, err)
 			require.JSONEq(t, `{"permissionPreset":"fullAccess"}`, string(rawConfig))

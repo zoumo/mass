@@ -45,7 +45,7 @@ func operatorBindingFixture(t *testing.T, online bool) (*Server, *bindingCreatio
 		spec, err := makeSpec(config, b)
 		require.NoError(t, err)
 		b.State, b.PreparationStarted = "ready", true
-		b.SessionID, b.SessionUID = "native", "uid"
+		b.SessionID, b.SessionUID = "native", b.Namespace+"/"+b.Name
 		b.RuntimeUID, b.RuntimeVersion, b.RuntimeGeneration = "runtime-uid", "1", 1
 		b.CreationDigest, b.IdentityDigest = sessionpkg.SpecDigest(spec, false), sessionpkg.SpecDigest(spec, true)
 		require.NoError(t, saveBinding(ctx, tx, b))
@@ -53,7 +53,7 @@ func operatorBindingFixture(t *testing.T, online bool) (*Server, *bindingCreatio
 		peer.sessions[b.Namespace+"/"+b.Name] = resource.Session{
 			Metadata: resource.Metadata{Namespace: b.Namespace, Name: b.Name, UID: b.SessionUID, ResourceVersion: "1", Generation: 1},
 			Spec:     spec,
-			Status:   resource.SessionStatus{SessionID: b.SessionID, State: "idle", AppliedGeneration: 1, RuntimeGeneration: 1},
+			Status:   resource.SessionStatus{NativeID: b.SessionID, State: "idle", AppliedGeneration: 1, RuntimeGeneration: 1},
 		}
 		peer.mu.Unlock()
 	}
@@ -133,7 +133,7 @@ func TestOperatorUnassignedBindingConfigAndReplacement(t *testing.T) {
 	require.True(t, workspace.Current)
 	require.Equal(t, patched.Config, workspace.Config)
 	require.Equal(t, patched.ConfigRevision, workspace.ConfigRevision)
-	require.Empty(t, workspace.SessionUID)
+	require.Empty(t, workspace.SessionID)
 	listRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, coreResourcePrefix+"session-bindings?view=workspace&role=ticket", nil)
 	listResponse := httptest.NewRecorder()
 	handler.ServeHTTP(listResponse, listRequest)
@@ -245,7 +245,8 @@ func TestOperatorOnlineBindingConfigAndUnknownRestart(t *testing.T) {
 	require.Equal(t, sessionpkg.BindingConfig{Model: "externally-updated", Effort: "high"}, patched.Config)
 	require.Equal(t, 2, patched.ConfigRevision)
 	detail := checkBindingOperatorResponse[sessionpkg.SessionBinding](t, request(http.MethodGet, "", ""), http.StatusOK)
-	require.Equal(t, original.SessionUID, detail.SessionUID)
+	require.Empty(t, detail.SessionUID)
+	require.Equal(t, original.SessionID, detail.SessionID)
 	require.Equal(t, original.Generation, detail.Generation)
 	require.Equal(t, original.RuntimeRef, detail.RuntimeRef)
 	var revision int
@@ -278,7 +279,7 @@ func TestOperatorOnlineBindingConfigAndUnknownRestart(t *testing.T) {
 		request(http.MethodGet, "?view=workspace", ""), http.StatusOK)
 	require.Equal(t, patched.Config, workspace.Config)
 	require.Equal(t, patched.ConfigRevision, workspace.ConfigRevision)
-	require.Equal(t, original.SessionUID, workspace.SessionUID)
+	require.Equal(t, original.Generation, workspace.Generation)
 	require.NotNil(t, workspace.ConfigChange)
 	require.Equal(t, "outcome_unknown", workspace.ConfigChange.Status)
 	require.Equal(t, "next-model", workspace.ConfigChange.Value)
@@ -313,7 +314,8 @@ func TestOperatorOnlineBindingConfigAndUnknownRestart(t *testing.T) {
 	require.Nil(t, confirmed.ConfigChange)
 	require.Equal(t, sessionpkg.BindingConfig{Model: "next-model", Effort: "high"}, confirmed.Config)
 	require.Equal(t, 3, confirmed.ConfigRevision)
-	require.Equal(t, original.SessionUID, confirmed.SessionUID)
+	require.Empty(t, confirmed.SessionUID)
+	require.Equal(t, original.SessionID, confirmed.SessionID)
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	require.Equal(t, 4, peer.configCalls)
@@ -326,7 +328,7 @@ func TestOperatorReplacementIsolatesAndKeepsInputHistory(t *testing.T) {
 	_, err := server.store.database().ExecContext(t.Context(), `INSERT INTO internal_events
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES ('input-unknown','ticket_session_started','issue','mass-i1','ticket','mass-i1-t2',?,1,'dispatching',?)`,
-		model.Now(), `[{"id":"unsettled","bindingId":"`+original.ID+`","sessionId":"native","sessionUid":"uid"}]`)
+		model.Now(), `[{"id":"unsettled","bindingId":"`+original.ID+`","sessionId":"native","sessionUid":"`+original.SessionUID+`"}]`)
 	require.NoError(t, err)
 	refused := bindingOperatorRequest(t, handler, http.MethodPost, original.ID, "/replacements", replace, bindingOperatorToken, "")
 	require.Equal(t, http.StatusConflict, refused.Code, refused.Body.String())

@@ -30,14 +30,14 @@ type replayRouterAPI struct {
 }
 
 func (api *replayRouterAPI) GetSession(ref resource.SessionRef) (resource.Session, error) {
-	if ref.SessionID != api.session.Status.SessionID {
+	if ref.Namespace != api.session.Metadata.Namespace || ref.Name != api.session.Metadata.Name {
 		return resource.Session{}, transport.Invalid()
 	}
 	return api.session, nil
 }
 
-func (api *replayRouterAPI) SendPrompt(_ context.Context, ref resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
-	api.received <- replaySubmission{ref.SessionID, input}
+func (api *replayRouterAPI) SendPromptV7(_ context.Context, ref resource.SessionRef, input runtime.Input, _ *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+	api.received <- replaySubmission{ref.Name, input}
 	return runtime.InputReceipt{}, nil
 }
 
@@ -51,7 +51,7 @@ func TestMCPRoleReplacementReplay(t *testing.T) {
 	defer tx.Rollback()
 	old, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
 	require.NoError(t, err)
-	old.State, old.SessionID, old.SessionUID = "ready", "original", "uid-original"
+	old.State, old.SessionID, old.SessionUID = "ready", "original", old.Namespace+"/"+old.Name
 	require.NoError(t, saveBinding(ctx, tx, old))
 	const eventID = "queued-before-replacement"
 	require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
@@ -88,13 +88,13 @@ func TestMCPRoleReplacementReplay(t *testing.T) {
 	require.NotEqual(t, oldToken, nextToken)
 	require.Equal(t, old.Role, next.Role)
 	require.Equal(t, old.OwnerID, next.OwnerID)
-	next.State, next.SessionID, next.SessionUID = "ready", "successor", "uid-successor"
+	next.State, next.SessionID, next.SessionUID = "ready", "successor", next.Namespace+"/"+next.Name
 	require.NoError(t, store.updateBinding(ctx, next))
 
 	// Keep the retired target reachable so only Core's final admission prevents submission.
 	peer := &replayRouterAPI{session: resource.Session{
 		Metadata: resource.Metadata{Namespace: old.Namespace, Name: old.Name, UID: old.SessionUID, Generation: 1},
-		Status:   resource.SessionStatus{SessionID: old.SessionID, State: "idle", AppliedGeneration: 1}, Spec: spec,
+		Status:   resource.SessionStatus{NativeID: old.SessionID, State: "idle", AppliedGeneration: 1}, Spec: spec,
 	}, received: make(chan replaySubmission, 1)}
 	config := store.config
 	config.Massd = &MassdConfig{Endpoint: replayRoleEndpoint(t, peer)}

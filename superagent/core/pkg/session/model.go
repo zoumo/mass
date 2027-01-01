@@ -35,7 +35,7 @@ type BindingConfigChange struct {
 	Field            agent.ConfigID `json:"field" enum:"model,effort"`
 	Value            string         `json:"value"`
 	ExpectedRevision int            `json:"expectedConfigRevision"`
-	SessionUID       string         `json:"sessionUid"`
+	SessionUID       string         `json:"sessionUid,omitempty" hidden:"true"`
 	NextCheckAt      string         `json:"nextCheckAt" hidden:"true"`
 }
 
@@ -121,7 +121,7 @@ type ResumeDiagnostic struct {
 type RuntimeBindingRelease struct {
 	SessionBindingID string       `json:"sessionBindingId"`
 	SessionID        string       `json:"sessionId"`
-	SessionUID       string       `json:"sessionUid"`
+	SessionUID       string       `json:"sessionUid,omitempty" hidden:"true"`
 	Close            BindingClose `json:"close"`
 }
 
@@ -141,7 +141,7 @@ type Recovery struct {
 	Status                      string                  `json:"status"`
 	LastError                   string                  `json:"lastError,omitempty"`
 	SessionID                   string                  `json:"sessionId,omitempty"`
-	SessionUID                  string                  `json:"sessionUid,omitempty"`
+	SessionUID                  string                  `json:"sessionUid,omitempty" hidden:"true"`
 	ClosedResource              string                  `json:"closedResourceVersion,omitempty"`
 	ResumedResource             string                  `json:"resumedResourceVersion,omitempty"`
 	ReplacementSessionBindingID string                  `json:"replacementSessionBindingId,omitempty"`
@@ -172,7 +172,7 @@ type SessionBinding struct {
 	State                    string          `json:"state"`
 	CreatedAt                string          `json:"createdAt"`
 	SessionID                string          `json:"sessionId,omitempty"`
-	SessionUID               string          `json:"sessionUid,omitempty"`
+	SessionUID               string          `json:"sessionUid,omitempty" hidden:"true"`
 	LastError                string          `json:"lastError,omitempty"`
 	NextAttemptAt            string          `json:"nextAttemptAt,omitempty"`
 	IssueID                  string          `json:"issueId,omitempty"`

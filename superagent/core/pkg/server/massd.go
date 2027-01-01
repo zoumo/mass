@@ -139,13 +139,17 @@ func (c MassdConfig) Probe(ctx context.Context) error {
 	return mass.Initialize(ctx, nil, nil)
 }
 
-func (s *Server) massClient() (*client.Client, error) {
+func (s *Server) massClient() (*coreMASS, error) {
 	options := client.Options{
 		WriteTimeout:              5 * time.Second,
 		SubscriptionQueueCapacity: 32,
 		ChatSubscriptionQueueWait: 5 * time.Second,
 	}
-	return s.config.Massd.client(options)
+	mass, err := s.config.Massd.client(options)
+	if err != nil {
+		return nil, err
+	}
+	return &coreMASS{mass}, nil
 }
 
 func (c MassdConfig) client(options client.Options) (*client.Client, error) {

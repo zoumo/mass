@@ -87,7 +87,7 @@ func TestStandaloneMASSOperatorAccess(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	ref := resource.SessionRef{SessionID: router.SessionID}
+	ref := resource.SessionRef{Namespace: router.Namespace, Name: router.Name}
 	healthy := standaloneMASSClient(t, wss, token, 32)
 	slow := standaloneMASSClient(t, wss, token, 1)
 	healthySubscription, err := healthy.Subscribe(ctx, ref)
@@ -134,7 +134,7 @@ func TestStandaloneMASSOperatorAccess(t *testing.T) {
 	}
 	var found resource.Session
 	require.NoError(t, slow.GetSession(ctx, ref, &found))
-	require.Equal(t, router.SessionUID, found.Metadata.UID)
+	require.Equal(t, router.Namespace+"/"+router.Name, found.Metadata.Namespace+"/"+found.Metadata.Name)
 	require.True(t, frames.Scan(), "%v", frames.Err())
 	var frame struct{ Kind string }
 	require.NoError(t, json.Unmarshal(frames.Bytes(), &frame))
@@ -157,7 +157,7 @@ func TestStandaloneMASSOperatorAccess(t *testing.T) {
 	checkMassdUpgrade(t, tlsDial, wss, token, "", "", http.StatusSwitchingProtocols)
 	var afterCoreExit resource.Session
 	require.NoError(t, healthy.GetSession(ctx, ref, &afterCoreExit))
-	require.Equal(t, router.SessionUID, afterCoreExit.Metadata.UID)
+	require.Equal(t, router.Namespace+"/"+router.Name, afterCoreExit.Metadata.Namespace+"/"+afterCoreExit.Metadata.Name)
 	stopMASS()
 	requireMASSSubscriptionError(t, ctx, healthySubscription, "unavailable", "server_shutdown")
 }
@@ -245,8 +245,8 @@ func checkMassctlSession(t *testing.T, endpoint, token string, binding sessionpk
 		require.NoError(t, err, "%s", output)
 		var found resource.Session
 		require.NoError(t, json.Unmarshal(output, &found))
-		require.Equal(t, binding.SessionID, found.Status.SessionID)
-		require.Equal(t, binding.SessionUID, found.Metadata.UID)
+		require.Equal(t, binding.SessionID, found.Status.NativeID)
+		require.Equal(t, binding.Namespace+"/"+binding.Name, found.Metadata.Namespace+"/"+found.Metadata.Name)
 	}
 }
 

@@ -152,14 +152,6 @@ type InputReceipt struct {
 	Acceptance Acceptance        `json:"acceptance"`
 }
 
-type InputEvidence struct {
-	Receipt    InputReceipt           `json:"receipt"`
-	Purpose    agent.UserInputPurpose `json:"purpose"`
-	NativeID   string                 `json:"nativeId"`
-	Generation uint64                 `json:"generation"`
-	Applied    bool                   `json:"applied"`
-	InputHash  string                 `json:"inputHash,omitempty"`
-}
 type InteractionReceipt struct {
 	Interaction string     `json:"interaction"`
 	Evidence    Acceptance `json:"evidence"`

@@ -30,11 +30,11 @@ type incidentBoundary struct {
 	prompts map[string][]string
 }
 
-func (api *incidentBoundary) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
-	receipt, err := api.API.SendPrompt(ctx, ref, input)
-	if err == nil && ref.SessionID != "" && len(input.Content) > 0 && input.Content[0].Text != nil {
+func (api *incidentBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+	receipt, err := api.API.SendPromptV7(ctx, ref, input, expected)
+	if err == nil && expected != nil && len(input.Content) > 0 && input.Content[0].Text != nil {
 		api.mu.Lock()
-		api.prompts[ref.SessionID] = append(api.prompts[ref.SessionID], input.Content[0].Text.Text)
+		api.prompts[expected.NativeID] = append(api.prompts[expected.NativeID], input.Content[0].Text.Text)
 		api.mu.Unlock()
 	}
 	return receipt, err
@@ -42,15 +42,17 @@ func (api *incidentBoundary) SendPrompt(ctx context.Context, ref resource.Sessio
 
 func (api *incidentBoundary) GetSession(ref resource.SessionRef) (resource.Session, error) {
 	found, err := api.reconciliationBoundary.GetSession(ref)
-	if id := api.missing.Load(); err == nil && id != nil && found.Status.SessionID == *id && found.Status.State == "offline" {
+	if id := api.missing.Load(); err == nil && id != nil && found.Status.NativeID == *id && found.Status.State == "offline" {
 		found.Status.Reason = resource.SessionReasonRecoveryMissing
 	}
 	return found, err
 }
 
 func (api *incidentBoundary) ListHistoryEvents(ref resource.SessionRef, query store.HistoryQuery) (store.HistoryPage, error) {
-	if id := api.missing.Load(); id != nil && ref.SessionID == *id {
-		return store.HistoryPage{}, runtime.Unavailable("fixture_native_history_unavailable")
+	if id := api.missing.Load(); id != nil {
+		if found, err := api.API.GetSession(ref); err == nil && found.Status.NativeID == *id {
+			return store.HistoryPage{}, runtime.Unavailable("fixture_native_history_unavailable")
+		}
 	}
 	return api.API.ListHistoryEvents(ref, query)
 }
@@ -95,7 +97,7 @@ func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
 		require.NotNil(t, observed.Receipt)
 		require.Equal(t, "noActiveWork", observed.Receipt.Result)
 		require.Nil(t, corefixture.WaitBinding(t, process, "ticket", original[index].ID, "dormant").Close)
-		archived, err := boundary.Svc.ArchiveSession(resource.SessionRef{SessionID: original[index].SessionID})
+		archived, err := boundary.Svc.ArchiveSession(resource.SessionRef{Namespace: original[index].Namespace, Name: original[index].Name})
 		require.NoError(t, err)
 		require.True(t, archived.Spec.Archived)
 		require.Equal(t, resource.SessionReasonOwnerReleased, archived.Status.Reason)
@@ -122,7 +124,7 @@ func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,content,refs,attempts)
  SELECT ?1,kind,sender_kind,sender_id,receiver_kind,receiver_id,?2,1,'dispatching',content,refs,
  json_array(json_object('id','lost-response','bindingId',?3,'sessionId',?4,'sessionUid',?5,'outcome','transport_unknown'))
- FROM internal_events WHERE event_id=?6`, unknownID, model.Now(), original[1].ID, original[1].SessionID, original[1].SessionUID, oldInput[1])
+ FROM internal_events WHERE event_id=?6`, unknownID, model.Now(), original[1].ID, original[1].SessionID, original[1].Namespace+"/"+original[1].Name, oldInput[1])
 	require.NoError(t, err)
 	attempts := func(id string) int {
 		var count int
@@ -164,14 +166,14 @@ func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
 		}
 	}
 	same := corefixture.WaitBinding(t, process, "ticket", original[0].ID, "ready")
-	require.Equal(t, original[0].SessionUID, same.SessionUID)
+	require.Equal(t, original[0].Namespace+"/"+original[0].Name, same.Namespace+"/"+same.Name)
 	require.Equal(t, original[0].Generation, same.Generation)
 	retired := corefixture.WaitBinding(t, process, "ticket", original[1].ID, "revoked")
 	require.NotNil(t, retired.Close)
 	require.Equal(t, "runtime_stopped_uid:"+stopped.Metadata.UID, retired.Close.Method)
 	require.NotNil(t, retired.Recovery)
 	replacement := corefixture.WaitBinding(t, process, "ticket", retired.Recovery.ReplacementSessionBindingID, "ready")
-	require.NotEqual(t, original[1].SessionUID, replacement.SessionUID)
+	require.NotEqual(t, original[1].Namespace+"/"+original[1].Name, replacement.Namespace+"/"+replacement.Name)
 	require.Equal(t, original[1].Generation+1, replacement.Generation)
 
 	api.mu.Lock()
@@ -183,7 +185,7 @@ func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
 	require.Contains(t, replacementPrompts[0], "你正在接替前一个 Session")
 	require.Contains(t, replacementPrompts[0], "list_internal_events({})")
 	require.Contains(t, replacementPrompts[0], unknownID)
-	ref := resource.SessionRef{SessionID: retired.SessionID}
+	ref := resource.SessionRef{Namespace: retired.Namespace, Name: retired.Name}
 	archived, err := boundary.Svc.GetSession(ref)
 	require.NoError(t, err)
 	require.True(t, archived.Spec.Archived)
@@ -205,7 +207,7 @@ func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
 			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT attempts->>'$[0].bindingId',attempts->>'$[0].sessionUid',
  attempts->>'$[0].outcome' FROM internal_events WHERE event_id=?`, id).Scan(&bindingID, &uid, &outcome))
 			require.Equal(t, target.ID, bindingID, id)
-			require.Equal(t, target.SessionUID, uid, id)
+			require.Equal(t, target.Namespace+"/"+target.Name, uid, id)
 			require.Equal(t, "delivered", outcome, id)
 			require.Equal(t, 1, attempts(id), id)
 		}
@@ -214,7 +216,7 @@ func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
 	require.Equal(t, 1, attempts(oldInput[0]))
 	require.Equal(t, 1, attempts(oldInput[1]))
 	t.Logf("restored %s generation %d; replaced %s generation %d with %s generation %d; all eight confirmed; %s unknown",
-		same.SessionUID, same.Generation, retired.SessionUID, retired.Generation, replacement.SessionUID, replacement.Generation, unknownID)
+		same.Namespace+"/"+same.Name, same.Generation, retired.Namespace+"/"+retired.Name, retired.Generation, replacement.Namespace+"/"+replacement.Name, replacement.Generation, unknownID)
 }
 
 func incidentEventIDs(t *testing.T, prompts []string) []string {

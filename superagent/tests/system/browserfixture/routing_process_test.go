@@ -36,8 +36,8 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 		return
 	}
 	boundary := corefixture.NewRouteBoundaryWithShutdownTimeout(t, 15*time.Second)
-	audit := &observerBrowserAudit{methods: make(map[string]int)}
-	boundary.URL = corefixture.ProxyRPC(t, boundary.URL, audit.recordRPC, func() {})
+	audit := &observerBrowserAudit{methods: make(map[string]int), targets: make(map[string]map[string]int)}
+	boundary.URL = corefixture.ProxyRPCWithParams(t, boundary.URL, audit.recordRPC, func() {})
 	f := corefixture.New(t)
 
 	f.ConfigureExecution(boundary.URL)
@@ -146,6 +146,9 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	cancel.Content = corefixture.WorkContent("The sample build was withdrawn")
 	stopped := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "cancel_ticket", cancel)
 	_ = corefixture.WaitObservedStop(t, p, "session-bindings", stopped.SessionBinding.ID)
+	if stopped.NotificationEventID != "" {
+		corefixture.WaitWorkEvent(t, p, stopped.NotificationEventID, "sent")
+	}
 	channel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/send" {
 			http.NotFound(w, r)

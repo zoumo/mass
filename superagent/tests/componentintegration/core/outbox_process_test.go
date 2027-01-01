@@ -446,7 +446,7 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 				require.Empty(t, restored.ReplacementSessionBindingID)
 				ready := corefixture.WaitBinding(t, p, "issue", decisionState.ID, "ready")
 				require.Equal(t, binding.ID, ready.ID)
-				require.Equal(t, binding.SessionUID, ready.SessionUID)
+				require.Equal(t, binding.Namespace+"/"+binding.Name, ready.Namespace+"/"+ready.Name)
 				issue = startRoleMCP(t, f, binding)
 			}
 			corefixture.WaitWorkEvent(t, p, notice.ID, "sent")

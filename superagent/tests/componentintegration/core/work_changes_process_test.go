@@ -291,13 +291,13 @@ func TestTicketContextBlockAndRestart(t *testing.T) {
 
 type ticketIdentityConflict struct {
 	transport.API
-	replacedUID atomic.Pointer[string]
+	replacedNativeID atomic.Pointer[string]
 }
 
 func (api *ticketIdentityConflict) GetSession(ref resource.SessionRef) (resource.Session, error) {
 	session, err := api.API.GetSession(ref)
-	if uid := api.replacedUID.Load(); err == nil && uid != nil && session.Metadata.UID == *uid {
-		session.Metadata.UID = "replacement-uid"
+	if id := api.replacedNativeID.Load(); err == nil && id != nil && session.Status.NativeID == *id {
+		session.Status.NativeID = "replacement-native-id"
 	}
 	return session, err
 }
@@ -306,7 +306,7 @@ func TestTicketRejectWorkAfterBindingConflict(t *testing.T) {
 	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	api := &ticketIdentityConflict{API: boundary.Svc}
-	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "ticket-conflict"})
+	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "ticket-conflict"})
 	require.NoError(t, err)
 	server := httptest.NewServer(rpc)
 	t.Cleanup(func() { rpc.Shutdown(); server.Close() })
@@ -323,11 +323,11 @@ func TestTicketRejectWorkAfterBindingConflict(t *testing.T) {
 	reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, binding), "reply_issue", ticketpkg.ReplyIssueRequest{Content: corefixture.MarkdownReply("A complete")})
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 
-	api.replacedUID.Store(&binding.SessionUID)
+	api.replacedNativeID.Store(&binding.SessionID)
 	update := updateReminderWork(t, issue, work)
 	blocked := corefixture.WaitBinding(t, p, "ticket", binding.ID, "blocked")
 	require.Equal(t, "session_configuration_conflict", blocked.LastError)
-	api.replacedUID.Store(nil)
+	api.replacedNativeID.Store(nil)
 	notices := corefixture.WorkEvents(t, p, "ticket_execution_unconfirmed")
 	require.Len(t, notices, 1)
 	require.Len(t, notices[0].Refs, 2)

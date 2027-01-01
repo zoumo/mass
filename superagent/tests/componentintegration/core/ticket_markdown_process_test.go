@@ -71,7 +71,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	prompt, found := peer.initialPrompts.Load(peer.nativeID(t, oldBinding.SessionID))
 	require.True(t, found)
 	var closed resource.Session
-	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: oldBinding.SessionID}, &closed))
+	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{Namespace: oldBinding.Namespace, Name: oldBinding.Name}, &closed))
 	require.Equal(t, "offline", string(closed.Status.State))
 	process.Stop(t, false)
 	process = fixture.Start()
@@ -86,7 +86,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	restarted = corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+oldBinding.ID)
 	require.Equal(t, "pending", restarted.State)
 	require.Equal(t, "session_offline", restarted.LastError)
-	require.Equal(t, oldBinding.SessionUID, restarted.SessionUID)
+	require.Equal(t, oldBinding.Namespace+"/"+oldBinding.Name, restarted.Namespace+"/"+restarted.Name)
 	_, alreadyResumed := peer.resumePrompts.Load(peer.nativeID(t, oldBinding.SessionID))
 	require.False(t, alreadyResumed)
 	issue = startRoleMCP(t, fixture, issueBinding)
@@ -103,7 +103,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	resumed.accept()
 	corefixture.WaitWorkEvent(t, process, resume.NotificationEventID, "sent")
 	restarted = corefixture.WaitBinding(t, process, "ticket", oldBinding.ID, "ready")
-	require.Equal(t, oldBinding.SessionUID, restarted.SessionUID)
+	require.Equal(t, oldBinding.Namespace+"/"+oldBinding.Name, restarted.Namespace+"/"+restarted.Name)
 	require.Equal(t, oldBinding.Generation, restarted.Generation)
 
 	create.OperationID = "markdown-prompt"

@@ -84,7 +84,7 @@ test('Issue activity and Router use plain labels and expand the same Markdown re
 
 test('Diagnostic history and interleaved live previews keep sources, chunk boundaries and raw evidence distinct', async ({ page }) => {
   await page.route('**/session-bindings/preview?*', route => route.fulfill({
-    json: { id: 'preview', sessionId: 'session', sessionUid: 'uid', role: 'issue' },
+    json: { id: 'preview', sessionId: 'session', generation: 1, role: 'issue' },
   }))
   await page.route('**/session-bindings/preview/history?*', route => route.fulfill({
     json: { events: [

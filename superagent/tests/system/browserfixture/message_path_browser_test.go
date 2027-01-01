@@ -27,14 +27,14 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	var holdRead atomic.Bool
 	// Hold only Router delivery. The Issue must still verify its own Session
 	// before declining the message through MCP.
-	var routerID string
+	var routerKey string
 	boundary.URL = corefixture.FailSessionRead(t, boundary.URL, "unavailable", "fixture_read_interrupted", func(id string) bool {
-		return holdRead.Load() && id == routerID
+		return holdRead.Load() && id == routerKey
 	})
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := startBrowserCore(t, f)
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
-	routerID = routerBinding.SessionID
+	routerKey = routerBinding.Namespace + "/" + routerBinding.Name
 	router := corefixture.RoleToken(t, f, routerBinding)
 	setup := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-path-setup"))
 	route := corefixture.NewRoute("path-setup", f.Dir, setup)

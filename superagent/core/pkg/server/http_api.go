@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	httppkg "github.com/zoumo/mass/superagent/core/pkg/http"
 	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -49,6 +50,9 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	config.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", func(t reflect.Type, hint string) string {
 		if t == reflect.TypeFor[rpc2.Error]() || t == reflect.TypeFor[*rpc2.Error]() {
 			return "JSONRPCError"
+		}
+		if t == reflect.TypeFor[rpcwire.CancelReceipt]() {
+			return "ChatCancelReceipt"
 		}
 		return huma.DefaultSchemaNamer(t, hint)
 	})

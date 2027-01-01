@@ -6,7 +6,6 @@ import (
 	"errors"
 	"regexp"
 
-	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
@@ -151,7 +150,7 @@ func resumeDiagnostic(err error) *sessionpkg.ResumeDiagnostic {
 
 // Missing material on an unknown Router requires a conditional
 // close. The durable precondition survives a lost reply and a Core restart.
-func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, revision int, found resource.Session) error {
+func (s *Server) settleMissingOwner(ctx, call context.Context, c *coreMASS, b sessionpkg.SessionBinding, revision int, found resource.Session) error {
 	r := b.Recovery
 	if b.PreviousOwnerUnknown || found.Spec.Archived || !sessionpkg.BindingMatches(b, found) ||
 		found.Metadata.Generation == 0 || found.Metadata.ResourceVersion == "" {

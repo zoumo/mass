@@ -13,7 +13,7 @@ time {
   go build -race -trimpath -o "$test_bin/superagent" ./cmd/superagent
   go run ./superagent/tests/testdata/corebuild -trimpath -o "$test_bin/superagent-instrumented" ./cmd/superagent
   go build -race -o "$test_bin/testdws" ./superagent/triggers/tests/testdata/dws-fixture
-  go build -race -o "$test_bin/massd-race" ./cmd/massd
+  go build -race -ldflags '-X main.fixtureV7Methods=enabled' -o "$test_bin/massd-race" ./cmd/massd
   go build -race -o "$test_bin/live-config-peer-race" ./massd/tests/testdata/integration/live-config-peer
   go build -o "$test_bin/claude-mcp-peer" ./superagent/tests/testdata/claude-mcp-peer
   mkdir -p "$test_bin/mass-integration/fixtures"

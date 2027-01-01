@@ -69,7 +69,7 @@ test('Ticket Session keeps the Issue, Ticket and Session object path visible', a
   await page.route(`**/apis/core/v1/issues/${issueID}`, route => route.fulfill({ json: { title: 'Issue path' } }))
   await page.route(`**/apis/core/v1/session-bindings/${bindingID}`, route => route.fulfill({ json: {
     id: bindingID, name: 'session-path', namespace: 'fixture', role: 'ticket', ownerId: ticketID,
-    sessionId: 'session-path', sessionUid: 'session-path-uid', state: 'ready',
+    sessionId: 'session-path', generation: 1, state: 'ready',
   } }))
   await mockSessionStream(page)
   await mockSavedHistory(page, bindingID, [message('session-path', 1)])
@@ -93,9 +93,13 @@ async function mockIssueBinding(page: Page, id: string) {
   }))
   await page.route(`**/apis/core/v1/session-bindings/${id}`, route => route.fulfill({ json: {
     id, name: id, namespace: 'fixture', role: 'issue', ownerId: id,
-    sessionId: id, sessionUid: id, state: 'ready',
+    sessionId: id, generation: 1, state: 'ready',
   } }))
 }
+
+const fixtureTarget = (id: string) => ({ namespace: 'fixture', name: id, sessionId: id, bindingGeneration: 1 })
+const accepted = { sent: 'yes', accepted: 'yes' }
+const promptReceipt = (promptId: string) => ({ promptId, evidence: accepted })
 
 async function mockSavedHistory(page: Page, id: string, saved: { eventId: string }[] = []) {
   await page.route(historyPath(id), route => {
@@ -161,7 +165,7 @@ routingTest('Control chat recovers original pending approval and question across
     await button.click()
     const response = await replied
     expect(response.ok()).toBeTruthy()
-    expect(response.request().postDataJSON()).toEqual({ action: 'answer', interaction, answer })
+    expect(response.request().postDataJSON()).toMatchObject({ action: 'answer', interaction, answer, target: { bindingGeneration: expect.any(Number) } })
     await expect(button).toBeDisabled()
   }
   await submit(approval, 'fixture-permission', { outcome: 'selected', optionId: 'allow' })
@@ -189,7 +193,7 @@ test('Session chat retries a pending Ticket Session until it becomes ready', asy
       id: 'pending-binding', name: 'pending-binding', namespace: 'fixture',
       role: 'ticket', ownerId: 'pending-ticket', state: bindingReads === 1 ? 'pending' : 'ready',
       sessionId: bindingReads === 1 ? '' : 'pending-session',
-      sessionUid: bindingReads === 1 ? '' : 'pending-session-uid',
+      generation: 1,
     } })
   })
   await mockSessionStream(page)
@@ -213,7 +217,7 @@ test('Session chat explains a pending Issue and opens the original chat after re
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
       role: 'issue', ownerId: 'blocked-issue', state: ready ? 'ready' : 'pending',
       recovery: { status: ready ? 'completed' : 'observing', resume: { classification } },
-      sessionId: 'original-session', sessionUid: 'original-uid', token: privateValue,
+      sessionId: 'original-session', generation: 1, token: privateValue,
     },
   }))
   await page.addInitScript(() => {
@@ -248,12 +252,18 @@ test('Session chat explains a pending Issue and opens the original chat after re
   await page.getByRole('textbox', { name: '消息' }).fill('继续原会话')
   const sent = page.waitForRequest(request => request.url().endsWith('/original-binding/chat') && request.method() === 'POST')
   let requests = 0
-  await page.route('**/session-bindings/original-binding/chat', route => ++requests === 1
-    ? route.fulfill({ status: 503, json: { error: { code: 'outcome_unknown', message: '发送结果待核' } } })
-    : route.fulfill({ json: { result: 'applied' } }))
+  await page.route('**/session-bindings/original-binding/chat', route => {
+    const { promptId } = route.request().postDataJSON()
+    return ++requests === 1
+      ? route.fulfill({ status: 503, json: { error: { code: 'outcome_unknown', message: '发送结果待核' } } })
+      : route.fulfill({ json: { promptId, evidence: { sent: 'yes', accepted: 'yes' } } })
+  })
   await page.getByRole('button', { name: '发送' }).click()
   const original = (await sent).postDataJSON()
-  expect(original).toEqual({ action: 'prompt', text: '继续原会话', inputId: expect.stringMatching(/^[a-f0-9]{32}$/) })
+  expect(original).toEqual({
+    action: 'prompt', text: '继续原会话', promptId: expect.stringMatching(/^[a-f0-9]{32}$/),
+    target: { namespace: 'fixture', name: 'original-session', sessionId: 'original-session', bindingGeneration: 1 },
+  })
   await expect(page.getByRole('status').filter({ hasText: '发送结果待核' })).toBeVisible()
   const retried = page.waitForRequest(request => request.url().endsWith('/original-binding/chat') && request.method() === 'POST')
   await page.getByRole('button', { name: '发送' }).click()
@@ -300,14 +310,14 @@ test('Session chat shows Issue Session rebuild progress and links the retired co
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
       role: 'issue', ownerId: 'rebuilt-issue', state: 'pending',
       recovery: { status: 'observing', closeExpectedVersion: 'version' },
-      sessionId: 'original-session', sessionUid: 'original-uid',
+      sessionId: 'original-session', generation: 1,
     },
   }))
   await page.route('**/apis/core/v1/session-bindings/rebuilt-binding', route => route.fulfill({
     json: {
       id: 'rebuilt-binding', name: 'rebuilt-session', namespace: 'fixture',
       role: 'issue', ownerId: 'rebuilt-issue', state: 'ready',
-      sessionId: 'rebuilt-session', sessionUid: 'rebuilt-uid',
+      sessionId: 'rebuilt-session', generation: 1,
       previousSessionBindingId: 'original-binding',
     },
   }))
@@ -367,9 +377,9 @@ for (const touch of [false, true]) {
       const emit = await mockSessionStream(page)
       const commands: string[] = []
       await page.route('**/session-bindings/repeat-send/chat', route => {
-        const { action } = route.request().postDataJSON()
+        const { action, promptId } = route.request().postDataJSON()
         commands.push(action)
-        return route.fulfill({ json: { result: action === 'cancel' ? 'controlAcknowledged' : 'applied' } })
+        return route.fulfill({ json: action === 'cancel' ? { result: 'controlAcknowledged', evidence: accepted } : promptReceipt(promptId) })
       })
       await page.goto('/console/?chat=issue&id=' + id)
       await expect.poll(() => streamCount(page)).toBe(1)
@@ -455,13 +465,13 @@ test('The composer switches one button between Stop and Send without moving usag
   const receipt = Promise.withResolvers<void>()
   const commands: string[] = []
   await page.route('**/session-bindings/running-controls/chat', async route => {
-    const { action } = route.request().postDataJSON()
+    const { action, promptId } = route.request().postDataJSON()
     commands.push(action)
     if (action === 'cancel') await receipt.promise
-    await route.fulfill({ json: { result: action === 'cancel' ? 'controlAcknowledged' : 'applied' } })
+    await route.fulfill({ json: action === 'cancel' ? { result: 'controlAcknowledged', evidence: accepted } : promptReceipt(promptId) })
   })
   await page.route('**/session-bindings/running-controls/usage?*', route => route.fulfill({ json: {
-    sessionId: id, sessionUid: id, contextUsage: { usedTokens: 108528, windowTokens: 258400 },
+    ...fixtureTarget(id), contextUsage: { usedTokens: 108528, windowTokens: 258400 },
   } }))
   await page.setViewportSize({ width: 375, height: 760 })
   await page.goto('/console/?chat=issue&id=' + id)
@@ -736,7 +746,7 @@ test('Workspace retains its history checkpoint while the binding refresh is temp
     status: bindingStatus,
     json: {
       id, name: id, namespace: 'fixture', role: 'issue', ownerId: id, ownerTitle: id,
-      sessionId: id, sessionUid: id, state: 'ready', current: true,
+      sessionId: id, generation: 1, state: 'ready', current: true,
     },
   }))
   await page.route(historyPath(id), route => {
@@ -813,7 +823,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
       status: bindingStatus,
       json: {
         id, name: id, namespace: 'fixture', role: 'issue', ownerId: id, ownerTitle: id,
-        sessionId: id, sessionUid: id, state: 'ready', current: true,
+        sessionId: id, generation: 1, state: 'ready', current: true,
       },
     }))
     const commands: unknown[] = []
@@ -821,7 +831,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
       const command = route.request().postDataJSON()
       commands.push(command)
       if (command.action === 'prompt') await releaseReceipt.promise
-      await route.fulfill({ json: { result: 'applied' } })
+      await route.fulfill({ json: command.action === 'prompt' ? promptReceipt(command.promptId) : { interaction: command.interaction, evidence: accepted } })
     })
     await page.goto(`/console/sessions?id=${id}`)
     await page.getByRole('button', { name: '暂停自动刷新' }).click()
@@ -843,7 +853,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
     } else {
       await composer.fill(draft)
       await send.click()
-      await expect.poll(() => commands.slice()).toEqual([{ action: 'prompt', text: draft, inputId: expect.any(String) }])
+      await expect.poll(() => commands.slice()).toEqual([{ action: 'prompt', text: draft, promptId: expect.any(String), target: fixtureTarget(id) }])
     }
     try {
       bindingStatus = 503
@@ -857,7 +867,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
         await expect(approve).toBeEnabled()
         await approve.click()
         await expect.poll(() => commands.slice()).toEqual([
-          { action: 'answer', interaction: 'approval', answer: { outcome: 'selected', optionId: 'allow' } },
+          { action: 'answer', interaction: 'approval', answer: { outcome: 'selected', optionId: 'allow' }, target: fixtureTarget(id) },
         ])
       } else {
         await expect(send).toBeDisabled()
@@ -868,7 +878,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
         await page.getByLabel('Session 详情', { exact: true }).click()
         await page.getByText('最近回执 · 发送', { exact: true }).click()
         await expect(page.getByText('已提交', { exact: true })).toBeVisible()
-        expect(commands).toEqual([{ action: 'prompt', text: draft, inputId: expect.any(String) }])
+        expect(commands).toEqual([{ action: 'prompt', text: draft, promptId: expect.any(String), target: fixtureTarget(id) }])
       }
       expect(await streamCount(page)).toBe(1)
     } finally {
@@ -1133,7 +1143,7 @@ for (const role of ['issue', 'router']) {
     const router = role === 'router'
     await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({ json: {
       id, name: id, namespace: 'fixture', role, ownerId: id, ownerTitle: id,
-      sessionId: id, sessionUid: id, state: 'ready', current: true,
+      sessionId: id, generation: 1, state: 'ready', current: true,
     } }))
     if (router) {
       await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: { events: [], resumeAfter: '0' } }))
@@ -1167,7 +1177,7 @@ test('Session Markdown links navigate in the current console tab and protect ext
   }))
   await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({ json: {
     id, name: id, namespace: 'fixture', role: 'issue', ownerId: id, ownerTitle: id,
-    sessionId: id, sessionUid: id, state: 'ready', current: true,
+    sessionId: id, generation: 1, state: 'ready', current: true,
   } }))
   await mockSavedHistory(page, id, saved)
   await mockSessionStream(page)
@@ -1206,9 +1216,9 @@ test('Session chat renders Chinese GFM for both roles and settles incomplete str
   const send = await mockSessionStream(page)
   const images = await trackMarkdownImages(page)
   await page.route(`**/session-bindings/${id}/chat`, route => {
-    const { text } = route.request().postDataJSON()
+    const { text, promptId } = route.request().postDataJSON()
     saved.push(event(1, 'user.message', text))
-    return route.fulfill({ json: { result: 'applied' } })
+    return route.fulfill({ json: promptReceipt(promptId) })
   })
   await page.goto('/console/?chat=issue&id=' + id)
   const editor = page.getByRole('textbox', { name: '消息' })
@@ -1281,7 +1291,7 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   }))
   await page.route('**/apis/core/v1/session-bindings/markdown', route => route.fulfill({
     json: { id: sessionId, name: sessionId, namespace: 'fixture', role: 'issue', ownerId: sessionId,
-      sessionId, sessionUid: sessionId, state: 'ready' },
+      sessionId, generation: 1, state: 'ready' },
   }))
   const committed = [prompt]
   await mockSavedHistory(page, sessionId, committed)
@@ -1677,7 +1687,7 @@ test('An older approval stays usable while a later reply grows', async ({ page }
   await expect(card).toContainText('Allow?')
   await approve.click()
   await expect.poll(() => answers).toEqual([{
-    action: 'answer', interaction: 'older-approval', answer: { outcome: 'selected', optionId: 'once' },
+    action: 'answer', interaction: 'older-approval', answer: { outcome: 'selected', optionId: 'once' }, target: fixtureTarget(id),
   }])
   await expect(approve).toBeDisabled()
   await send({ ...message(id, 8), type: 'session.interaction_closed', payload: { interaction: 'older-approval', outcome: 'answered' } })
@@ -1755,7 +1765,7 @@ test('Live tool revisions keep the original step open and approval answers use t
   await expect(page.locator('.sc-interaction').getByText(toolCallId)).toBeVisible()
   await page.getByRole('button', { name: 'Allow once' }).click()
   await expect.poll(() => answers).toEqual([{
-    action: 'answer', interaction: 'approval-ref', answer: { outcome: 'selected', optionId: 'once' },
+    action: 'answer', interaction: 'approval-ref', answer: { outcome: 'selected', optionId: 'once' }, target: fixtureTarget(id),
   }])
   await page.getByRole('button', { name: '查看事件流' }).click()
   const cards = page.locator('.sc-event-card')
@@ -1777,10 +1787,10 @@ test.describe('Session usage on touch screens', () => {
     const send = await mockSessionStream(page)
     let usedTokens = 108528
     await page.route('**/session-bindings/mobile-meter/usage?*', route => route.fulfill({ json: {
-      sessionId: id, sessionUid: id, contextUsage: { usedTokens, windowTokens: 258400 },
+      ...fixtureTarget(id), contextUsage: { usedTokens, windowTokens: 258400 },
       tokenUsage: { totalTokens: 1086420, cacheReadTokens: 834560, cacheWriteTokens: 38720 },
     } }))
-    await page.route('**/session-bindings/mobile-meter/chat', route => route.fulfill({ json: { result: 'applied' } }))
+    await page.route('**/session-bindings/mobile-meter/chat', route => route.fulfill({ json: promptReceipt(route.request().postDataJSON().promptId) }))
     await page.goto('/console/?chat=issue&id=' + id)
     const control = page.getByRole('button', { name: /Session 用量/ })
     const panel = page.getByRole('group', { name: 'Session 用量' })
@@ -1835,9 +1845,9 @@ test('Session usage control follows verified snapshots across refreshes and reco
     contextUsage: { usedTokens: 32768, windowTokens: 131072 },
     tokenUsage: { totalTokens: 40681, cacheReadTokens: 8704 },
   }
-  await page.route('**/session-bindings/meter/usage?sessionId=meter&sessionUid=meter', route => {
+  await page.route('**/session-bindings/meter/usage?*', route => {
     reads++
-    return route.fulfill({ json: { sessionId: id, sessionUid: id, ...values } })
+    return route.fulfill({ json: { ...fixtureTarget(id), ...values } })
   })
   await page.goto('/console/?chat=issue&id=meter')
   const control = page.getByRole('button', { name: /Session 用量/ })
@@ -1915,7 +1925,7 @@ test('Session usage control follows verified snapshots across refreshes and reco
   await expect(bar).toContainText(/上下文\s*未知/)
   await expect(bar).toContainText(/累计 tokens\s*0/)
   await expect.poll(() => streamCount(page)).toBe(1)
-  values = { sessionUid: 'other' }
+  values = { bindingGeneration: 2 }
   await send(usage(id, 2, {}))
   await expect(bar).toContainText('用量读取失败')
   await expect(bar).not.toContainText('累计')
@@ -1944,7 +1954,7 @@ for (const retryable of [true, false]) {
         code: 'unavailable', retryable, message: retryable ? 'massd observation unavailable' : 'Session identity mismatch',
       } } })
       : route.fulfill({ json: {
-        sessionId: id, sessionUid: id, contextUsage: { usedTokens: 553 }, tokenUsage: { totalTokens: 1054 },
+        ...fixtureTarget(id), contextUsage: { usedTokens: 553 }, tokenUsage: { totalTokens: 1054 },
       } }))
     await page.goto('/console/?chat=issue&id=' + id)
     await page.getByRole('button', { name: /Session 用量/ }).hover()
@@ -1973,7 +1983,7 @@ test('Router usage labels saved values until work and a fresh read are confirmed
   const id = 'router-usage'
   await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({ json: {
     id, name: id, namespace: 'fixture', role: 'router', ownerId: id, ownerTitle: id,
-    sessionId: id, sessionUid: id, state: 'ready', current: true,
+    sessionId: id, generation: 1, state: 'ready', current: true,
   } }))
   let historyReads = 0
   await page.route(`**/session-bindings/${id}/history?*`, route => {
@@ -1986,7 +1996,7 @@ test('Router usage labels saved values until work and a fresh read are confirmed
   await page.route(`**/session-bindings/${id}/usage?*`, async route => {
     const first = ++reads === 1
     if (!first) await blockedRead
-    await route.fulfill({ json: { sessionId: id, sessionUid: id, tokenUsage: { totalTokens: first ? 4321 : 5678 } } })
+    await route.fulfill({ json: { ...fixtureTarget(id), tokenUsage: { totalTokens: first ? 4321 : 5678 } } })
   })
   await mockSessionStream(page, { observeId: id, manual: true })
   await page.goto(`/console/sessions?id=${id}`)
@@ -2045,7 +2055,7 @@ test('Session usage merges pending notifications and ignores older transcript pa
   await page.route('**/session-bindings/*/usage?*', async route => {
     const count = ++reads
     if (count === 1) await slow
-    await route.fulfill({ json: { sessionId: id, sessionUid: id, tokenUsage: { totalTokens: count } } })
+    await route.fulfill({ json: { ...fixtureTarget(id), tokenUsage: { totalTokens: count } } })
   })
   await page.goto('/console/?chat=issue&id=' + id)
   await expect.poll(() => reads).toBe(1)
@@ -2092,7 +2102,7 @@ test('Session usage keeps context, turn, and totals independent', async ({ page 
   await page.route('**/apis/core/v1/session-bindings/usage', route => route.fulfill({
     json: {
       id: 'usage', name: 'usage', namespace: 'fixture', role: 'issue', ownerId: 'usage',
-      sessionId: 'usage', sessionUid: 'usage-uid', state: 'ready',
+      sessionId: 'usage', generation: 1, state: 'ready',
     },
   }))
   const send = await mockSessionStream(page)
@@ -2154,14 +2164,14 @@ test('Observe refreshes in-place revisions in the earliest loaded page across th
   await page.route('**/apis/core/v1/session-bindings?view=workspace*', route => route.fulfill({
     json: { items: [{
       id, name: id, namespace: 'fixture', role: 'router', ownerId: id, ownerTitle: 'Observe Router',
-      sessionId: id, sessionUid: `${id}-uid`, state: 'ready', current: true, activityAt: '2026-12-13T10:00:00Z',
+      sessionId: id, generation: 1, state: 'ready', current: true, activityAt: '2026-12-13T10:00:00Z',
     }] },
   }))
   await page.route('**/apis/core/v1/session-avatar-statuses?*', route => route.fulfill({ json: [] }))
   await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace*`, route => route.fulfill({
     json: {
       id, name: id, namespace: 'fixture', role: 'router', ownerId: id, ownerTitle: 'Observe Router',
-      sessionId: id, sessionUid: `${id}-uid`, state: 'ready', current: true, activityAt: '2026-12-13T10:00:00Z',
+      sessionId: id, generation: 1, state: 'ready', current: true, activityAt: '2026-12-13T10:00:00Z',
     },
   }))
   await page.route(`**/apis/core/v1/session-bindings/${id}/history?*`, route => {

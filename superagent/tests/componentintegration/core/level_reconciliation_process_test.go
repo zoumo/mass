@@ -68,26 +68,30 @@ type reconciliationBoundary struct {
 }
 
 func (api *reconciliationBoundary) GetSession(ref resource.SessionRef) (resource.Session, error) {
-	if stalled := api.stalled.Load(); stalled != nil && (*stalled)[ref.SessionID] {
+	found, err := api.API.GetSession(ref)
+	if err != nil {
+		return found, err
+	}
+	nativeID := found.Status.NativeID
+	if stalled := api.stalled.Load(); stalled != nil && (*stalled)[nativeID] {
 		if gate := api.readGate.Load(); gate != nil {
-			gate.enter(ref.SessionID)
+			gate.enter(nativeID)
 		}
 		return resource.Session{}, runtime.Unavailable("fixture_session_unavailable")
 	}
-	found, err := api.API.GetSession(ref)
-	if target := api.target.Load(); target != nil && *target == ref.SessionID {
+	if target := api.target.Load(); target != nil && *target == nativeID {
 		if gate := api.readGate.Swap(nil); gate != nil {
-			gate.enter(ref.SessionID)
+			gate.enter(nativeID)
 		}
 	}
 	return found, err
 }
 
-func (api *reconciliationBoundary) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
-	receipt, err := api.API.SendPrompt(ctx, ref, input)
-	if target := api.target.Load(); target != nil && *target == ref.SessionID {
+func (api *reconciliationBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+	receipt, err := api.API.SendPromptV7(ctx, ref, input, expected)
+	if target := api.target.Load(); target != nil && expected != nil && *target == expected.NativeID {
 		if gate := api.promptGate.Swap(nil); gate != nil {
-			gate.enter(ref.SessionID)
+			gate.enter(expected.NativeID)
 		}
 	}
 	return receipt, err
@@ -97,7 +101,7 @@ func reconciliationFixture(t *testing.T) (*corefixture.Fixture, *corefixture.Rou
 	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
 	api := &reconciliationBoundary{API: boundary.Svc}
-	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-reconciliation"})
+	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "controlled-reconciliation"})
 	require.NoError(t, err)
 	http := httptest.NewServer(rpc)
 	t.Cleanup(func() { rpc.Shutdown(); http.Close() })
@@ -201,7 +205,7 @@ func TestReconciliationDiscoversPersistedInputAfterRestart(t *testing.T) {
 			require.Equal(t, 1, reconciliationDeliveryCount(driver, nativeID, eventID))
 		}
 		current := corefixture.WaitBinding(t, process, "ticket", binding.ID, "ready")
-		require.Equal(t, binding.SessionUID, current.SessionUID)
+		require.Equal(t, binding.Namespace+"/"+binding.Name, current.Namespace+"/"+current.Name)
 		require.Equal(t, binding.Generation, current.Generation)
 		driver.Mu.Lock()
 		var delivered strings.Builder
@@ -259,7 +263,7 @@ func TestReconciliationCancellationFencesConcurrentInput(t *testing.T) {
 					var completed bool
 					err := db.QueryRowContext(t.Context(), `SELECT delivery_status='superseded'
  AND json_array_length(attempts)=1 AND attempts->>'$[0].outcome'='delivered' AND attempts->>'$[0].sessionUid'=?
- FROM internal_events WHERE event_id=?`, binding.SessionUID, eventID).Scan(&completed)
+ FROM internal_events WHERE event_id=?`, binding.Namespace+"/"+binding.Name, eventID).Scan(&completed)
 					return err == nil && completed
 				}, 5*time.Second, 20*time.Millisecond)
 			}

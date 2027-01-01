@@ -75,7 +75,7 @@ func startReminderWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Pr
 
 func watchNative(t *testing.T, massd *client.Client, b sessionpkg.SessionBinding) *client.Subscription {
 	t.Helper()
-	sub, err := massd.Subscribe(t.Context(), resource.SessionRef{SessionID: b.SessionID})
+	sub, err := massd.Subscribe(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sub.Close()) })
 	return sub
@@ -239,7 +239,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	saved := corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+work.SessionBinding.ID)
 	require.Equal(t, "sent", saved.Reminder.Status)
 	var history store.HistoryPage
-	require.NoError(t, massd.History(t.Context(), resource.SessionRef{SessionID: b.SessionID}, store.HistoryQuery{}, &history))
+	require.NoError(t, massd.History(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name}, store.HistoryQuery{}, &history))
 	for _, historical := range history.Events {
 		require.NotEqual(t, unsupportedEventID, historical.EventID)
 	}
@@ -790,7 +790,7 @@ func TestObservationReplyBeforeUpdateSettlement(t *testing.T) {
 	}
 }
 
-func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
+func TestObservationReplyAfterCrashBeforePromptRetry(t *testing.T) {
 	for _, scenario := range []string{"ended", "running", "earlier_attempt"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
@@ -805,10 +805,10 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 				pauseAt = 2
 			}
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-				if method == "session/inputEvidence" && recovering.Load() {
+				if method == "session/prompt" && recovering.Load() {
 					count := reads.Add(1)
 					if count < pauseAt {
-						return "not_found", "fixture_evidence_withheld", true
+						return "outcome_unknown", "fixture_prompt_acceptance_unconfirmed", true
 					}
 					if count == pauseAt {
 						history.enter(method)
@@ -839,16 +839,11 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 				waitWorkGate(t, gate, stage)
 			}
 			db := issueRecoveryDB(t, f)
-			var originalAttempt string
-			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT attempts->>'$[0].id' FROM internal_events WHERE event_id=?`, update.NotificationEventID).Scan(&originalAttempt))
-			require.NotEmpty(t, originalAttempt)
 			p.Stop(t, true)
 			recovering.Store(true)
 			p = f.Start()
-			require.Equal(t, "session/inputEvidence", history.next(t))
+			require.Equal(t, "session/prompt", history.next(t))
 			if scenario == "earlier_attempt" {
-				current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID)
-				require.Equal(t, "dispatch_effect_unconfirmed", current.LastError)
 				peer.quiet(t, 250*time.Millisecond)
 			}
 			require.Equal(t, initial, submitObservationReply(t, f, p, b, "first"))
@@ -860,13 +855,7 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			}
 			history.open()
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
-			var count int
-			var confirmedAttempt, proof string
-			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),attempts->>'$[0].id',
- attempts->>'$[0].confirmedBy' FROM internal_events WHERE event_id=?`, update.NotificationEventID).Scan(&count, &confirmedAttempt, &proof))
-			require.Equal(t, 1, count)
-			require.Equal(t, originalAttempt, confirmedAttempt)
-			require.Equal(t, "input_evidence", proof)
+			requirePromptRetrySettlement(t, db, update.NotificationEventID, b)
 			deliverReminderTestReply(t, p, peer, owner)
 			corefixture.WaitWorkEvent(t, p, answer.EventID, "sent")
 			require.Equal(t, answer, submitObservationReply(t, f, p, b, "second"))
@@ -958,7 +947,7 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			var missing atomic.Pointer[sessionpkg.SessionBinding]
 			var reads atomic.Int32
 			proxy := corefixture.MissingSessionRPC(t, endpoint, func(id string) bool {
-				if target := missing.Load(); target != nil && id == target.SessionID {
+				if target := missing.Load(); target != nil && id == target.Namespace+"/"+target.Name {
 					reads.Add(1)
 					return true
 				}
@@ -1042,7 +1031,7 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			next.answer <- nativeSubmitAnswer{workID: "B"}
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
 			restored := corefixture.WaitBinding(t, p, "ticket", b.ID, "ready")
-			require.Equal(t, b.SessionUID, restored.SessionUID)
+			require.Equal(t, b.Namespace+"/"+b.Name, restored.Namespace+"/"+restored.Name)
 			require.Len(t, corefixture.WorkEvents(t, p, kind), 1)
 			require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
 		})

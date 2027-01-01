@@ -10,10 +10,18 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func MatchesSessionIdentity(value resource.Session, sessionID, sessionUID string) bool {
-	return value.Status.SessionID != "" && value.Metadata.UID != "" &&
-		(sessionID == "" || value.Status.SessionID == sessionID) &&
-		(sessionUID == "" || value.Metadata.UID == sessionUID)
+func StableSessionKey(value resource.Session) string {
+	if value.Metadata.Namespace == "" || value.Metadata.Name == "" {
+		return ""
+	}
+	return value.Metadata.Namespace + "/" + value.Metadata.Name
+}
+
+func MatchesSessionIdentity(value resource.Session, sessionID, stableKey string) bool {
+	key := StableSessionKey(value)
+	return value.Status.NativeID != "" && key != "" &&
+		(sessionID == "" || value.Status.NativeID == sessionID) &&
+		(stableKey == "" || key == stableKey)
 }
 
 const (

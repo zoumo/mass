@@ -228,8 +228,7 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 		stop.ErrorCode = "session_configuration_conflict"
 		return
 	}
-	ref = resource.SessionRef{SessionID: session.Status.SessionID}
-	b.SessionID = session.Status.SessionID
+	b.SessionID = session.Status.NativeID
 	stop.SessionState = string(session.Status.State)
 	// Subscribe before interrupting; a fast live state transition can arrive before the RPC response.
 	// The public event envelope omits native work identity, so even observed idle is not correlated termination.
@@ -282,7 +281,7 @@ func recordStopObservation(ctx context.Context, sub *client.Subscription, b sess
 			stop.ObservationGap = "no_live_stop_fact"
 			return
 		}
-		if event.Replay != nil || event.SessionID != b.SessionID || event.Namespace != b.Namespace || event.SessionName != b.Name || event.Type() != "session.state_update" {
+		if event.Replay != nil || !previewEventMatches(event, b) || event.Type() != "session.state_update" {
 			continue
 		}
 		var state struct {

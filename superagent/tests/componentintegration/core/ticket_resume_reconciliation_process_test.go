@@ -15,7 +15,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -35,12 +34,15 @@ type ticketResumeBoundary struct {
 	restarting    atomic.Bool
 	busyProbes    atomic.Int32
 	rejectBusy    atomic.Bool
-	evidenceReads atomic.Int32
 }
 
 func (api *ticketResumeBoundary) targeted(ref resource.SessionRef) bool {
 	target := api.target.Load()
-	return target != nil && ref.SessionID == *target
+	if target == nil {
+		return false
+	}
+	found, err := api.API.GetSession(ref)
+	return err == nil && found.Status.NativeID == *target
 }
 
 func (api *ticketResumeBoundary) GetSession(ref resource.SessionRef) (resource.Session, error) {
@@ -50,8 +52,8 @@ func (api *ticketResumeBoundary) GetSession(ref resource.SessionRef) (resource.S
 	found, err := api.API.GetSession(ref)
 	if err == nil && api.targeted(ref) && api.unarchives.Load() > 0 && !found.Spec.Archived {
 		api.unarchiveRead.Store(true)
-		if api.mode == "mismatched-uid" {
-			found.Metadata.UID += "-different"
+		if api.mode == "mismatched-native-target" {
+			found.Status.NativeID += "-different"
 		}
 	}
 	return found, err
@@ -72,14 +74,14 @@ func (api *ticketResumeBoundary) UnarchiveSession(ref resource.SessionRef) (reso
 	}
 	found, err := api.API.UnarchiveSession(ref)
 	if api.unarchiveGate != nil {
-		api.unarchiveGate.enter(ref.SessionID)
+		api.unarchiveGate.enter(found.Status.NativeID)
 	}
 	return found, err
 }
 
-func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionTransition, error) {
+func (api *ticketResumeBoundary) ResumeSessionV7(ctx context.Context, ref resource.SessionRef, options resource.SessionResumeV7) (resource.Session, error) {
 	if api.targeted(ref) {
-		if input.Prompt != nil || api.unarchives.Load() > 0 && !api.unarchiveRead.Load() {
+		if api.unarchives.Load() > 0 && !api.unarchiveRead.Load() {
 			api.unsafeResume.Store(true)
 		}
 		attempt := api.resumes.Add(1)
@@ -88,48 +90,36 @@ func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, r
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
-				return resource.SessionTransition{}, ctx.Err()
+				return resource.Session{}, ctx.Err()
 			case <-timer.C:
 			}
 		}
 		if api.mode == "retry" && attempt == 1 || api.mode == "slow-retry" && attempt <= 2 {
-			return resource.SessionTransition{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
+			return resource.Session{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
 		}
 		if api.mode == "missing-material" {
-			return resource.SessionTransition{}, &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
+			return resource.Session{}, &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
 		}
 	}
-	return api.API.ResumeSessionWithOptions(ctx, ref, input)
+	return api.API.ResumeSessionV7(ctx, ref, options)
 }
 
-func (api *ticketResumeBoundary) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
+func (api *ticketResumeBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
 	if api.targeted(ref) {
 		found, err := api.API.GetSession(ref)
 		if err == nil && found.Status.State == events.Running {
 			api.busyProbes.Add(1)
 			if api.rejectBusy.Load() {
-				return runtime.InputReceipt{InputID: input.InputID, Result: "not_applied", Acceptance: runtime.Acceptance{Sent: new(true)}}, nil
+				return runtime.InputReceipt{InputID: input.InputID, Result: "not_applied", Acceptance: runtime.Acceptance{Sent: new(false)}}, nil
 			}
 		}
 	}
-	return api.API.SendPrompt(ctx, ref, input)
-}
-
-func (api *ticketResumeBoundary) InputEvidence(ref resource.SessionRef, id string) (runtime.InputEvidence, error) {
-	if api.targeted(ref) {
-		api.evidenceReads.Add(1)
-	}
-	if reader, ok := api.API.(interface {
-		InputEvidence(resource.SessionRef, string) (runtime.InputEvidence, error)
-	}); ok {
-		return reader.InputEvidence(ref, id)
-	}
-	return runtime.InputEvidence{}, store.ErrNotFound
+	return api.API.SendPromptV7(ctx, ref, input, expected)
 }
 
 func ticketResumeFixture(t *testing.T, api transport.API) *corefixture.Fixture {
 	t.Helper()
-	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-ticket-resume"})
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-ticket-resume", FixtureV7Methods: true})
 	require.NoError(t, err)
 	server := httptest.NewServer(rpc)
 	t.Cleanup(func() { rpc.Shutdown(); server.Close() })
@@ -155,21 +145,21 @@ func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
 	running, err := boundary.Svc.GetRuntime(original.RuntimeRef)
 	require.NoError(t, err)
 	require.Equal(t, "running", running.Status.State)
-	archived, err := boundary.Svc.ArchiveSession(resource.SessionRef{SessionID: original.SessionID})
+	archived, err := boundary.Svc.ArchiveSession(resource.SessionRef{Namespace: original.Namespace, Name: original.Name})
 	require.NoError(t, err)
 	require.Equal(t, resource.SessionReasonOwnerReleased, archived.Status.Reason)
 	api.target.Store(&original.SessionID)
 	process = fixture.Start()
 	restoredOwner := corefixture.WaitBinding(t, process, "issue", owner.OwnerID, "ready")
 	require.Equal(t, owner.ID, restoredOwner.ID)
-	require.Equal(t, owner.SessionUID, restoredOwner.SessionUID)
+	require.Equal(t, owner.Namespace+"/"+owner.Name, restoredOwner.Namespace+"/"+restoredOwner.Name)
 	corefixture.WaitBinding(t, process, "ticket", companion.ID, "ready")
 	queued := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, ownerToken, "send_to_ticket", corefixture.TicketLifecycle("recover-shared-ticket", work.Ticket))
 	waitInternalEvent(t, fixture, queued.NotificationEventID, "sent")
 	retired := corefixture.WaitBinding(t, process, "ticket", original.ID, "revoked")
 	require.Equal(t, "native_session_isolated", retired.Close.Method)
 	ready := corefixture.WaitBinding(t, process, "ticket", retired.Recovery.ReplacementSessionBindingID, "ready")
-	require.NotEqual(t, original.SessionUID, ready.SessionUID)
+	require.NotEqual(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
 	current, err := boundary.Svc.GetRuntime(original.RuntimeRef)
 	require.NoError(t, err)
 	require.Equal(t, running.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
@@ -179,7 +169,7 @@ func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
 }
 
 func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testing.T) {
-	for _, scenario := range []string{"retry", "slow-retry", "mismatched-uid", "cancel-after-unarchive"} {
+	for _, scenario := range []string{"retry", "slow-retry", "mismatched-native-target", "cancel-after-unarchive"} {
 		t.Run(scenario, func(t *testing.T) {
 			if scenario != "slow-retry" {
 				t.Parallel()
@@ -195,7 +185,7 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 			process := fixture.Start()
 			_, token := workBoundaryIssue(t, fixture, process)
 			work, original := reconciliationTicket(t, fixture, process, token, scenario)
-			ref := resource.SessionRef{SessionID: original.SessionID}
+			ref := resource.SessionRef{Namespace: original.Namespace, Name: original.Name}
 			canceled := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, token, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
 			stopped := corefixture.WaitObservedStop(t, process, "session-bindings", original.ID)
 			require.Nil(t, corefixture.WaitBinding(t, process, "ticket", original.ID, "dormant").Close)
@@ -242,14 +232,14 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 					require.NoError(t, err)
 					require.GreaterOrEqual(t, completedAt.Sub(startedAt), 12*time.Second)
 				}
-				require.Equal(t, original.SessionUID, ready.SessionUID)
+				require.Equal(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
 				require.Equal(t, original.SessionID, ready.SessionID)
 				require.Equal(t, original.Generation, ready.Generation)
 				require.EqualValues(t, 2, api.unarchives.Load())
 				require.EqualValues(t, wantResumes, api.resumes.Load())
 				require.False(t, api.unsafeResume.Load())
 				require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, original.SessionID), reopened.NotificationEventID))
-			case "mismatched-uid":
+			case "mismatched-native-target":
 				blocked := corefixture.WaitBinding(t, process, "ticket", original.ID, "blocked")
 				require.Equal(t, "session_configuration_conflict", blocked.LastError)
 				corefixture.WaitWorkEvent(t, process, reopened.NotificationEventID, "pending")
@@ -282,11 +272,12 @@ func TestTicketPromptRejectionRequiresPreparationDespiteStaleSnapshot(t *testing
 			process := fixture.Start()
 			_, token := workBoundaryIssue(t, fixture, process)
 			work, original := reconciliationTicket(t, fixture, process, token, "stale-ticket-snapshot")
-			ref := resource.SessionRef{SessionID: original.SessionID}
+			ref := resource.SessionRef{Namespace: original.Namespace, Name: original.Name}
 			closed, err := boundary.Svc.CloseSession(t.Context(), ref)
 			require.NoError(t, err)
 			require.Equal(t, events.SessionState("offline"), closed.Status.State)
-			api.sessionID.Store(&original.SessionID)
+			key := original.Namespace + "/" + original.Name
+			api.sessionKey.Store(&key)
 
 			queued := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, token, "send_to_ticket",
 				corefixture.TicketLifecycle("recover-stale-ticket", work.Ticket))
@@ -309,10 +300,9 @@ func TestTicketPromptRejectionRequiresPreparationDespiteStaleSnapshot(t *testing
 			ready := read()
 			require.Equal(t, "ready", ready.State)
 			require.Equal(t, original.SessionID, ready.SessionID)
-			require.Equal(t, original.SessionUID, ready.SessionUID)
+			require.Equal(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
 			require.Equal(t, pending.Recovery.ResumeStartedAt, ready.Recovery.ResumeStartedAt)
 			require.EqualValues(t, 2, api.resumes.Load())
-			require.Zero(t, api.withInput.Load())
 			require.EqualValues(t, 2, api.prompts.Load())
 			require.EqualValues(t, 1, api.resumeNeeded.Load())
 			require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, boundary.NativeID(t, original.SessionID), queued.NotificationEventID))
@@ -351,7 +341,7 @@ func testTicketReconciliationQueuesRejectedBusyInput(t *testing.T, scenario stri
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,content,refs,attempts)
  SELECT ?,'ticket_session_update',sender_kind,sender_id,receiver_kind,receiver_id,?,1,'dispatching',content,refs,
  json_array(json_object('id',?,'method','start_or_steer','bindingId',?,'sessionId',?,'sessionUid',?,'inputHash','unconfirmed','outcome','transport_unknown'))
- FROM internal_events WHERE event_id=?`, unknown, model.Now(), uuid.NewString(), binding.ID, binding.SessionID, binding.SessionUID, steered.NotificationEventID)
+ FROM internal_events WHERE event_id=?`, unknown, model.Now(), uuid.NewString(), binding.ID, binding.SessionID, binding.Namespace+"/"+binding.Name, steered.NotificationEventID)
 	require.NoError(t, err)
 	api.rejectBusy.Store(true)
 	process = fixture.Start()
@@ -373,7 +363,7 @@ func testTicketReconciliationQueuesRejectedBusyInput(t *testing.T, scenario stri
 		observeFixtureIdle(t, boundary, binding)
 	case "massd-restart":
 		api.restarting.Store(true)
-		ref := resource.SessionRef{SessionID: binding.SessionID}
+		ref := resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}
 		applied, err := boundary.Svc.GetSession(ref)
 		require.NoError(t, err)
 		_, err = boundary.Svc.CloseSession(t.Context(), ref)
@@ -391,7 +381,7 @@ func testTicketReconciliationQueuesRejectedBusyInput(t *testing.T, scenario stri
 		}, 8*time.Second, 25*time.Millisecond)
 		observeFixtureIdle(t, boundary, binding)
 		ready := corefixture.WaitBinding(t, process, "ticket", binding.ID, "ready")
-		require.Equal(t, binding.SessionUID, ready.SessionUID)
+		require.Equal(t, binding.Namespace+"/"+binding.Name, ready.Namespace+"/"+ready.Name)
 		require.Equal(t, binding.SessionID, ready.SessionID)
 		require.Equal(t, binding.Generation, ready.Generation)
 		require.False(t, api.unsafeResume.Load())
@@ -405,7 +395,6 @@ func testTicketReconciliationQueuesRejectedBusyInput(t *testing.T, scenario stri
 	reminder := waitReminder(t, process, binding)
 	corefixture.WaitWorkEvent(t, process, reminder.ReminderEventID, "sent")
 	require.Len(t, corefixture.WorkEvents(t, process, replyReminder), 1)
-	require.Eventually(t, func() bool { return api.evidenceReads.Load() > 0 }, 5*time.Second, 25*time.Millisecond)
 	var unresolved bool
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT delivery_status='dispatching' AND json_array_length(attempts)=1
  AND attempts->>'$[0].outcome'='transport_unknown' FROM internal_events WHERE event_id=?`, unknown).Scan(&unresolved))
@@ -437,7 +426,7 @@ func TestTicketReconciliationContextWaitsForWorkBeforeUnarchiving(t *testing.T) 
 	_, token := workBoundaryIssue(t, fixture, process)
 	work, binding := reconciliationTicket(t, fixture, process, token, "background-before-work")
 	observeFixtureIdle(t, boundary, binding)
-	ref := resource.SessionRef{SessionID: binding.SessionID}
+	ref := resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}
 	_, err := boundary.Svc.ArchiveSession(ref)
 	require.NoError(t, err)
 	api.target.Store(&binding.SessionID)

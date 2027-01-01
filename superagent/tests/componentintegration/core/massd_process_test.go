@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -105,16 +106,16 @@ func TestStandaloneCoreRestartPreservesMASSHistory(t *testing.T) {
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "released")
 	p.WaitStopped(t, false)
 	waitInternalEvent(t, f, receipt.EventID, "sent")
-	ref := resource.SessionRef{SessionID: router.SessionID}
+	ref := resource.SessionRef{Namespace: router.Namespace, Name: router.Name}
 	var found resource.Session
 	require.NoError(t, c.GetSession(t.Context(), ref, &found))
-	require.Equal(t, router.SessionID, found.Status.SessionID)
-	require.Equal(t, router.SessionUID, found.Metadata.UID)
+	require.Equal(t, router.SessionID, found.Status.NativeID)
+	require.Equal(t, router.Namespace+"/"+router.Name, found.Metadata.Namespace+"/"+found.Metadata.Name)
 	p = f.Start()
 	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.ID, rebound.ID)
 	require.Equal(t, router.SessionID, rebound.SessionID)
-	require.Equal(t, router.SessionUID, rebound.SessionUID)
+	require.Equal(t, router.Namespace+"/"+router.Name, rebound.Namespace+"/"+rebound.Name)
 	require.Equal(t, bindingProfile(router), bindingProfile(rebound))
 	peer.quiet(t, 300*time.Millisecond)
 	status, history := corefixture.Request(t, http.MethodGet, p.Endpoint, preview+"/history", "", nil)
@@ -122,7 +123,8 @@ func TestStandaloneCoreRestartPreservesMASSHistory(t *testing.T) {
 	require.Contains(t, string(history), "persisted before Core replacement")
 
 	workspaceHistory := url.Values{
-		"view": {"workspace"}, "sessionId": {router.SessionID}, "sessionUid": {router.SessionUID},
+		"view": {"workspace"}, "sessionId": {router.SessionID}, "namespace": {router.Namespace},
+		"name": {router.Name}, "bindingGeneration": {strconv.Itoa(router.Generation)},
 	}
 	readWorkspaceHistory := func(query massstore.HistoryQuery) string {
 		t.Helper()
@@ -135,8 +137,8 @@ func TestStandaloneCoreRestartPreservesMASSHistory(t *testing.T) {
 			ResumeAfter string
 		}
 		require.NoError(t, json.Unmarshal(data, &projected))
-		var direct massstore.HistoryPage
-		require.NoError(t, c.History(t.Context(), ref, query, &direct))
+		direct, err := c.HistoryV7(t.Context(), ref, query)
+		require.NoError(t, err)
 		require.NotEmpty(t, projected.ResumeAfter)
 		require.Equal(t, direct.ResumeAfter, projected.ResumeAfter)
 		require.Len(t, projected.Events, len(direct.Events))
@@ -237,12 +239,12 @@ func TestToolContractCutover(t *testing.T) {
 	p, c, stop = start(newRoot, true)
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.NotEqual(t, original.ID, router.ID)
-	require.NotEqual(t, original.SessionUID, router.SessionUID)
+	require.NotEqual(t, original.Namespace+"/"+original.Name, router.Namespace+"/"+router.Name)
 	require.NotEqual(t, original.SessionID, router.SessionID)
 	require.Equal(t, 1, router.Generation)
 	status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings/"+original.ID, "", nil)
 	require.Equal(t, http.StatusNotFound, status)
-	err = c.GetSession(t.Context(), resource.SessionRef{SessionID: original.SessionID}, nil)
+	err = c.GetSession(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}, nil)
 	var missing *runtime.OperationError
 	require.ErrorAs(t, err, &missing)
 	require.Equal(t, "not_found", missing.Code)
@@ -265,7 +267,7 @@ func TestToolContractCutover(t *testing.T) {
 	p, c, stop = start(newRoot, false)
 	restarted := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.ID, restarted.ID)
-	require.Equal(t, router.SessionUID, restarted.SessionUID)
+	require.Equal(t, router.Namespace+"/"+router.Name, restarted.Namespace+"/"+restarted.Name)
 	require.Equal(t, router.SessionID, restarted.SessionID)
 	var persisted resource.Runtime
 	require.NoError(t, c.GetRuntime(t.Context(), "agent", &persisted))
@@ -315,7 +317,7 @@ func TestStandaloneCoreDispatchDuringShutdown(t *testing.T) {
 	p = f.Start()
 	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.SessionID, rebound.SessionID)
-	require.Equal(t, router.SessionUID, rebound.SessionUID)
+	require.Equal(t, router.Namespace+"/"+router.Name, rebound.Namespace+"/"+rebound.Name)
 	requireBindingHistory(t, p, rebound.ID, final)
 	peer.quiet(t, 300*time.Millisecond)
 }
@@ -348,10 +350,10 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.ID, rebound.ID)
 	require.Equal(t, router.SessionID, rebound.SessionID)
-	require.Equal(t, router.SessionUID, rebound.SessionUID)
+	require.Equal(t, router.Namespace+"/"+router.Name, rebound.Namespace+"/"+rebound.Name)
 	require.True(t, rebound.PreviousOwnerUnknown)
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
-	requireInputEvidenceSettlement(t, issueRecoveryDB(t, f), receipt.EventID, router)
+	requirePromptRetrySettlement(t, issueRecoveryDB(t, f), receipt.EventID, router)
 	requireBindingHistory(t, p, rebound.ID, original)
 	peer.quiet(t, 300*time.Millisecond)
 	p.Stop(t, false)
@@ -359,31 +361,32 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	p = f.Start()
 	rebound = corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.SessionID, rebound.SessionID)
-	require.Equal(t, router.SessionUID, rebound.SessionUID)
+	require.Equal(t, router.Namespace+"/"+router.Name, rebound.Namespace+"/"+rebound.Name)
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
-	requireInputEvidenceSettlement(t, issueRecoveryDB(t, f), receipt.EventID, router)
+	requirePromptRetrySettlement(t, issueRecoveryDB(t, f), receipt.EventID, router)
 	requireBindingHistory(t, p, rebound.ID, original)
 	peer.quiet(t, 400*time.Millisecond)
 	t.Log("Recovered the original native submission using the persisted MASS receipt without issuing a second native turn")
 }
 
-func requireInputEvidenceSettlement(t *testing.T, db *sql.DB, eventID string, target sessionpkg.SessionBinding) string {
+func requirePromptRetrySettlement(t *testing.T, db *sql.DB, eventID string, target sessionpkg.SessionBinding) string {
 	t.Helper()
 	var attempts, generation int
-	var proof, attemptID, bindingID, sessionID, sessionUID string
+	var outcome, promptID, originalPromptID, bindingID, sessionID, stableKey string
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
- attempts->>'$[0].confirmedBy',attempts->>'$[0].id',attempts->>'$[0].bindingId',
- attempts->>'$[0].sessionId',attempts->>'$[0].sessionUid',attempts->>'$[0].bindingGeneration'
- FROM internal_events WHERE event_id=?`, eventID).Scan(&attempts, &proof, &attemptID, &bindingID, &sessionID, &sessionUID, &generation))
-	require.Equal(t, 1, attempts)
-	require.Equal(t, "input_evidence", proof)
-	require.NotEmpty(t, attemptID)
+ attempts->>'$[#-1].outcome',attempts->>'$[#-1].promptId',attempts->>'$[0].promptId',attempts->>'$[#-1].bindingId',
+ attempts->>'$[#-1].sessionId',attempts->>'$[#-1].sessionUid',attempts->>'$[#-1].bindingGeneration'
+ FROM internal_events WHERE event_id=?`, eventID).Scan(&attempts, &outcome, &promptID, &originalPromptID, &bindingID, &sessionID, &stableKey, &generation))
+	require.GreaterOrEqual(t, attempts, 2)
+	require.Equal(t, "delivered", outcome)
+	require.NotEmpty(t, promptID)
+	require.Equal(t, originalPromptID, promptID)
 	require.Equal(t, target.ID, bindingID)
 	require.Equal(t, target.SessionID, sessionID)
-	require.Equal(t, target.SessionUID, sessionUID)
+	require.Equal(t, target.Namespace+"/"+target.Name, stableKey)
 	require.Positive(t, generation)
 	require.Equal(t, target.Generation, generation)
-	return attemptID
+	return promptID
 }
 
 func nativeProcessFixture(t *testing.T, peer *nativeSubmitPeer) (*corefixture.Fixture, string, string, string, *client.Client, func(syscall.Signal) error) {
@@ -423,8 +426,10 @@ func crashNativeMASS(t *testing.T, peer *nativeSubmitPeer, stop func(syscall.Sig
 func requireUnconfirmedNativeSession(t *testing.T, mass *client.Client, binding sessionpkg.SessionBinding) {
 	t.Helper()
 	var observed resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &observed))
-	require.Equal(t, binding.SessionUID, observed.Metadata.UID)
+	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &observed))
+	require.Equal(t, binding.SessionID, observed.Status.NativeID)
+	require.Equal(t, binding.Name, observed.Metadata.Name)
+	require.Equal(t, binding.Namespace, observed.Metadata.Namespace)
 	require.Equal(t, events.Unknown, observed.Status.State)
 	require.Equal(t, "state_unconfirmed_after_restart", observed.Status.Reason)
 }

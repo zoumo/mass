@@ -54,8 +54,8 @@ func TestObserverBatchIgnoreReason(t *testing.T) {
 	p.Stop(t, false)
 	p = f.Start()
 	after := corefixture.WaitBinding(t, p, "router", "", "ready")
-	require.NotEmpty(t, before.SessionUID)
-	require.Equal(t, before.SessionUID, after.SessionUID)
+	require.NotEmpty(t, before.SessionID)
+	require.Equal(t, before.Namespace+"/"+before.Name, after.Namespace+"/"+after.Name)
 	require.Equal(t, before.SessionID, after.SessionID)
 	require.Equal(t, decision, corefixture.Decide(t, p, router, batch))
 	for id, reason := range map[string]string{first.MessageID: batch.Reason, second.MessageID: batch.Reason, other.MessageID: separate.Reason} {
