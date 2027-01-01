@@ -180,7 +180,6 @@ type lane struct {
 	parked              bool
 	handoffCleaning     bool
 	route               uint64
-	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding
 	inputInFlight       bool // protected by Service.mu
 	promptInFlight      string
@@ -501,17 +500,7 @@ func (s *Service) startRuntime(ctx context.Context, name string) (_ resource.Run
 
 var uuidSessionName = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-func (s *Service) CreateSession(ctx context.Context, r resource.Session) (resource.Session, error) {
-	result, err := s.createSession(ctx, r, nil)
-	return result.Session, err
-}
-
-// CreateSessionWithInput accepts transient caller input exactly once during open.
-func (s *Service) CreateSessionWithInput(ctx context.Context, input resource.SessionCreateInput) (resource.SessionCreated, error) {
-	return s.createSession(ctx, resource.Session{Metadata: input.Metadata, Spec: input.Spec}, input.InitialInput)
-}
-
-func (s *Service) createSession(ctx context.Context, r resource.Session, initial *runtime.Input) (_ resource.SessionCreated, resultErr error) {
+func (s *Service) CreateSession(ctx context.Context, r resource.Session) (_ resource.Session, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.create")
 	owned := false
 	defer func() {
@@ -520,44 +509,44 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		}
 	}()
 	if err := ctx.Err(); err != nil {
-		return resource.SessionCreated{}, err
+		return resource.Session{}, err
 	}
 	if uuidSessionName.MatchString(r.Metadata.Name) {
-		return resource.SessionCreated{}, &runtime.OperationError{Code: "invalid_argument", Reason: "session_name_is_uuid", Message: "Session creation name must not be a UUID"}
+		return resource.Session{}, &runtime.OperationError{Code: "invalid_argument", Reason: "session_name_is_uuid", Message: "Session creation name must not be a UUID"}
 	}
 	if err := validateMetadata(r.Metadata, true); err != nil {
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	if title, present := r.Metadata.Annotations[resource.SessionTitleAnnotation]; present {
 		if err := resource.ValidateSessionTitle(title); err != nil {
-			return resource.SessionCreated{}, err
+			return resource.Session{}, err
 		}
 	}
 	r.Metadata.Annotations = maps.Clone(r.Metadata.Annotations)
 	r.Metadata.Labels = maps.Clone(r.Metadata.Labels)
 	if r.Spec.Archived {
-		return resource.SessionCreated{}, runtime.InvalidArgument("session archived flag is read-only on creation")
+		return resource.Session{}, runtime.InvalidArgument("session archived flag is read-only on creation")
 	}
 	if r.Status.SessionID != "" || r.Status.NativeID != "" || r.Status.State != "" || r.Status.LastWorkState != "" || r.Status.AppliedGeneration != 0 || r.Status.RuntimeGeneration != 0 || r.Status.Capabilities != nil || r.Status.EffectiveTools != nil {
-		return resource.SessionCreated{}, runtime.InvalidArgument("system status is read-only")
+		return resource.Session{}, runtime.InvalidArgument("system status is read-only")
 	}
 	if !validName(r.Spec.RuntimeRef) {
-		return resource.SessionCreated{}, runtime.InvalidArgument("invalid runtime reference")
+		return resource.Session{}, runtime.InvalidArgument("invalid runtime reference")
 	}
 	if !filepath.IsAbs(r.Spec.Cwd) {
-		return resource.SessionCreated{Session: r}, runtime.InvalidArgument("absolute cwd required")
+		return r, runtime.InvalidArgument("absolute cwd required")
 	}
 	if err := validateSessionConfig(r.Spec.SessionSpec); err != nil {
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	if r.Metadata.UID != "" || r.Metadata.Generation != 0 || r.Metadata.ResourceVersion != "" || !r.Metadata.CreatedAt.IsZero() {
-		return resource.SessionCreated{Session: r}, runtime.InvalidArgument("system metadata is read-only")
+		return r, runtime.InvalidArgument("system metadata is read-only")
 	}
 	if _, err := s.meta.GetSession(resource.SessionRef{Namespace: r.Metadata.Namespace, Name: r.Metadata.Name}); !errors.Is(err, store.ErrNotFound) {
 		if err == nil {
 			err = store.ErrConflict
 		}
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
@@ -565,7 +554,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	closing := s.closing
 	s.mu.Unlock()
 	if closing {
-		return resource.SessionCreated{Session: r}, errors.New("service closing")
+		return r, errors.New("service closing")
 	}
 	if startRuntime {
 		if _, err := s.StartRuntime(ctx, r.Spec.RuntimeRef); err != nil {
@@ -574,7 +563,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 					Code: "not_found", Reason: runtime.CreateReasonRuntimeNotFound, Message: "Runtime not found; Session creation did not start",
 				}, err)
 			}
-			return resource.SessionCreated{Session: r}, err
+			return r, err
 		}
 	}
 	s.mu.Lock()
@@ -582,35 +571,24 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	closing = s.closing
 	s.mu.Unlock()
 	if run == nil || closing {
-		return resource.SessionCreated{Session: r}, errors.New("runtime unavailable")
+		return r, errors.New("runtime unavailable")
 	}
 	span.SetAttributes(providerAttribute(run.provider))
 	resolvedSpec, err := s.resolveSessionSpec(run, r.Spec.SessionSpec, true)
 	if err != nil {
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	r.Spec.Config = resolvedSpec.Config
-
-	if initial != nil {
-		copyInput, err := runtime.CopyInput(*initial)
-		if err != nil {
-			return resource.SessionCreated{}, err
-		}
-		initial = &copyInput
-		if err := run.core.ValidateInitialInput(*initial); err != nil {
-			return resource.SessionCreated{}, err
-		}
-	}
 	s.mu.Lock()
 	if s.closing || run.admissionError() != nil || !run.started || run.stopping {
 		s.mu.Unlock()
-		return resource.SessionCreated{Session: r}, errors.New("runtime unavailable")
+		return r, errors.New("runtime unavailable")
 	}
 	a := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	k := addressKey(a)
 	if run.pending[k] != nil || len(run.pending)+len(run.lanes) >= queueCapacity {
 		s.mu.Unlock()
-		return resource.SessionCreated{Session: r}, store.ErrConflict
+		return r, store.ErrConflict
 	}
 	owner, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	sessionID := uuid.NewString()
@@ -626,24 +604,22 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		if err == nil {
 			err = store.ErrConflict
 		}
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	type result struct {
-		session resource.SessionCreated
+		session resource.Session
 		err     error
 	}
 	resultCh := make(chan result, 1)
-	var settled *resource.SessionCreated
+	var settled *resource.Session
 	owned = true
 	go func() {
 		defer op.finish()
 		defer cancel()
-		var lane *lane
 		value, err := func() (resource.Session, error) {
 			binding := s.bindOpening(owner, run, op)
 			native, err := binding.Open(owner, runtime.OpenRequest{Spec: resolvedSpec})
 			if err != nil && native.SessionID != "" {
-				// Native thread exists even when its first dispatch receipt is uncertain.
 				// Keep its original address and buffered facts until explicit settlement.
 				cleanup := s.releaseOpening(owner, op)
 				s.mu.Lock()
@@ -717,7 +693,6 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
 			l := binding.openedLane(r, native.Source)
-			lane = l
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[sessionID] = l
@@ -745,10 +720,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			creationErr := l.err
 			title := r.Metadata.Annotations[resource.SessionTitleAnnotation]
 			if !abandoned && creationErr == nil {
-				settled = &resource.SessionCreated{Session: r}
-				if initial != nil {
-					settled.InitialInputError = unknownOutcome("create_input_unverified", "Initial input result unconfirmed")
-				}
+				settled = &r
 			}
 			s.mu.Unlock()
 			go s.process(context.WithoutCancel(ctx), run, l)
@@ -773,14 +745,8 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			op.finish()
 			return r, nil
 		}()
-		created := resource.SessionCreated{Session: value}
-		if err == nil && initial != nil {
-			input := s.submitResumeInput(owner, resource.SessionTransition{Session: value}, lane, *initial)
-			created.Session = input.Session
-			created.InitialInputReceipt, created.InitialInputError = input.PromptReceipt, input.PromptError
-		}
 		finishOperation(span, err, "")
-		resultCh <- result{created, err}
+		resultCh <- result{value, err}
 	}()
 	select {
 	case value := <-resultCh:
@@ -794,7 +760,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		}
 		op.abandoned = true
 		s.mu.Unlock()
-		return resource.SessionCreated{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), ctx.Err())
+		return resource.Session{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), ctx.Err())
 	}
 }
 
@@ -806,7 +772,7 @@ func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) 
 	switch session.Status.State {
 	case events.Idle, events.Running, events.RequiresAction:
 		s.mu.Lock()
-		l := s.reusableLaneLocked(session, nil)
+		l := s.reusableLaneLocked(session)
 		s.mu.Unlock()
 		session.Status.State, session.Status.LastWorkState, _ = s.currentSessionState(session, l)
 	}
@@ -835,7 +801,7 @@ func (s *Service) currentSessionState(session resource.Session, l *lane) (events
 	current := l.binding.Status().State
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.reusableLaneLocked(session, nil) != l {
+	if s.reusableLaneLocked(session) != l {
 		return events.Unknown, fallbackLastWork(), false
 	}
 	if !l.stateObserved || current == events.Unknown || l.observedState == events.Idle && current != events.Idle {
@@ -890,16 +856,10 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err != nil {
 		return notSent, err
 	}
-	return s.sendPrompt(ctx, r, input, promptAttachment{})
+	return s.sendPrompt(ctx, r, input, false)
 }
 
-type promptAttachment struct {
-	lane                   *lane
-	requireConfirmedConfig bool
-	v7                     bool
-}
-
-func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input, target promptAttachment) (runtime.InputReceipt, error) {
+func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input, v7 bool) (runtime.InputReceipt, error) {
 	input = input.WithID()
 	if input.Purpose == "" {
 		input.Purpose = agent.UserInputPurposeUser
@@ -908,7 +868,7 @@ func (s *Service) sendPrompt(ctx context.Context, session resource.Session, inpu
 	id := session.Status.SessionID
 	entry, found, err := s.findInput(session, input.InputID)
 	if err != nil {
-		if target.v7 {
+		if v7 {
 			return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_journal_unavailable", "Original input evidence could not be checked")
 		}
 		return notSent, err
@@ -918,19 +878,12 @@ func (s *Service) sendPrompt(ctx context.Context, session resource.Session, inpu
 	}
 	opts := sessionWorkOptions{
 		operation: "mass.session.prompt", input: true,
-		expected: target.lane, allowObservedUnknown: target.lane != nil || session.Recovery.Route != 0, route: &session,
+		allowObservedUnknown: session.Recovery.Route != 0, route: &session,
 	}
-	if target.v7 {
+	if v7 {
 		opts.promptID = input.InputID
 	}
 	receipt, err := sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
-		if target.lane != nil {
-			lane.configMu.Lock()
-			defer lane.configMu.Unlock()
-		}
-		if target.requireConfirmedConfig && len(lane.unconfirmedConfig) != 0 {
-			return notSent, &runtime.OperationError{Code: "conflict", Reason: "handoff_input_config_unconfirmed", Message: "Target configuration could not be confirmed; initial input was not sent"}
-		}
 		current, err := s.readSession(resource.SessionRef{SessionID: id})
 		if err != nil {
 			return notSent, err
@@ -940,7 +893,7 @@ func (s *Service) sendPrompt(ctx context.Context, session resource.Session, inpu
 		}
 		return s.submitDialogue(owner, lane, current, input)
 	})
-	if target.v7 && errors.Is(err, errSamePromptInFlight) {
+	if v7 && errors.Is(err, errSamePromptInFlight) {
 		return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_unverified", "Original input is still in flight")
 	}
 	return receipt, err

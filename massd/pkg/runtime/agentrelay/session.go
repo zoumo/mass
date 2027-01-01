@@ -103,22 +103,14 @@ func (session *Session) Open(ctx context.Context, request runtime.OpenRequest) (
 func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (runtime.SessionInfo, error) {
 	var info runtime.SessionInfo
 	spec, core := request.Spec, session.core
-	if request.LoadID != "" && (request.ResumeID == "" || request.InitialInput != nil || request.OverridePrompt) {
+	if request.LoadID != "" && (request.ResumeID == "" || request.OverridePrompt) {
 		return info, runtime.InvalidArgument("invalid replay request")
-	}
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return info, runtime.InvalidArgument("resume input requires a committed session")
 	}
 	if request.OverridePrompt && request.ResumeID == "" {
 		return info, runtime.InvalidArgument("missing resume identity")
 	}
 	if err := ctx.Err(); err != nil {
 		return info, err
-	}
-	if request.InitialInput != nil {
-		if err := core.options.Validate(*request.InitialInput); err != nil {
-			return info, err
-		}
 	}
 	options := spec.SDKOpenOptions()
 	if err := options.Validate(); err != nil {
@@ -243,20 +235,6 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 	if replay != nil {
 		return info, relay.WaitReplay()
 	}
-	if request.InitialInput == nil {
-		return info, nil
-	}
-	if err := ctx.Err(); err != nil {
-		return info, err
-	}
-	receipt, err := session.submit(context.WithoutCancel(ctx), *request.InitialInput)
-	if err != nil {
-		return info, err
-	}
-	if receipt.Result == agent.InputNotApplied {
-		return info, errors.Join(runtime.ErrFailedPrecondition, runtime.ErrWorkUnsettled)
-	}
-	info.InitialInputReceipt = &receipt
 	return info, nil
 }
 

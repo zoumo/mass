@@ -109,8 +109,6 @@ func (factory handoffV7Factory) New(string, runtime.Config) (runtime.Core, error
 
 func (handoffV7Factory) Validate(runtime.Config) error { return nil }
 
-func (handoffV7Factory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 type handoffV7ReadFault struct {
 	service.EventStore
 	fail atomic.Bool

@@ -25,8 +25,6 @@ type sharedFailedResumeDriver struct {
 	resumeSucceeds  bool
 }
 
-func (*sharedFailedResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
-
 func (d *sharedFailedResumeDriver) openRestore(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if err := d.pipe.Send(ctx, d.fact); err != nil {
 		return d.native, err
@@ -127,7 +125,7 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 		defer cancel()
 		_ = svc.ReconcileHistory(cleanup, ref)
 	})
-	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
+	_, err = svc.ResumeSession(ctx, ref)
 	require.ErrorContains(t, err, "outcome_unknown")
 	if bindingWriteFails {
 		require.ErrorIs(t, err, bindingErr)

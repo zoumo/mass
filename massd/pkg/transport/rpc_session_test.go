@@ -70,27 +70,6 @@ func (d *sessionRPCDriver) OpenSession(_ context.Context, _ runtime.Address, spe
 	return d.nativeSession(spec), nil
 }
 
-func (d *sessionRPCDriver) ValidateInitialInput(input runtime.Input) error {
-	_, err := runtime.CopyInput(input)
-	return err
-}
-
-func (d *sessionRPCDriver) OpenSessionWithInput(_ context.Context, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
-	copied, err := runtime.CopyInput(input)
-	if err != nil {
-		return runtime.SessionInfo{}, err
-	}
-	d.mu.Lock()
-	d.openInputs = append(d.openInputs, &copied)
-	d.mu.Unlock()
-	session := d.nativeSession(spec)
-	session.InitialInputReceipt = &runtime.InputReceipt{
-		Submission: "create-submission",
-		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
-	}
-	return session, nil
-}
-
 func (d *sessionRPCDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.plainResumes++
@@ -167,10 +146,6 @@ func (d *sessionRPCDriver) Stop(context.Context) error {
 type sessionRPCFactory struct{ driver *sessionRPCDriver }
 
 func (sessionRPCFactory) Validate(runtime.Config) error { return nil }
-
-func (f sessionRPCFactory) ValidateInitialInput(input runtime.Input) error {
-	return f.driver.ValidateInitialInput(input)
-}
 
 func (f sessionRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return sessionRPCImportCore{runtimefixture.New(f.driver)}, nil
@@ -944,12 +919,6 @@ func TestRPCDrainWaitsForAdmittedCall(t *testing.T) {
 }
 
 func (d *sessionRPCDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID == "" && request.InitialInput != nil {
-		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
-	}
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return runtime.SessionInfo{}, errors.New("resume dispatched input before commit")
-	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
 	}

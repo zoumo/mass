@@ -230,7 +230,7 @@ sendPrompt 与 inject 共用输入准入。派发返回后，即使结果未知�
 
 ## 恢复
 
-普通 resumeSession 省略 prompt 和 credentialRotation。通过原有授权检查后，以解析出的 sessionId、Session uid 和所属 Runtime 核对当前运行。按名称和按 ID 的请求共享同一控制者。恢复、关闭和其他打开操作在同一 Session 内确定先后。
+恢复不接受 Prompt。普通 resumeSession 省略 credentialRotation。通过原有授权检查后，以解析出的 sessionId、Session uid 和所属 Runtime 核对当前运行。按名称和按 ID 的请求共享同一控制者。恢复、关闭和其他打开操作在同一 Session 内确定先后。
 
 - 当前运行有效且状态为 `idle`、`running` 或 `requires_action` 时，直接返回当前 Session 快照。首次状态观察到达前也可复用已确认的绑定。保留原工作、待答交互、订阅和配置，零输入。明确观察到 `unknown` 或失去观察时，旧控制责任须先结算。
 - 并发普通恢复共享一次打开及其失败结果。首个实际打开者决定恢复配置。等待者可独立放弃等待，成功后重读快照并核对同一运行代次。一次调用放弃等待不取消打开。

@@ -385,7 +385,7 @@ func TestExitedReplaySeparatesReadFailureFromReleaseProof(t *testing.T) {
 
 func TestResumeMismatchRequiresCleanupBeforeFirstInput(t *testing.T) {
 	native := &exitedResumeSession{process: exitedProcess{released: make(chan struct{})}}
-	core := NewCore(failedResumeProvider{native: native}, Options{Validate: runtime.ValidateTextInput, Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
+	core := NewCore(failedResumeProvider{native: native}, Options{Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
 	core.started = true
 	session := core.NewSession(runtime.Address{Namespace: "one", SessionName: "original"})
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -420,7 +420,7 @@ func (session *failedInputSession) StartOrSteer(ctx context.Context, input agent
 func TestResumeFailedFirstInputRetainsSessionUntilRelease(t *testing.T) {
 	native := &failedInputSession{returned: make(chan struct{})}
 	native.process.released = make(chan struct{})
-	core := NewCore(failedResumeProvider{native: native}, Options{Validate: runtime.ValidateTextInput, Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
+	core := NewCore(failedResumeProvider{native: native}, Options{Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
 	core.started = true
 	session := core.NewSession(runtime.Address{Namespace: "one", SessionName: "original"})
 	info, err := session.Open(t.Context(), runtime.OpenRequest{ResumeID: native.ID(), Spec: runtime.SessionSpec{Cwd: t.TempDir()}})

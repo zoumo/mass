@@ -57,27 +57,6 @@ func (d *typedSessionDriver) OpenSession(_ context.Context, _ runtime.Address, s
 	return d.nativeSession(spec), nil
 }
 
-func (*typedSessionDriver) ValidateInitialInput(input runtime.Input) error {
-	_, err := runtime.CopyInput(input)
-	return err
-}
-
-func (d *typedSessionDriver) OpenSessionWithInput(_ context.Context, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
-	copied, err := runtime.CopyInput(input)
-	if err != nil {
-		return runtime.SessionInfo{}, err
-	}
-	d.mu.Lock()
-	d.openInputs = append(d.openInputs, copied)
-	d.mu.Unlock()
-	session := d.nativeSession(spec)
-	session.InitialInputReceipt = &runtime.InputReceipt{
-		Submission: "typed-create",
-		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
-	}
-	return session, nil
-}
-
 func (d *typedSessionDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.plainResumes++
@@ -164,10 +143,6 @@ func (typedSessionCore) ReadImportHistory(context.Context, string, runtime.Sessi
 type typedSessionFactory struct{ driver *typedSessionDriver }
 
 func (typedSessionFactory) Validate(runtime.Config) error { return nil }
-
-func (f typedSessionFactory) ValidateInitialInput(input runtime.Input) error {
-	return f.driver.ValidateInitialInput(input)
-}
 
 func (f typedSessionFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return typedSessionCore{Core: runtimefixture.New(f.driver)}, nil
@@ -538,12 +513,6 @@ func TestResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 }
 
 func (d *typedSessionDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID == "" && request.InitialInput != nil {
-		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
-	}
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return runtime.SessionInfo{}, errors.New("resume dispatched input before commit")
-	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
 	}

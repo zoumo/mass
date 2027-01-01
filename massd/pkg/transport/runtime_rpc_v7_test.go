@@ -33,8 +33,6 @@ func (factory *runtimeV7Factory) Validate(runtime.Config) error {
 	return nil
 }
 
-func (*runtimeV7Factory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (factory *runtimeV7Factory) New(name string, _ runtime.Config) (runtime.Core, error) {
 	factory.touches.Add(1)
 	core := &runtimeV7Core{factory: factory, stopped: make(chan struct{})}

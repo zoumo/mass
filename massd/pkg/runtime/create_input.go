@@ -52,16 +52,3 @@ func CopyInput(input Input) (Input, error) {
 	}
 	return copied, nil
 }
-
-// ValidateTextInput applies the text-only admission for initial Session input.
-func ValidateTextInput(input Input) error {
-	if _, err := CopyInput(input); err != nil {
-		return err
-	}
-	for _, block := range input.Content {
-		if block.Text == nil || block.Text.Annotations != nil {
-			return Unsupported()
-		}
-	}
-	return nil
-}

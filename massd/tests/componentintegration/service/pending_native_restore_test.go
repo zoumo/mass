@@ -126,6 +126,7 @@ func TestPendingNativeRestorePeer(t *testing.T) {
 			},
 		})
 		mark("status-replied", "native identity released")
+		send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
 	}
 	claimed := false
 	scan := bufio.NewScanner(os.Stdin)
@@ -331,9 +332,11 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	defer cancel()
 	_, err = svc.StartRuntime(ctx, "pending")
 	require.NoError(t, err)
-	created, err := svc.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: resource.Metadata{Namespace: "default", Name: "pending"}, Spec: resource.SessionSpec{RuntimeRef: "pending", SessionSpec: runtime.SessionSpec{Cwd: dir}}, InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("explicit original input")}}})
+	created, err := svc.CreateSession(ctx, resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "pending"}, Spec: resource.SessionSpec{RuntimeRef: "pending", SessionSpec: runtime.SessionSpec{Cwd: dir}}})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: created.Status.SessionID}
+	_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("explicit original input")}})
+	require.NoError(t, err)
 	_, err = uuid.Parse(ref.SessionID)
 	require.NoError(t, err)
 	require.NotEqual(t, pendingRestoreSessionID, ref.SessionID)
@@ -358,7 +361,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	defer abandon()
 	resumed := make(chan error, 1)
 	go func() {
-		_, e := svc.ResumeSessionWithOptions(caller, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("explicit resume input")}}})
+		_, e := svc.ResumeSession(caller, ref)
 		resumed <- e
 	}()
 	require.Eventually(t, func() bool {
@@ -399,6 +402,22 @@ func pendingNativeRestore(t *testing.T, mode string) {
 		defer func() { assert.NoError(t, os.WriteFile(releaseAnswer, nil, 0o600)) }()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "hold-resume-answer"), nil, 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "release-init"), nil, 0o600))
+		var ready resource.Session
+		require.Eventually(t, func() bool {
+			current, err := svc.GetSession(ref)
+			ready = current
+			return err == nil && current.Status.State == events.Idle
+		}, 5*time.Second, 10*time.Millisecond, "the original owner must finish restoring without another resume")
+		require.Equal(t, created.Status.NativeID, ready.Status.NativeID)
+		require.NoFileExists(t, filepath.Join(dir, "resume-input"), "the abandoned caller did not authorize a prompt")
+		expected := &resource.SessionPromptPrecondition{
+			Namespace: ready.Metadata.Namespace, Name: ready.Metadata.Name,
+			RuntimeRef: ready.Spec.RuntimeRef, NativeID: ready.Status.NativeID,
+		}
+		receipt, err := svc.SendPromptV7(ctx, resource.SessionRef{Namespace: expected.Namespace, Name: expected.Name},
+			runtime.Input{Content: []events.ContentBlock{events.Text("explicit resume input")}}, expected)
+		require.NoError(t, err)
+		require.Equal(t, new(true), receipt.Acceptance.Sent)
 		require.Eventually(t, func() bool {
 			page, e := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 			if e != nil || len(page.Events) != len(before.Events)+2 {
@@ -415,7 +434,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 			}
 			history, e := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 			return e == nil && len(history.Events) == len(before.Events)+3
-		}, 5*time.Second, 10*time.Millisecond, "original detached owner must send the one input after late identity and persist its answer")
+		}, 5*time.Second, 10*time.Millisecond, "the independent prompt must persist its answer after late identity")
 	}
 	stop, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stopCancel()
@@ -614,8 +633,6 @@ func (d *pendingRestoreDriver) SendPrompt(context.Context, string, runtime.Input
 type pendingRestoreFactory struct{ d *pendingRestoreDriver }
 
 func (f pendingRestoreFactory) Validate(runtime.Config) error { return nil }
-
-func (pendingRestoreFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
 
 func (f pendingRestoreFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil

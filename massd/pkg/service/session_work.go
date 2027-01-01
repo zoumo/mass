@@ -33,7 +33,6 @@ func sessionResumeRequired(state events.SessionState) error {
 }
 
 type sessionWorkOptions struct {
-	expected             *lane
 	route                *resource.Session
 	operation            string
 	input                bool

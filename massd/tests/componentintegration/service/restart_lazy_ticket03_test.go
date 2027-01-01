@@ -158,8 +158,6 @@ type ticket03Factory struct {
 
 func (f *ticket03Factory) Validate(runtime.Config) error { return nil }
 
-func (*ticket03Factory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f *ticket03Factory) New(string, runtime.Config) (runtime.Core, error) {
 	f.created.Add(1)
 	d := newTicket03Driver()
@@ -471,11 +469,12 @@ func TestTicket03ColdRestartStartsUnknownRuntimeAndResumesSession(t *testing.T) 
 
 	ref := resource.SessionRef{SessionID: original.Status.SessionID}
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("unsupported")}}
-	_, err = svc.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{Prompt: &input})
+	receipt, err := svc.SendPrompt(t.Context(), ref, input)
 	var failure *runtime.OperationError
 	require.ErrorAs(t, err, &failure)
-	require.Equal(t, "unsupported", failure.Code)
-	require.Zero(t, factory.created.Load(), "reject invalid input before constructing a cold Core")
+	require.Equal(t, "session_resume_required", failure.Reason)
+	require.Equal(t, new(false), receipt.Acceptance.Sent)
+	require.Zero(t, factory.created.Load(), "prompt must not start a cold Core")
 	unchanged, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, current, unchanged)

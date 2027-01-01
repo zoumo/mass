@@ -28,7 +28,6 @@ model OpenRequest {
 /** 启动后由 Service 观察终态，包括没有 Session 的运行。取消等待不停止对象。 */
 interface RuntimeCore {
   start(): AgentSDK.Capabilities | OperationError;
-  validateInitialInput(input: SessionInput): void | OperationError;
   newSession(address: SessionAddress): RuntimeSession;
   wait(): void | OperationError;
   stop(): void | OperationError;

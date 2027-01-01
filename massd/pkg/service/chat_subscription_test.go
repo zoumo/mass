@@ -32,8 +32,6 @@ func (*chatTestDriver) ResumeSession(_ context.Context, id string, _ runtime.Add
 	return runtime.SessionInfo{SessionID: id, Source: events.NewSource()}, nil
 }
 
-func (*chatTestDriver) ValidateInitialInput(runtime.Input) error { return nil }
-
 func (*chatTestDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
 	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 }
@@ -179,9 +177,10 @@ func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
 	require.NoError(t, err)
 	defer offline.Close()
 	require.Empty(t, offline.TakeInitial())
-	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
+	_, err = svc.ResumeSession(ctx, ref)
 	require.NoError(t, err)
-	require.Nil(t, resumed.PromptError)
+	_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+	require.NoError(t, err)
 	unblock()
 	select {
 	case completed := <-queried:
@@ -413,9 +412,10 @@ func TestChatSubscriptionDropsRequestsFromRunThatBecomesUnavailable(t *testing.T
 			require.False(t, delivered)
 			_, err = svc.CloseSession(ctx, ref)
 			require.NoError(t, err)
-			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
+			_, err = svc.ResumeSession(ctx, ref)
 			require.NoError(t, err)
-			require.Nil(t, resumed.PromptError)
+			_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+			require.NoError(t, err)
 			svc.mu.Lock()
 			source := svc.runs["agent"].lanes[ref.SessionID].source
 			svc.mu.Unlock()

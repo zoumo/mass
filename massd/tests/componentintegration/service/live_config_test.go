@@ -70,8 +70,6 @@ type liveConfigFactory struct{ runtimefixture.Scenario }
 
 func (liveConfigFactory) Validate(runtime.Config) error { return nil }
 
-func (liveConfigFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f liveConfigFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.Scenario), nil
 }

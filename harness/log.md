@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2027-01-02
+
+- [TypeSpec v0.3.66](typespec/README.md)：移除 Runtime 的生命周期输入校验接口及 Go 组合首问入口，创建与恢复不校验或提交 Prompt。保留独立 Prompt 回执、凭据轮换和旧输入账本读取；不改变 v7 wire 或存储格式。
+
 ## 2027-01-01
 
 - [TypeSpec v0.3.65](typespec/README.md)：MASS 应用 [JSON-RPC](bindings/jsonrpc.md) 切换至 v7，只提供 26 个请求和 2 个通知；无旧版参数分流。原生历史使用同步导入；SQLite 旧身份格式通过显式离线迁移。

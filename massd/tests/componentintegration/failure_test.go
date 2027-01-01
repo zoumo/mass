@@ -633,12 +633,10 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 	data, err = json.Marshal(scenario)
 	s.Require().NoError(err)
 	s.Require().NoError(os.WriteFile(path, data, 0o600))
-	resumed, err := s.svc.ResumeSessionWithOptions(fixture.Context(s.T()), ref, resource.SessionResume{})
+	resumed, err := s.svc.ResumeSession(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)
 	s.Equal(ref.SessionID, resumed.Status.SessionID)
 	s.Equal(original.Metadata.UID, resumed.Metadata.UID)
-	s.Nil(resumed.PromptReceipt)
-	s.Nil(resumed.PromptError)
 
 	_, err = s.svc.CloseSession(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)

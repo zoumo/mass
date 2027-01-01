@@ -37,7 +37,7 @@ func (s *Service) SendPromptV7(ctx context.Context, ref resource.SessionRef, inp
 			Code: "conflict", Reason: "prompt_precondition_failed", Message: "Session name or native target changed before prompt",
 		}
 	}
-	receipt, err := s.sendPrompt(ctx, session, input, promptAttachment{v7: true})
+	receipt, err := s.sendPrompt(ctx, session, input, true)
 	receipt.InputID = input.InputID
 	if problem, ok := errors.AsType[*runtime.OperationError](err); ok && problem.Reason == "input_identity_conflict" {
 		receipt.Acceptance.Sent = new(false)

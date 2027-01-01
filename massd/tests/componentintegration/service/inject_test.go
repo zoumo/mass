@@ -49,8 +49,6 @@ type injectWorkFactory struct{ d runtimefixture.Scenario }
 
 func (injectWorkFactory) Validate(runtime.Config) error { return nil }
 
-func (injectWorkFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f injectWorkFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }

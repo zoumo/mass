@@ -185,8 +185,6 @@ type sessionWorkRPCFactory struct{ driver *sessionWorkRPCDriver }
 
 func (sessionWorkRPCFactory) Validate(runtime.Config) error { return nil }
 
-func (sessionWorkRPCFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f sessionWorkRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

@@ -43,17 +43,15 @@ func TestOpeningCleanupClaudeInitializeEOF(t *testing.T) {
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)
-	created, err := svc.CreateSessionWithInput(ctx, resource.SessionCreateInput{
-		Metadata:     resource.Metadata{Namespace: "default", Name: "first"},
-		Spec:         resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: dir}},
-		InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("hello")}},
+	created, err := svc.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "default", Name: "first"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: dir}},
 	})
 	require.Error(t, err)
 	var nativeFailure *nativeclaude.Error
 	require.ErrorAs(t, err, &nativeFailure, "release classification must retain the native failure")
 	require.Equal(t, "initialize", nativeFailure.Op)
 	require.Empty(t, created.Status.NativeID)
-	require.Nil(t, created.InitialInputReceipt)
 	t.Logf("opening failure preserved: %v", err)
 	pidText, err := os.ReadFile(pidFile)
 	require.NoError(t, err)

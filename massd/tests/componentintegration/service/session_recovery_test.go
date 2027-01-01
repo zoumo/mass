@@ -72,14 +72,6 @@ func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.A
 	return runtime.SessionInfo{SessionID: id, EffectiveTools: effective, Source: source}, nil
 }
 
-func (*recoveryDriver) ValidateInitialInput(input runtime.Input) error {
-	return runtime.ValidateTextInput(input)
-}
-
-func (d *recoveryDriver) OpenSessionWithInput(context.Context, runtime.Address, runtime.SessionSpec, runtime.Input) (runtime.SessionInfo, error) {
-	return runtime.SessionInfo{}, errors.New("unexpected initial input on create")
-}
-
 func (d *recoveryDriver) CloseSession(ctx context.Context, id string) error {
 	if id == "fast" {
 		d.fastCloses.Add(1)
@@ -106,10 +98,6 @@ func (d *recoveryDriver) Stop(context.Context) error { d.pipe.End(nil); return n
 type recoveryFactory struct{ d *recoveryDriver }
 
 func (f recoveryFactory) Validate(runtime.Config) error { return nil }
-
-func (f recoveryFactory) ValidateInitialInput(input runtime.Input) error {
-	return f.d.ValidateInitialInput(input)
-}
 
 func (f recoveryFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
@@ -478,10 +466,10 @@ func (s *RecoverySuite) TestRecoveryMissingRequiresConfirmedOwnerRelease() {
 func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 	missing := errors.Join(runtime.ErrRecoveryMaterialMissing, runtime.ErrResourcesReleased)
 	for _, tc := range []struct {
-		name, code, reason             string
-		result                         error
-		initialState                   events.SessionState
-		input, native, cleanup, status bool
+		name, code, reason      string
+		result                  error
+		initialState            events.SessionState
+		native, cleanup, status bool
 	}{
 		{name: "missing", code: "conflict", reason: runtime.ResumeReasonRecoveryMaterialMissing, result: missing},
 		{name: "capacity", code: "conflict", reason: runtime.ResumeReasonCapacity, result: errors.Join(runtime.ErrResumeCapacity, runtime.ErrResourcesReleased)},
@@ -492,8 +480,8 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 		{name: "reserved provider reason without evidence", code: "conflict", reason: "native_open_failed", result: errors.Join(&runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing}, runtime.ErrResourcesReleased)},
 		{name: "missing with unsettled status", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, status: true},
 		{name: "missing with unsettled cleanup", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, initialState: "offline", native: true, cleanup: true},
-		{name: "released open failed before input", code: "conflict", reason: "native_open_failed", result: missing, input: true, native: true},
-		{name: "unknown restore without a handle", code: "outcome_unknown", reason: "operation_unconfirmed", result: errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}, missing), input: true},
+		{name: "released open failed before input", code: "conflict", reason: "native_open_failed", result: missing, native: true},
+		{name: "unknown restore without a handle", code: "outcome_unknown", reason: "operation_unconfirmed", result: errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}, missing)},
 		{name: "capacity after native dispatch", code: "conflict", reason: "native_open_failed", result: runtime.ErrResumeCapacity, native: true},
 	} {
 		s.Run(tc.name, func() {
@@ -519,19 +507,13 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 				s.d.closeErr = errors.New("cleanup unconfirmed")
 			}
 			s.meta.failRestoration.Store(tc.status)
-			var options resource.SessionResume
-			if tc.input {
-				options.Prompt = &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
-			}
-			result, err := s.svc.ResumeSessionWithOptions(ctx, ref, options)
+			_, err = s.svc.ResumeSession(ctx, ref)
 			s.d.closeErr = nil
 			s.d.failedResume = runtime.SessionInfo{}
 			s.Require().Error(err)
 			public := transport.PublicError(err)
 			s.Equal(tc.code, public.Code)
 			s.Equal(tc.reason, public.Reason)
-			s.Nil(result.PromptReceipt)
-			s.Nil(result.PromptError)
 			current, err := s.svc.GetSession(ref)
 			s.Require().NoError(err)
 			s.Equal(original.Metadata.UID, current.Metadata.UID)
@@ -837,12 +819,6 @@ func (s *RecoverySuite) TestReplacementCleanupSettlementKeepsOldFact() {
 }
 
 func (d *recoveryDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID == "" && request.InitialInput != nil {
-		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
-	}
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return runtime.SessionInfo{}, errors.New("unexpected input before resume commit")
-	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
 	}

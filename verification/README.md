@@ -18,9 +18,9 @@ GOWORK=off GOPROXY=off GOMAXPROCS=2 go test -race -count=1 ./massd/pkg/service
 
 | 模型步骤 | 生产代码与观察 |
 |---|---|
-| Request、Cancel、Complete、Wake | [lifecycle.go](../massd/pkg/service/lifecycle.go) 的 resumeSessionOwned 登记或加入，waitForResume 独立取消及重读，resumeSession 发布结果。opening 计算未结算原生打开。失败分支假定资源已释放，下一请求可重新打开。RotationExclusive 检查轮换双方均不能加入同一次打开。 |
+| Request、Cancel、Complete、Wake | [lifecycle.go](../massd/pkg/service/lifecycle.go) 的 resumeSessionSnapshot 登记或加入，waitForResume 独立取消及重读，resumeSession 发布结果。opening 计算未结算原生打开。失败分支假定资源已释放，下一请求可重新打开。RotationExclusive 检查轮换双方均不能加入同一次打开。 |
 | BeginClose、FinishClose、LateClose | sessionOperationGuarded 接纳当前关闭，[close.go](../massd/pkg/service/close.go) 结算。关闭排队折叠到获准点。closeOverloadedSession 按原 source 判定旧代回调。 |
-| Send、Leave、Reply | submitResumeInput 经 [sendPrompt](../massd/pkg/service/service.go) 和 controlWork 复查目标。失配返回未发送。已进入原生写入时，调用者退出后仍等底层完成。每个调用独立计数。 |
+| Send、Leave、Reply | 独立 Prompt 经 [sendPrompt](../massd/pkg/service/service.go) 和 controlWork 复查目标。失配返回未发送。已进入原生写入时，调用者退出后仍等底层完成。每个调用独立计数。 |
 
 TLC 2.19，单 worker，fp 0，seed 1。正常版生成 2691 个状态，去重 1077 个，队列剩余 0。Terminates 要求最终所有调用均结算且关闭完成。有限请求、关闭次数和故障下假定 Progress 弱公平，持续可执行的推进最终发生，包括原生打开、输入和关闭返回、可隔离旧实例及等待者获调度。故障可返回错误，活性允许失败结算。允许停顿，由时序性质检查永久等待。
 
@@ -28,10 +28,10 @@ TLC 2.19，单 worker，fp 0，seed 1。正常版生成 2691 个状态，去重 
 |---|---|
 | double · UniqueOwner | 打开未发布又打开。TestPlainResumeSharesOpeningAndCancellation 阻塞首个打开，加入等待者并取消其中之一，检查原生打开次数。 |
 | late · GenerationSafe | 第一代关闭、第二代接管、第一代关闭回调获准。TestLateExitAndCloseCannotRetireResumedLane 注入旧退出、观察丢失和后台关闭，检查拒绝及第二代复用。 |
-| replay · NoReplay | 显式输入完成后同一请求再次发送。TestResumeInputsShareOnlyOpening 让两个输入共享打开，核对原生次数、各自回执与后续普通复用零输入。 |
+| replay · NoReplay | 显式输入完成后同一请求再次发送。TestSharedResumeDoesNotDispatchPrompt 让两个恢复调用共享一次零发送打开，再独立提交与重试 Prompt，核对发送次数和回执。 |
 | lost · Terminates | 等待者加入，打开结算却缺唤醒，随后无限停顿。TestPlainResumeSharesOpeningAndCancellation 在放行后限时检查等待者，分别覆盖成功和失败。 |
 
-TestResumeCredentialRotation 在原生打开处阻塞，交换普通恢复与轮换的先后顺序，检查后到者的 owner conflict、轮换失败后使用新引用恢复和在线复用。TestResumeInputLateReplyAndReplacement 检查取消等待后的迟到输入结果及换代拒发。
+TestResumeCredentialRotation 在原生打开处阻塞，交换普通恢复与轮换的先后顺序，检查后到者的 owner conflict、轮换失败后使用新引用恢复和在线复用。TestPromptLateReplyIsNotReplayedAfterResume 检查取消等待后的迟到输入结果，并验证再次恢复后重试同一 Prompt 不重复发送。
 
 Go 回放按反例的关键顺序安排屏障，允许额外观察步骤和调用者。模型抽象掉持久化细节、配置校验、打开内部各阶段、运行时停止、进程崩溃和网络。验证范围限于上述有限交错，未证明模型与 Go 等价或任意数量请求下的进展。
 

@@ -651,7 +651,7 @@ func newCodexMCPDriverTestPeer(t *testing.T, experimental ...bool) (*runtimefixt
 		environment, err := opts.ResolveEnvironment()
 		require.NoError(t, err)
 		provider := agentcodex.New(agentcodex.Config{Launch: &agentcodex.LaunchOptions{Executable: executable, Args: opts.Args, Env: opts.LaunchEnvironment(environment, "codex")}, Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass-config-test", Version: "2"}, Capabilities: ct.Some(ct.InitializeCapabilities{ExperimentalAPI: ct.Some(experimental[0])})}})
-		created = agentrelay.NewCore(provider, agentrelay.Options{Validate: runtime.ValidateTextInput, Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
+		created = agentrelay.NewCore(provider, agentrelay.Options{Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
 			options.MCPServers, err = codexMCPServers(spec.MCPServers, environment)
 			return err
 		}})
