@@ -123,7 +123,7 @@ func TestSQLiteMigrationResumesAfterDatabaseCommit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 3, format)
 	require.Equal(t, "known-cursor-key", key)
-	data, err := readSQLSnapshot(t.Context(), tx, true)
+	data, err := readSQLSnapshot(t.Context(), tx, legacyAuthorityFormat)
 	require.NoError(t, err)
 	require.Equal(t, "runtime-version", data.Runtimes["saved"].Metadata.ResourceVersion)
 	session := data.Sessions["demo/saved"]

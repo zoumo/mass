@@ -48,6 +48,9 @@ func (s *Service) Prepare(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			if r.Recovery.ImportPending {
+				continue
+			}
 			if err := s.recoverDialogue(r); err != nil {
 				return err
 			}

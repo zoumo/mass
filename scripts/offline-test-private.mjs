@@ -134,6 +134,18 @@ const privateGoTests = [
     privateAccess: 'Seed the role bindings used by the desktop MCP requests.',
     moveWhen: 'A public flow issues the role and the Relay peer can verify the desktop requests.',
   },
+  ...[
+    'TestSessionV7IdentityLifecycle',
+    'TestSessionV7ConcurrentIdentityPublication',
+  ].map(test => ({
+    package: 'massd/pkg/transport',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'massd Session identity',
+    privateAccess: 'Call the isolated v7 Session handlers with real Service and metadata authorities before wire cutover.',
+    moveWhen: 'The public v7 WebSocket runs the same identity and lifecycle assertions.',
+  })),
 ]
 
 export { privateGoTests }

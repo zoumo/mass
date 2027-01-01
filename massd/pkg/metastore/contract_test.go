@@ -418,16 +418,16 @@ func (metaSuite *MetaStoreSuite) TestFullDirectoryCursorsAndConditionalDelete() 
 	// The legacy index path is unused; directory pagination survives reopening.
 	_, err = os.Stat(filepath.Join(dir, "index.sqlite"))
 	require.True(t, os.IsNotExist(err))
-	require.NoError(t, reopened.DeleteSession(resource.SessionRef{SessionID: r.Status.SessionID}, r.Metadata.ResourceVersion))
-	_, err = reopened.GetSession(resource.SessionRef{SessionID: r.Status.SessionID})
-	require.ErrorIs(t, err, store.ErrNotFound)
+	require.ErrorIs(t, reopened.DeleteSession(resource.SessionRef{SessionID: r.Status.SessionID}, r.Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
+	retained, err := reopened.GetSession(resource.SessionRef{SessionID: r.Status.SessionID})
+	require.NoError(t, err)
+	require.Equal(t, r, retained)
 	named := resource.SessionRef{Namespace: "a", Name: "z"}
 	require.ErrorIs(t, reopened.DeleteSession(named, "stale"), store.ErrConflict)
 	both := named
 	both.SessionID = last.Items[0].Status.SessionID
 	require.ErrorIs(t, reopened.DeleteSession(both, last.Items[0].Metadata.ResourceVersion), runtime.ErrInvalidArgument)
-	require.NoError(t, reopened.DeleteSession(named, last.Items[0].Metadata.ResourceVersion))
-	require.ErrorIs(t, reopened.DeleteSession(named, last.Items[0].Metadata.ResourceVersion), store.ErrNotFound)
+	require.ErrorIs(t, reopened.DeleteSession(named, last.Items[0].Metadata.ResourceVersion), runtime.ErrFailedPrecondition)
 	runtimeRecord, err := reopened.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "offline"}, Spec: resource.RuntimeSpec{Type: "codex"}, Status: resource.RuntimeStatus{State: "stopped"}})
 	require.NoError(t, err)
 	runtimes, err := reopened.ListRuntimes(resource.RuntimeQuery{Type: "codex", State: "stopped"})
@@ -820,7 +820,7 @@ func readStoredSessionStatus(t *testing.T, dir, backendName string, session reso
 		db, err := sql.Open("sqlite", filepath.Join(dir, "metadata-authority.sqlite"))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, db.Close()) }()
-		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE session_id=?", session.Status.SessionID).Scan(&payload))
+		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE uid=?", session.Status.SessionID).Scan(&payload))
 	case "file":
 		var err error
 		payload, err = os.ReadFile(filepath.Join(dir, "sessions", session.Metadata.Namespace, session.Metadata.Name, "state.json"))
@@ -849,7 +849,7 @@ func writeSessionPayload(t *testing.T, dir, backendName string, session resource
 		db, err := sql.Open("sqlite", filepath.Join(dir, "metadata-authority.sqlite"))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, db.Close()) }()
-		result, err := db.ExecContext(t.Context(), "UPDATE session SET state=?, payload=? WHERE session_id=?", string(session.Status.State), payload, session.Status.SessionID)
+		result, err := db.ExecContext(t.Context(), "UPDATE session SET state=?, payload=? WHERE uid=?", string(session.Status.State), payload, session.Status.SessionID)
 		require.NoError(t, err)
 		count, err := result.RowsAffected()
 		require.NoError(t, err)

@@ -106,7 +106,7 @@ func TestSessionDecodeAcceptsValidAndLegacyLastWorkState(t *testing.T) {
 				pending := filepath.Join(dir, ".pending.json")
 				switch mode {
 				case "sqlite":
-					_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET payload=? WHERE session_id=?", payload, session.Status.SessionID)
+					_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET payload=? WHERE uid=?", payload, session.Status.SessionID)
 				case "file":
 					err = fileio.AtomicBytes(path, payload)
 				case "file pending commit":
@@ -166,7 +166,7 @@ func runSessionDecodeMutation(t *testing.T, mode string, mutate func([]byte) []b
 	pending := filepath.Join(dir, ".pending.json")
 	switch mode {
 	case "sqlite":
-		_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET payload=? WHERE session_id=?", payload, session.Status.SessionID)
+		_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET payload=? WHERE uid=?", payload, session.Status.SessionID)
 	case "file":
 		err = fileio.AtomicBytes(path, payload)
 	case "file pending commit":

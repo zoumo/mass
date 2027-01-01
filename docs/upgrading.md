@@ -363,6 +363,25 @@ If a directory contains a legacy `metadata.sqlite` projection, arrange a
 separate migration before reusing it with SQLite authority. See
 [massd ADR 0001](../massd/docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md).
 
+### Upgrade Session identity indexes (SQLite format 5 to 6)
+
+Stop all writers and take a verified backup of the complete data directory,
+including cursor keys and the event WAL. Run the matching new binary with
+`bin/massd migrate-metastore --data /absolute/path/to/data` before starting it on
+the format 5 directory. Normal startup does not migrate the database.
+
+The migration preserves the internal UID and reads the current native ID from
+each stored Session. Missing or empty native IDs become SQL `NULL`. A duplicate
+current native ID rejects the migration without changing the authority format.
+Do not resolve a conflict by substituting a MASS UID.
+
+If interrupted after the database commits but before the marker is updated,
+rerun the same command with the writer still stopped. Before resuming traffic,
+check existing Runtimes, both Session references and event history using the
+matching protocol version. To roll back, restore the matching binaries and the
+whole verified backup. This migration does not upgrade formats 2, 3 or 4 to
+format 6.
+
 ### Upgrade a SQLite MetaStore (format 2 to format 3)
 
 When startup reports that SQLite authority needs an upgrade, use the new `massd`

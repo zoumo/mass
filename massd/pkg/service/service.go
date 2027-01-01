@@ -710,8 +710,10 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				cleanup := s.releaseOpening(owner, op)
 				s.mu.Lock()
 				op.released = cleanup == nil
+				if op.released && errors.Is(err, store.ErrConflict) && run.pending[k] == op {
+					delete(run.pending, k)
+				}
 				s.mu.Unlock()
-				// Metadata may already be committed: retain reservation until explicit readback.
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
 			l := binding.openedLane(r, native.Source)
@@ -851,11 +853,15 @@ func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error)
 }
 
 func (s *Service) lookupSession(ref resource.SessionRef) (resource.Session, error) {
-	if ref.SessionID != "" {
-		if ref.Name != "" || ref.Namespace != "" {
+	if ref.SessionID != "" || ref.NativeID != "" {
+		if ref.Name != "" || ref.Namespace != "" || ref.SessionID != "" && ref.NativeID != "" {
 			return resource.Session{}, runtime.InvalidArgument("session reference forms are mutually exclusive")
 		}
-		if err := resource.ValidateSessionID(ref.SessionID); err != nil {
+		id := ref.SessionID
+		if ref.NativeID != "" {
+			id = ref.NativeID
+		}
+		if err := resource.ValidateSessionID(id); err != nil {
 			return resource.Session{}, err
 		}
 	} else if !validNamespace(ref.Namespace) || !validName(ref.Name) {
@@ -863,6 +869,9 @@ func (s *Service) lookupSession(ref resource.SessionRef) (resource.Session, erro
 	}
 	r, err := s.meta.GetSession(ref)
 	if err == nil {
+		if r.Recovery.ImportPending {
+			return resource.Session{}, store.ErrNotFound
+		}
 		err = resource.ValidateSessionID(r.Status.SessionID)
 	}
 	return r, err

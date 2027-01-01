@@ -5,8 +5,8 @@ description: MASS 的当前接口版本、模块声明、共享数据类型与�
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:08:21+08:00"
-interface_version: v0.3.56
+  at: "2027-01-01T20:17:19+08:00"
+interface_version: v0.3.57
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -26,6 +26,7 @@ sources:
 | Events | [实时分发接口](../modules/events/main.tsp)、[事件处理器](../modules/events/event-handlers.tsp)、[订阅](../modules/events/observation.tsp)、[Go 订阅映射](../bindings/go-events.md) |
 | JSON-RPC | [消息与方法](../bindings/jsonrpc.tsp)、[协议语义](../bindings/jsonrpc.md)、[v6 可选扩展](../bindings/jsonrpc.md#v6-可选扩展)、[WebSocket 承载](../bindings/websocket.md)、[Go 适配](../bindings/go-jsonrpc.md) |
 | v7 Runtime | [方法声明](../bindings/runtime-v7.tsp)、[参数与解析规则](../bindings/jsonrpc.md#v7-runtime-绑定)；尚未启用，不改变 v6 握手 |
+| v7 Session | [方法与结构](../bindings/jsonrpc-session-v7.tsp)、[寻址与解析规则](../bindings/jsonrpc.md#v7-session-身份)；尚未启用，不改变 v6 握手 |
 
 共享值包括[状态](../shared/states.tsp)、[配置与接受证据](../shared/types.tsp)、[输入与错误](../shared/models.tsp)、[历史分页](../shared/history-models.tsp)和[内容块](../shared/content-blocks.tsp)。
 

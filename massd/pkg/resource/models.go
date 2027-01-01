@@ -181,6 +181,7 @@ type Session struct {
 }
 
 type SessionRecovery struct {
+	ImportPending     bool                         `json:"importPending,omitempty"`
 	RuntimeUID        string                       `json:"runtimeUid"`
 	LocalCwd          string                       `json:"localCwd,omitempty"`
 	RuntimeGeneration uint64                       `json:"runtimeGeneration,omitempty"`
@@ -192,6 +193,7 @@ type SessionRecovery struct {
 }
 
 type SessionTarget struct {
+	ReleaseConfirmed  bool                         `json:"releaseConfirmed,omitempty"`
 	RuntimeUID        string                       `json:"runtimeUid"`
 	RuntimeGeneration uint64                       `json:"runtimeGeneration"`
 	NativeID          string                       `json:"nativeId"`
@@ -327,6 +329,7 @@ type SessionRef struct {
 	Namespace string `json:"namespace,omitempty"`
 	Name      string `json:"name,omitempty"`
 	SessionID string `json:"sessionId,omitempty"`
+	NativeID  string `json:"-"`
 }
 
 // SessionClosePrecondition fences close to the Session snapshot a caller
