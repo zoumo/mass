@@ -55,7 +55,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 	if opts.route != nil && !sameSessionRoute(*opts.route, r) {
 		return rejected, runtime.FailedPrecondition("work target changed before admission")
 	}
-	run, l, err := s.controlWork(ctx, r, opts)
+	run, l, err := s.controlWork(r, opts)
 	if err != nil {
 		return rejected, err
 	}

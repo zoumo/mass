@@ -160,10 +160,11 @@ func TestMapEventNormalizesRawJSONWithoutLosingValues(t *testing.T) {
 
 func TestMapEventRejectsHistoryOnLiveStream(t *testing.T) {
 	event := agent.Event{
-		EventID: "stored", SessionID: "native", Time: time.Now(),
-		Replay:  &agent.ReplaySource{NativeRecordID: "record"},
+		EventID: uuid.NewString(), SessionID: "native", Time: time.Now(), ItemID: "record",
+		Replay:  &agent.ReplaySource{NativeRecordID: "record", Native: json.RawMessage(`{"id":"record"}`)},
 		Payload: agent.AgentMessage{MessageID: "record", Content: []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: "stored output"}}}},
 	}
+	require.NoError(t, event.Validate())
 	_, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "original"}, events.NewSource(), event)
 	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
 }
@@ -327,12 +328,6 @@ func TestRelayUnexpectedEOFIsTerminal(t *testing.T) {
 	require.Equal(t, "outcome_unknown", operation.Code)
 	require.Equal(t, "session_observation_eof", operation.Reason)
 	require.NoError(t, relay.DeliveryErr())
-}
-
-type eventStreamFunc func(context.Context) (agent.Event, error)
-
-func (next eventStreamFunc) Next(ctx context.Context) (agent.Event, error) {
-	return next(ctx)
 }
 
 func TestRelayCloseUnblocksSinkWithRelayContext(t *testing.T) {

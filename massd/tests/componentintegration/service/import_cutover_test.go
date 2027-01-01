@@ -105,7 +105,7 @@ func TestImportReservesBothKeysUntilOriginalReadSettles(t *testing.T) {
 			_, err = svc.UpdateRuntime("agent", current.Spec)
 			require.NoError(t, err)
 			metadata := resource.Metadata{Namespace: "one", Name: "imported"}
-			spec := resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote", DisableNativeEvents: true}}
+			spec := resource.SessionSpec{RuntimeRef: "agent", Cwd: "/remote", DisableNativeEvents: true}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			result := make(chan error, 1)

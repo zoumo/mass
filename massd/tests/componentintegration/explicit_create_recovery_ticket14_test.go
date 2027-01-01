@@ -156,7 +156,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeImportNeverReplay(t *testing
 			// a fresh MASS authority; no preset transcript or metadata-only proof.
 			loaded, closeLoaded := open(t.TempDir(), true)
 			importedSession, err := loaded.ImportSession(fixture.Context(t), resource.Metadata{Namespace: "default", Name: "imported"},
-				resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}, nativeID)
+				resource.SessionSpec{RuntimeRef: "agent", Cwd: work}, nativeID)
 			require.NoError(t, err)
 			require.Equal(t, nativeID, importedSession.Status.NativeID)
 			require.NotEqual(t, id, importedSession.Status.SessionID)

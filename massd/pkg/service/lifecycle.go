@@ -1104,7 +1104,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 }
 
 // control holds the original Runtime operation lock through a native dispatch.
-func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sessionWorkOptions) (*runBinding, *lane, error) {
+func (s *Service) controlWork(r resource.Session, opts sessionWorkOptions) (*runBinding, *lane, error) {
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
 	var original *lane

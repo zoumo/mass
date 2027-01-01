@@ -109,7 +109,7 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 func claudeImport(t *testing.T, svc *service.Service, cwd string) (resource.Session, error) {
 	t.Helper()
 	return svc.ImportSession(fixture.Context(t), resource.Metadata{Namespace: "one", Name: "imported"},
-		resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}, fixture.ClaudeLoadID)
+		resource.SessionSpec{RuntimeRef: "agent", Cwd: cwd}, fixture.ClaudeLoadID)
 }
 
 func TestClaudeImportKeepsOrderedBusinessFactsAndNativeCoordinates(t *testing.T) {
@@ -149,10 +149,10 @@ func TestClaudeImportKeepsOrderedBusinessFactsAndNativeCoordinates(t *testing.T)
 		require.Equal(t, fixture.ClaudeLoadID, event.Agent.SessionID)
 		require.Nil(t, event.Native)
 		require.NotContains(t, event.Meta, "nativeRaw")
-		switch {
-		case index == 0:
+		switch index {
+		case 0:
 			require.Equal(t, "first", scope["recordId"])
-		case index == 5:
+		case 5:
 			require.Equal(t, "result", scope["recordId"])
 			require.Equal(t, "last", scope["parentId"])
 		default:

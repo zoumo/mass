@@ -340,8 +340,10 @@ func TestLiveSessionConfigurationIncompleteLoadAndObservedUnknown(t *testing.T) 
 	loaded, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "imported"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
-		Status: resource.SessionStatus{SessionID: uuid.NewString(), NativeID: "loaded-native", State: events.Idle,
-			HistoryLoad: &resource.HistoryLoadStatus{LoadID: "old-load", Phase: "replaying"}},
+		Status: resource.SessionStatus{
+			SessionID: uuid.NewString(), NativeID: "loaded-native", State: events.Idle,
+			HistoryLoad: &resource.HistoryLoadStatus{LoadID: "old-load", Phase: "replaying"},
+		},
 	})
 	require.NoError(t, err)
 	change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "literal"}

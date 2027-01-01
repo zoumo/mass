@@ -22,7 +22,7 @@ Session spec 可以携带 `tools` 和 `mcpServers` 显式覆盖。Service 在 cr
 
 创建新 Session 时，包括带初始输入的创建，如果 `config.permissionPreset` 省略或为空字符串，Service 应用当前 Runtime spec 的非空 `permissionPreset`。支持 `manualReview`、`autoReview`、`fullAccess`。Session 的非空预设优先，创建成功后，Session spec 持久保存应用的预设。Runtime 也省略预设时，创建时将预设留空，由原生打开操作应用 `fullAccess`。
 
-恢复使用 Session 已保存的初始配置。历史 load 使用本次显式配置。修改 Runtime 的预设只影响后续创建，先前省略预设的 Session 也沿用原初始配置。通过 RuntimeService 或 JSON-RPC 更新时，省略预设或传空字符串会清除 Runtime 默认值。`massctl runtime update` 在传入 `--permission-preset` 时更新该字段，空值清除。
+恢复使用 Session 已保存的初始配置。导入只保存本次显式配置，直到恢复才应用。修改 Runtime 的预设只影响后续创建，先前省略预设的 Session 也沿用原初始配置。通过 RuntimeService 或 JSON-RPC 更新时，省略预设或传空字符串会清除 Runtime 默认值。`massctl runtime update` 在传入 `--permission-preset` 时更新该字段，空值清除。
 
 ## tools
 
@@ -59,9 +59,9 @@ Claude 限制内置的文件读写、搜索和命令工具。Codex 限制本地 
 - `url` 只接受 HTTPS；HTTP 只允许回环主机。URL 不得包含 userinfo 凭据。
 - `env` 和 `headers` 的条目使用 `name`，并提供 `value` 或 `valueFrom.fileKeyRef`。HTTP 请求头可以使用字面值。凭据的暴露范围见 [ADR-0002](../../adr/0002-mcp-http-header-values.md)。
 - 文件引用使用 massd 所在主机上的绝对路径。文件以 `KEY='value'` 定义条目。`fileKeyRef` 读取指定 `key`。`envFrom` 和 `headersFrom` 的 `fileRef` 导入所有键值，后列出的来源覆盖先列出的来源，显式条目优先。Header 名比较时忽略大小写。
-- 每次原生 open、resume 和 load 重新读取文件。文件或指定的键缺失时，该次操作失败。解析值只用于该次原生配置，持久 spec 保存文件引用。
+- 每次原生 open 或 resume 重新读取文件。文件或指定的键缺失时，该次操作失败。解析值只用于该次原生配置，持久 spec 保存文件引用。
 
-Runtime 写入时校验 provider-neutral 的结构、transport 字段组合和列表内名称唯一性。类型专属支持由对应 Runtime 在 open、resume 或 load 时校验。MCP 配置只声明原生 Session 使用的 server；打开成功不证明 server 已连接、工具可用或远端身份可信。
+Runtime 写入时校验 provider-neutral 的结构、transport 字段组合和列表内名称唯一性。类型专属支持由对应 Runtime 在 open 或 resume 时校验。MCP 配置只声明原生 Session 使用的 server；打开成功不证明 server 已连接、工具可用或远端身份可信。
 
 合并后的列表为 `nil` 时表示 Runtime 与 Session 都未声明 MCP 配置，provider 可继续使用自身环境中的配置。合并结果为非 `nil` 时，表示本次 Session 声明的有效 MCP server 集合（空列表表示本次不额外声明 server）；原生配置合并与隔离边界取决于所选 Runtime 与运行模式：
 
@@ -76,15 +76,15 @@ Runtime 更新采用完整替换。直接通过 RuntimeService/JSON-RPC 更新�
 
 Runtime 的 `config` 仍按运行绑定快照影响 Runtime 构造和启动；Session 默认值是独立于该快照的每次操作输入。修改默认值不改变当前 Runtime 的类型配置、`appliedGeneration` 或既有 Session 的当前运行绑定。
 
-恢复不得把上一次合并出的 `tools` 或 `mcpServers` 当作原生身份或恢复目标的一部分。Runtime 默认值改变后，resume 或 load 验证原 Runtime 归属，按持久 ID、cwd 和本次合并的选项调用 SDK 并核对返回身份；默认值变化本身不构成恢复身份不一致。
+恢复不得把上一次合并出的 `tools` 或 `mcpServers` 当作原生身份或恢复目标的一部分。Runtime 默认值改变后，resume 验证原 Runtime 归属，按持久 ID、cwd 和本次合并的选项调用 SDK 并核对返回身份；默认值变化本身不构成恢复身份不一致。
 
 ## 验收要求
 
 - RuntimeCore.start 和 Core 构造不应用 Session 默认值。
-- 创建 Session 时覆盖和持久保存权限预设。更新 Runtime 预设后，恢复仍使用 Session 的初始配置，历史 load 使用自身输入。
-- Runtime 更新 `tools` 或 `mcpServers` 后无需重启，下一次 create/resume/load 使用新默认值。已经打开的 Session 保持原运行。
+- 创建 Session 时覆盖和持久保存权限预设。更新 Runtime 预设后，恢复仍使用 Session 的初始配置；导入只保存自身输入。
+- Runtime 更新 `tools` 或 `mcpServers` 后无需重启，下一次 create/resume 使用新默认值。已经打开的 Session 保持原运行。
 - 验证工具选项的继承、同名覆盖、显式关闭、SDK 默认值以及开启请求降级。
-- 用受控 Codex 对端验证 `disableSubagents: true` 在 open、resume 和 load 中发送两项关闭配置，且不调用 `config/read`。
+- 用受控 Codex 对端验证 `disableSubagents: true` 在 open 和 resume 中发送两项关闭配置，且不调用 `config/read`。
 - 验证 `restrictLocal` 与 MCP 可以同时配置。检查原生工具声明并用隔离探针验证本地读、写和 exec 的限制。Codex 声明 `apply_patch` 时，验证该例外仍可修改本地测试文件。
 - MCP 验证同名替换保持位置、新名称按 Session 顺序追加、空 Session 列表不清空默认项，以及重复名称被拒绝。
 - 显式 MCP 列表为空时，验证 MASS 不额外向原生层注入默认 server；需要排除 Codex ambient server 时，在 `launch` 模式下通过 `launch.env` 的隔离 `CODEX_HOME` 验证，`connect` 模式下验证对 MCP `${ENV_VAR}` 引用、`envHeaders` 和 `bearerTokenEnvVar` 的启动前拒绝与字面值/文件值的支持。

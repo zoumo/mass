@@ -116,27 +116,4 @@ func TestClaudePromptFailurePreservesDispatchEvidence(t *testing.T) {
 	}
 }
 
-type relaySession struct {
-	agent.Session
-	events chan agent.Event
-}
-
-func (*relaySession) Wait(context.Context) error { return nil }
-func (*relaySession) ID() string                 { return "healthy" }
-
-func (s *relaySession) Events() (agent.EventStream, error) { return s, nil }
-func (s *relaySession) Next(ctx context.Context) (agent.Event, error) {
-	select {
-	case e, ok := <-s.events:
-		if !ok {
-			return agent.Event{}, io.EOF
-		}
-		return e, nil
-	case <-ctx.Done():
-		return agent.Event{}, ctx.Err()
-	}
-}
-
 func (*receiptSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }
-
-func (*relaySession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

@@ -67,7 +67,7 @@ func TestClosedSessionsReleaseAdmission(t *testing.T) {
 	_, err := create("next")
 	require.NoError(t, err)
 	saved, err := svc.ImportSession(t.Context(), resource.Metadata{Namespace: "one", Name: "imported"},
-		resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}, "native-import")
+		resource.SessionSpec{RuntimeRef: "agent", Cwd: "/remote"}, "native-import")
 	require.NoError(t, err)
 	require.EqualValues(t, "offline", saved.Status.State)
 	_, err = svc.ResumeSession(t.Context(), watched)

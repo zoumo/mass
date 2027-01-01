@@ -89,8 +89,6 @@ func (f ticket08Factory) New(name string, c runtime.Config) (runtime.Core, error
 type ticket08Core struct {
 	runtime.Core
 	requests       chan events.InteractionRequested
-	cancelEntered  chan struct{}
-	cancelOnce     sync.Once
 	loseCleanupAck bool
 	injected       atomic.Bool
 }

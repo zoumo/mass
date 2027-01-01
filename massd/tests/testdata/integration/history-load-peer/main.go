@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
@@ -20,10 +19,7 @@ func main() {
 	}
 	passes, resumes, reads := 0, 0, 0
 	mode := os.Getenv("LOAD_MODE")
-	cursorMode := strings.HasPrefix(mode, "cursor-")
-	earlyLive := strings.HasPrefix(mode, "cursor-early-live")
 	pagedImport := strings.HasPrefix(mode, "import-paged")
-	const boundary = "resume/+:boundary"
 	lastItem := map[string]any{"turnId": "turn-a", "item": map[string]any{"id": "last", "type": "agentMessage", "text": "saved last"}, "completedAtMs": 17}
 	evidence := func(method string, params any) {
 		if path := os.Getenv("LOAD_EVIDENCE"); path != "" {
@@ -37,34 +33,10 @@ func main() {
 			}
 		}
 	}
-	requireProjectIsolation := func(params map[string]any) {
-		if os.Getenv("LOAD_EXPECT_PROJECT_ISOLATION") != "1" {
-			return
-		}
-		config, ok := params["config"].(map[string]any)
-		if !ok {
-			panic("thread/resume must include config")
-		}
-		projects, ok := config["projects"].(map[string]any)
-		if !ok {
-			panic("thread/resume config must include projects")
-		}
-		project, ok := projects[os.Getenv("LOAD_CWD")].(map[string]any)
-		if !ok || project["trust_level"] != "untrusted" {
-			panic("thread/resume must mark cwd untrusted")
-		}
-	}
 	defer evidence("released", nil)
 	scan := bufio.NewScanner(os.Stdin)
 	thread := func() any {
 		cwd := os.Getenv("LOAD_CWD")
-		if mode == "identity" {
-			cwd += "/wrong"
-		}
-		nativeSession := "native-session"
-		if mode == "resume-drift" && resumes > 0 {
-			nativeSession = "different-session"
-		}
 		status := "idle"
 		if strings.HasPrefix(mode, "cold") && resumes == 0 {
 			status = "notLoaded"
@@ -73,54 +45,15 @@ func main() {
 		if strings.HasPrefix(mode, "cold") {
 			nativeStatus["retainedExtension"] = "unchanged"
 		}
-		t := map[string]any{"id": "native-thread", "sessionId": nativeSession, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": cwd, "ephemeral": false, "modelProvider": "synthetic", "preview": "not transcript", "projectId": nil, "source": "appServer", "status": nativeStatus, "turns": []any{}}
-		if cursorMode || pagedImport {
+		t := map[string]any{"id": "native-thread", "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": cwd, "ephemeral": false, "modelProvider": "synthetic", "preview": "not transcript", "projectId": nil, "source": "appServer", "status": nativeStatus, "turns": []any{}}
+		if pagedImport {
 			t["historyMode"] = "paginated"
 		}
 		if strings.HasPrefix(mode, "cold") {
 			t["path"] = "/synthetic/rollouts/native-thread.jsonl"
 		}
-		if strings.HasPrefix(mode, "cold-materialized") {
-			t["environments"] = nil
-			if resumes > 0 {
-				t["updatedAt"] = 3
-				t["environments"] = []any{map[string]any{"cwd": cwd, "environmentId": "owned-local", "runtimeWorkspaceRoots": []any{cwd}}}
-				if strings.HasPrefix(mode, "cold-materialized-empty") {
-					t["environments"] = []any{}
-				}
-			}
-		}
-		if mode == "cold-timestamp" && resumes > 0 {
-			t["updatedAt"] = 3
-		}
-		if strings.HasPrefix(mode, "cold-materialized-direct") {
-			t["canAcceptDirectInput"] = nil
-			if resumes > 0 {
-				t["canAcceptDirectInput"] = true
-			}
-		}
-		for _, value := range []string{"null", "false", "true"} {
-			if strings.Split(mode, ":")[0] == "cold-direct-equal-"+value {
-				t["canAcceptDirectInput"] = nil
-				if value != "null" {
-					t["canAcceptDirectInput"] = value == "true"
-				}
-			}
-		}
-		if strings.HasPrefix(mode, "loaded:") {
-			t["environments"] = nil
-		}
-		if strings.HasPrefix(mode, "loaded-direct:") {
-			t["canAcceptDirectInput"] = nil
-			if resumes > 0 {
-				t["canAcceptDirectInput"] = true
-			}
-		}
 		stage := "pre"
-		if resumes > 0 {
-			stage = "resume"
-		}
-		if reads > 2 && (resumes > 0 || reads%4 == 0) {
+		if reads%4 == 0 {
 			stage = "after"
 		}
 		if parts := strings.Split(mode, ":"); len(parts) == 3 && parts[1] == stage {
@@ -223,50 +156,11 @@ func main() {
 		case "thread/resume":
 			resumes++
 			if resumes > 1 {
-				panic("load retried resume")
+				panic("repeated resume")
 			}
-			requireProjectIsolation(v.Params)
 			result := map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": os.Getenv("LOAD_CWD"), "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}}
-			switch mode {
-			case "echo-resume-cwd":
-				result["cwd"] = v.Params["cwd"]
-			case "conflicting-resume-cwd":
-				result["cwd"] = os.Getenv("LOAD_CWD") + "/wrong"
-			}
-			if cursorMode {
-				result["itemsBackwardsCursor"] = boundary
-				if mode == "cursor-empty" {
-					result["itemsBackwardsCursor"] = nil
-				}
-			}
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": "native-thread", "status": map[string]any{"type": "idle"}}})
 			respond(result)
-		case "thread/turns/list":
-			if cursorMode {
-				panic("resume cursor must be used without turn paging")
-			}
-			if v.Params["cursor"] == nil {
-				passes++
-			}
-			if v.Params["sortDirection"] != "asc" || v.Params["itemsView"] != "full" {
-				panic("must request full ascending turns")
-			}
-			var data []any
-			var next any
-			switch v.Params["cursor"] {
-			case nil:
-				view := "full"
-				if mode == "summary" {
-					view = "summary"
-				}
-				data = []any{map[string]any{"id": "turn-z", "status": "completed", "items": []any{}, "itemsView": view}}
-				next = "turn/+:next"
-			case "turn/+:next":
-				data = []any{map[string]any{"id": "turn-a", "status": "completed", "items": []any{}, "itemsView": "full"}}
-			default:
-				panic("cursor changed")
-			}
-			respond(map[string]any{"data": data, "nextCursor": next})
 		case "thread/items/list":
 			if pagedImport {
 				if v.Params["sortDirection"] != "asc" || v.Params["turnId"] != nil {
@@ -320,94 +214,7 @@ func main() {
 				respond(result)
 				continue
 			}
-			if cursorMode {
-				if mode == "cursor-empty" || v.Params["turnId"] != nil {
-					panic("unexpected bounded history request")
-				}
-				switch {
-				case v.Params["sortDirection"] == "desc" && v.Params["cursor"] == boundary && v.Params["limit"] == float64(1):
-					respond(map[string]any{"data": []any{lastItem}, "nextCursor": nil})
-				case v.Params["sortDirection"] == "asc" && v.Params["cursor"] == nil:
-					if earlyLive {
-						live := map[string]any{"id": "early-live", "type": "agentMessage", "text": "live during native history read"}
-						send(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "native-thread", "turnId": "early-live-turn", "completedAtMs": 23, "item": live}})
-						if err := os.WriteFile(os.Getenv("LOAD_HISTORY_GATE")+".ready", nil, 0o600); err != nil {
-							panic(err)
-						}
-						waitForHistoryRelease(os.Getenv("LOAD_HISTORY_GATE"))
-					}
-					first := map[string]any{"turnId": "turn-z", "item": map[string]any{"id": "first", "type": "userMessage", "content": []any{map[string]any{"type": "text", "text": "saved first", "text_elements": []any{}}}}}
-					respond(map[string]any{"data": []any{first}, "nextCursor": "item/+:next"})
-				case v.Params["sortDirection"] == "asc" && v.Params["cursor"] == "item/+:next":
-					data := []any{}
-					if mode != "cursor-missing-boundary" && mode != "cursor-early-live-failure" {
-						data = append(data, lastItem, map[string]any{"turnId": "later", "item": map[string]any{"id": "outside", "type": "agentMessage", "text": "outside resume boundary"}})
-					}
-					respond(map[string]any{"data": data, "nextCursor": nil})
-				default:
-					panic("unexpected history cursor request")
-				}
-				continue
-			}
-			if v.Params["sortDirection"] != "asc" {
-				panic("must request ascending items")
-			}
-			tid := v.Params["turnId"].(string)
-			var data []any
-			var next any
-			if tid == "turn-z" {
-				switch v.Params["cursor"] {
-				case nil:
-					data = []any{map[string]any{"turnId": tid, "item": map[string]any{"id": "first", "type": "userMessage", "content": []any{map[string]any{"type": "text", "text": "saved first", "text_elements": []any{}}}}}}
-					next = "item/+:next"
-				case "item/+:next":
-					data = []any{map[string]any{"turnId": tid, "item": map[string]any{"id": "answer", "type": "agentMessage", "text": "saved answer"}}}
-				default:
-					panic("item cursor changed")
-				}
-			} else {
-				data = []any{map[string]any{"turnId": tid, "item": map[string]any{"id": "last", "type": "agentMessage", "text": "saved last"}}}
-			}
-
-			if mode == "rich" && tid == "turn-a" {
-				data = []any{}
-				for _, item := range []map[string]any{
-					{"id": "thought", "type": "reasoning", "content": []any{"retained thought"}, "summary": []any{"separate summary"}},
-					{"id": "thought-content-only", "type": "reasoning", "content": []any{"content-only thought"}},
-					{"id": "shell", "type": "commandExecution", "command": "printf ok", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed", "aggregatedOutput": "ok", "exitCode": 0, "durationMs": 1},
-					{"id": "no-output", "type": "commandExecution", "command": "true", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed"},
-					{"id": "null-output", "type": "commandExecution", "command": "true", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed", "aggregatedOutput": nil},
-					{"id": "empty-output", "type": "commandExecution", "command": "true", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed", "aggregatedOutput": ""},
-					{"id": "truncated-output", "type": "commandExecution", "command": "no-run", "cwd": os.Getenv("LOAD_CWD"), "commandActions": []any{}, "status": "completed", "aggregatedOutput": "partial", "truncated": true},
-					{"id": "mcp", "type": "mcpToolCall", "server": "synthetic", "tool": "lookup", "arguments": map[string]any{"number": 9007199254740993}, "status": "completed", "result": map[string]any{"content": []any{map[string]any{"type": "text", "text": "mcp saved"}}}},
-					{"id": "dynamic", "type": "dynamicToolCall", "tool": "lookup", "arguments": nil, "status": "completed", "success": true, "contentItems": []any{map[string]any{"type": "inputText", "text": "dynamic saved"}}},
-				} {
-					data = append(data, map[string]any{"turnId": tid, "item": item})
-				}
-			}
-
-			if tid == "turn-a" {
-				switch mode {
-				case "repeat":
-					data = []any{map[string]any{"turnId": tid, "item": map[string]any{"id": "first", "type": "agentMessage", "text": "legitimate repeated native ID"}}}
-				case "valid-unsupported":
-					data = []any{map[string]any{"turnId": tid, "item": map[string]any{"id": "sleep", "type": "sleep", "durationMs": 1}}}
-				case "unsupported":
-					data = []any{map[string]any{"turnId": tid, "item": map[string]any{"id": "unsupported", "type": "futureContent", "text": "must not disappear"}}}
-				case "parent":
-					data = []any{map[string]any{"turnId": "wrong-parent", "item": map[string]any{"id": "last", "type": "agentMessage", "text": "wrong scope"}}}
-				case "drift":
-					if passes > 1 {
-						data = []any{map[string]any{"turnId": tid, "item": map[string]any{"id": "last", "type": "agentMessage", "text": "changed within same second"}}}
-					}
-				case "omitted":
-					respond(map[string]any{"data": data})
-					continue
-				case "loop":
-					next = "item/+:again"
-				}
-			}
-			respond(map[string]any{"data": data, "nextCursor": next})
+			panic("only paginated import reads item pages")
 		case "thread/unsubscribe":
 			respond(map[string]any{"status": "unsubscribed"})
 		case "turn/start":
@@ -423,20 +230,5 @@ func main() {
 		default:
 			panic("unexpected method " + v.Method)
 		}
-	}
-}
-
-func waitForHistoryRelease(path string) {
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(path); err == nil {
-			return
-		} else if !os.IsNotExist(err) {
-			panic(err)
-		}
-		if time.Now().After(deadline) {
-			panic("test did not release the native history response")
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }

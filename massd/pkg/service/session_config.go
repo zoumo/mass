@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"reflect"
 	"strings"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -51,10 +50,6 @@ func (s *Service) resolveSessionSpec(run *runBinding, spec runtime.SessionSpec, 
 		spec.Config.PermissionPreset = r.Spec.PermissionPreset
 	}
 	return spec, nil
-}
-
-func sameSessionOverrides(a, b runtime.SessionSpec) bool {
-	return a.DisableNativeEvents == b.DisableNativeEvents && reflect.DeepEqual(a.Config, b.Config) && reflect.DeepEqual(a.Tools, b.Tools) && reflect.DeepEqual(a.MCPServers, b.MCPServers)
 }
 
 // SetSessionConfig updates the original live Session. Native acceptance and

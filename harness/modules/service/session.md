@@ -183,8 +183,8 @@ closeSession 可带可选 `SessionClosePrecondition.resourceVersion`。省略时
 |---|---|
 | 已经 `offline` | 直接返回成功。 |
 | 有当前 SDK Session 句柄，包括 `unknown`、仍在工作或发送输入的 Session | Runtime 将 close 交给底层 SDK。若已确认所属进程意外退出，Runtime 用 SDK 释放证据结算。释放或交付无法确认时保留关闭栅栏和 `closing`，返回脱敏原因。显式重试继续结算同一绑定。 |
-| open、resume 或 load 尚在进行且没有句柄 | 保持 `closing`，接管原操作结果。取得句柄后调用 SDK close；明确证明原操作未产生原生资源时转入 MASS 清理。原操作失败或结果仍未知且无法证明未产生资源时保持 `closing`。不得另起 open 或 resume。 |
-| 接纳时为无句柄的 `unknown`，或原操作已证明未产生原生资源 | 只完成 MASS 清理，终结可归属的未完成 open、resume 和 load 责任，保留已提交的部分事实及真实错误，禁止重放或继续输入。这是无句柄的 `unknown` 可以转为 `offline` 的条件。 |
+| open 或 resume 尚在进行且没有句柄 | 保持 `closing`，接管原操作结果。取得句柄后调用 SDK close；明确证明原操作未产生原生资源时转入 MASS 清理。原操作失败或结果仍未知且无法证明未产生资源时保持 `closing`。不得另起 open 或 resume。 |
+| 接纳时为无句柄的 `unknown`，或原操作已证明未产生原生资源 | 只完成 MASS 清理，终结可归属的未完成 open 或 resume 责任，保留已提交的部分事实及真实错误，禁止重放或继续输入。这是无句柄的 `unknown` 可以转为 `offline` 的条件。旧版未完成加载的持久证据不因此变成成功。 |
 | 已确认 SDK close 成功，或已证明无需 SDK 目标 | 继续未完成的 MASS 清理，即使句柄已释放也可重试。 |
 | 已有 native close 尝试，结果未确认且没有可调用句柄 | 返回错误并保持 `closing`。 |
 

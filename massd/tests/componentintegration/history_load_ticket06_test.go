@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func ticket06ServiceWithPeer(t *testing.T, bin, mode string, extraEnv ...map[str
 func codexImport(t *testing.T, svc *service.Service, cwd, name string) (resource.Session, error) {
 	t.Helper()
 	return svc.ImportSession(fixture.Context(t), resource.Metadata{Namespace: "one", Name: name},
-		resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}, "native-thread")
+		resource.SessionSpec{RuntimeRef: "agent", Cwd: cwd}, "native-thread")
 }
 
 func requireReadOnlyCodexCalls(t *testing.T, evidence string) []fixture.NativeCall {
@@ -134,7 +135,7 @@ func TestCodexImportPreservesPagedFactOrderAndRepeatedNativeIDs(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, tail.Events, 1)
 			require.Empty(t, tail.Next)
-			facts := append(page.Events, tail.Events...)
+			facts := slices.Concat(page.Events, tail.Events)
 			var ids, parents []any
 			for _, fact := range facts {
 				source := importSource(t, fact)
@@ -222,7 +223,7 @@ func TestCodexImportRetainsToolEvidenceAndFiveContentKinds(t *testing.T) {
 	})
 	t.Run("empty-is-present", func(t *testing.T) {
 		require.NotNil(t, results["empty-output"].RawOutput)
-		require.Equal(t, "", *results["empty-output"].RawOutput)
+		require.Empty(t, *results["empty-output"].RawOutput)
 	})
 	t.Run("truncation-is-preserved", func(t *testing.T) {
 		require.NotNil(t, results["truncated-output"].RawOutput)

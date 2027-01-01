@@ -309,18 +309,6 @@ func (m *gatedMeta) GetSession(ref resource.SessionRef) (resource.Session, error
 	return m.MetaStore.GetSession(ref)
 }
 
-type failHistoryCleanupMeta struct {
-	metastore.MetaStore
-	remaining atomic.Int32
-}
-
-func (m *failHistoryCleanupMeta) UpdateSession(r resource.Session) (resource.Session, error) {
-	if r.Status.HistoryLoad != nil && r.Status.HistoryLoad.CleanupCompleted && m.remaining.Add(-1) >= 0 {
-		return resource.Session{}, errors.New("injected history cleanup status failure")
-	}
-	return m.MetaStore.UpdateSession(r)
-}
-
 func newCloseFixtureWithState(t *testing.T, state events.SessionState) *closeFixture {
 	t.Helper()
 	projection := new(gatedMeta)

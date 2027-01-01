@@ -99,7 +99,7 @@ func TestImportTelemetrySettlesOnce(t *testing.T) {
 			ctx, parent := telemetry.traces.Tracer("test").Start(t.Context(), "client")
 			defer parent.End()
 			_, err := svc.ImportSession(ctx, resource.Metadata{Namespace: "one", Name: "imported"},
-				resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}, "native-import")
+				resource.SessionSpec{RuntimeRef: "agent", Cwd: "/remote"}, "native-import")
 			require.Equal(t, status == "success", err == nil)
 			spans := telemetry.spans("mass.session.import")
 			require.Len(t, spans, 1)

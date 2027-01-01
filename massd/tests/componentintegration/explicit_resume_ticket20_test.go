@@ -521,7 +521,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 
 			ticket20Open(t, f, true)
 			saved, err := f.svc.ImportSession(fixture.Context(t), resource.Metadata{Namespace: "default", Name: "imported"},
-				resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: f.work}}, f.nativeID)
+				resource.SessionSpec{RuntimeRef: "agent", Cwd: f.work}, f.nativeID)
 			require.NoError(t, err)
 			require.Equal(t, f.nativeID, saved.Status.NativeID)
 			require.NotEqual(t, f.ref.SessionID, saved.Status.SessionID)
