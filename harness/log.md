@@ -2,6 +2,7 @@
 
 ## 2027-01-02
 
+- [Core 批次结算](modules/service/session.md#输入身份与证据)：匹配的成功 Prompt 响应可证明写出，不由此推断接纳。自动恢复复用原 Prompt ID；经 Operator 授权的重新派发使用新 ID。不变更 MASS wire 或持久格式。
 - [TypeSpec v0.3.66](typespec/README.md)：移除 Runtime 的生命周期输入校验接口及 Go 组合首问入口，创建与恢复不校验或提交 Prompt。保留独立 Prompt 回执、凭据轮换和旧输入账本读取；不改变 v7 wire 或存储格式。
 - [Core HTTP 投影](bindings/jsonrpc.md#v7-列表历史与订阅)：观察事件以结构化 `sessionRef` 表示稳定身份，保留原始 Agent 来源且不回填。Core 和 Web 保留 Prompt、Cancel、Answer 错误中的已有三态回执。不变更 MASS wire 或握手。
 

@@ -5,7 +5,9 @@ separate dispatch submits the event to its current SessionBinding. If Core
 loses the MASS response or exits before saving it, native effects may already
 have occurred. The Core transaction cannot include those effects.
 
-Core marks delivery `sent` only after acceptance evidence. Unsettled events
+Core marks delivery `sent` only after confirmed sending. For Prompt, this
+requires a matching successful result with complete write evidence and no
+explicit rejection; acceptance and execution may remain unknown. Unsettled events
 retain their IDs and can replay to the same verified Session when normal
 admission permits it. The receiving role can deduplicate by `event_id`.
 Resuming or replaying still carries the risk of repeated native effects.

@@ -50,8 +50,8 @@ func (a eventAttempt) approvedContextRetry(b sessionpkg.SessionBinding, item int
 }
 
 func (a eventAttempt) recoverablePrompt(b sessionpkg.SessionBinding) string {
-	if a.Method != "start_or_steer" || a.DeferredBy != "" || a.InputHash == "" ||
-		a.ErrorReason == "prompt_acceptance_unconfirmed" ||
+	if a.Method != "start_or_steer" || a.RetryApproved || a.DeferredBy != "" || a.InputHash == "" ||
+		a.ErrorReason == "prompt_acceptance_unconfirmed" || a.ErrorReason == promptSendUnconfirmed ||
 		a.BindingGeneration <= 0 || !a.belongsTo(b) || a.StartEventID != b.StartEventID {
 		return ""
 	}
