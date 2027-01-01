@@ -12,8 +12,10 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testenv"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
@@ -61,26 +63,25 @@ func TestTestenvRuntimeSockets(t *testing.T) {
 	refs := map[string]string{"issue": config.Sessions.Issue.RuntimeRef, "ticket": config.Sessions.Ticket.Templates[0].RuntimeRef}
 	publicIDs := make(map[string]string, len(refs))
 	for role, ref := range refs {
-		var session resource.Session
-		require.NoError(t, rpc.CreateSession(ctx, resource.Session{
+		var session rpcwire.SessionV7
+		require.NoError(t, rpcfixture.SaveResult(&session)(rpc.CreateSessionV7(ctx, resource.Session{
 			Metadata: resource.Metadata{Namespace: env.Namespace, Name: role},
 			Spec:     resource.SessionSpec{RuntimeRef: ref, SessionSpec: runtime.SessionSpec{Cwd: env.Root}},
-		}, &session))
-		require.Equal(t, role+"-peer", session.Status.NativeID)
-		require.NotEmpty(t, session.Status.SessionID)
-		require.NotEqual(t, session.Status.NativeID, session.Status.SessionID)
-		publicIDs[role] = session.Status.SessionID
-		require.Equal(t, ref, session.Spec.RuntimeRef)
+		})))
+		require.Equal(t, role+"-peer", session.Status.Agent.SessionID)
+		require.Equal(t, env.Namespace+"/"+role, session.Metadata.Namespace+"/"+session.Metadata.Name)
+		publicIDs[role] = session.Status.Agent.SessionID
+		require.Equal(t, ref, session.Spec.RuntimeRef.Name)
 	}
 	env.StopSupervisor()
 	requireCoreReaped(t, status.Core)
 	require.NoFileExists(t, sentinel+".launched")
 	for role, path := range map[string]string{"issue": issue, "ticket": ticket} {
-		var session resource.Session
-		require.NoError(t, rpc.GetSession(ctx, resource.SessionRef{Namespace: env.Namespace, Name: role}, &session))
-		require.Equal(t, publicIDs[role], session.Status.SessionID)
-		require.Equal(t, role+"-peer", session.Status.NativeID)
-		require.Equal(t, refs[role], session.Spec.RuntimeRef)
+		var session rpcwire.SessionV7
+		require.NoError(t, rpcfixture.SaveResult(&session)(rpc.GetSessionV7(ctx, resource.SessionRef{Namespace: env.Namespace, Name: role})))
+		require.Equal(t, publicIDs[role], session.Status.Agent.SessionID)
+		require.Equal(t, role+"-peer", session.Status.Agent.SessionID)
+		require.Equal(t, refs[role], session.Spec.RuntimeRef.Name)
 		dialer := websocket.Dialer{HandshakeTimeout: time.Second, NetDialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", path)
 		}}

@@ -160,17 +160,6 @@ model SessionSpec extends Execution.RuntimeSessionSpec {
 model SessionCreate {
   metadata: ObjectMetadata;
   spec: SessionSpec;
-
-  /** 仅本次 create 使用；省略则不发送输入，显式空输入拒绝。不得持久为恢复配置。 */
-  initialInput?: SessionInput;
-}
-
-/** 持久 Session 身份与可选的本次输入证据；receipt 不属于资源。 */
-model SessionCreated extends Session {
-  initialInputReceipt?: InputReceipt;
-
-  /** Session 提交后发生的输入错误不撤销创建。 */
-  initialInputError?: OperationError;
 }
 
 model CredentialBinding {
@@ -183,7 +172,6 @@ model CredentialBinding {
 
 /** 新绑定代次必须递增，目标文件由会话地址和绑定推导。 */
 model CredentialRotation {
-  sessionUid: string;
   resourceVersion: string;
   previousPath: string;
   previous: CredentialBinding;
@@ -191,11 +179,8 @@ model CredentialRotation {
 }
 
 model SessionResume {
-  /** 仅离线且按 sessionId 调用。与 systemPrompt、prompt 互斥，原子持久化授权文件引用。 */
+  /** 仅离线且按永久名称调用。与 systemPrompt 互斥，原子持久化授权文件引用。 */
   credentialRotation?: CredentialRotation;
-
-  /** 省略为零输入，不持久或重放。 */
-  prompt?: SessionInput;
 
   /** 仅实际打开者覆盖本次追加系统指令，复用在线运行时忽略。省略使用保存值，空字符串清空本次恢复的追加值。 */
   systemPrompt?: string;
@@ -211,65 +196,18 @@ model SessionHandoffTarget {
   effort?: string;
 }
 
-model SessionHandoff {
-  target: SessionHandoffTarget;
-
-  /** 默认选择有权限的历史文本；true 表示不补入目标首问。 */
-  withoutHistory?: boolean;
-
-  /** 目标提交后仅向确认的附着和配置发送；省略不发问。 */
-  prompt?: SessionInput;
-}
-
-/** 已恢复或已切换后的输入证据；部分结果保留已知字段。 */
-model SessionPromptReceipt extends OmitProperties<
-  InputReceipt,
-  "submission" | "result"
-> {
-  submission?: InputReceipt.submission;
-  result?: InputReceipt.result;
-}
-
 model SessionWarning {
   code: "history_unavailable" | "source_cleanup_unconfirmed";
   message: string;
 }
 
-/** 实际原生身份验证和绑定提交后才公开；快照不证明返回时仍是当前路由。 */
-model SessionTransition {
+/** 已提交的新目标快照与可选警告；快照不证明当前路由未再变化。 */
+model SessionHandoffResult {
   session: Session;
-  promptReceipt?: SessionPromptReceipt;
-
-  /** 操作已成但输入失败或结果未知；操作失败走外层错误。 */
-  promptError?: OperationError;
-
   warnings?: SessionWarning[];
 }
 
-/** 恢复已知原生会话并加载历史到新空目标；不发送业务输入。 */
-model SessionLoad {
-  /** 保存为新目标的初始显式配置，直接传入同一原生恢复连接。 */
-  config?: InitialSessionConfig;
-
-  /** 持久保存原文开关并用于本次及后续恢复。省略或 false 时开启。 */
-  disableNativeEvents?: boolean;
-
-  metadata: ObjectMetadata;
-  runtimeRef: string;
-  cwd: string;
-
-  /** 待原生验证的已知原生 ID。结果中的 session.status.sessionId 是新分配的 S。 */
-  sessionId: string;
-
-  /** 本次 load 对 Runtime 工具默认值的显式覆盖；作为新 Session 的显式值持久保存，
-   * 不复制合并后的 Runtime 默认值。 */
-  tools?: AgentSDK.ToolOptions;
-
-  /** 本次 load 对 Runtime MCP 默认值的显式覆盖；同名 server 替换默认项，
-   * 新名称追加，空列表表示没有覆盖项；仅显式项写入新 Session spec。 */
-  mcpServers?: Execution.MCPServer[];
-}
-
+/** 仅为升级读取旧持久记录，不是公共进度状态。 */
 model HistoryLoadStatus {
   loadId: string;
   phase:
@@ -294,11 +232,6 @@ model HistoryLoadStatus {
 
   lastCommittedEventId?: string;
   error?: OperationError;
-}
-
-model SessionLoadAccepted {
-  session: Session;
-  loadId: string;
 }
 
 /** Session 归档范围与运行状态分别筛选。 */

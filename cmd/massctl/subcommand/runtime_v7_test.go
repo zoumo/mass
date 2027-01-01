@@ -68,7 +68,7 @@ func TestRuntimeV7CLIRequests(t *testing.T) {
 	} {
 		var out, diagnostics bytes.Buffer
 		argv := append([]string{"--url", "ws" + strings.TrimPrefix(peer.URL, "http"), "--output", "json", "runtime"}, args...)
-		require.Zero(t, (&options{v7: true}).run(t.Context(), argv, nil, &out, &diagnostics), "%s: %s", args[0], diagnostics.String())
+		require.Zero(t, (&options{}).run(t.Context(), argv, nil, &out, &diagnostics), "%s: %s", args[0], diagnostics.String())
 		if args[0] == "list" {
 			require.JSONEq(t, `{"items":[],"next":"fixture-next"}`, out.String())
 		}

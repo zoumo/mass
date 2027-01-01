@@ -224,10 +224,9 @@ type SessionHandoffTarget struct {
 	Effort     string `json:"effort,omitempty"`
 }
 
-type SessionHandoff struct {
-	Target         SessionHandoffTarget `json:"target"`
-	WithoutHistory bool                 `json:"withoutHistory,omitempty"`
-	Prompt         *runtime.Input       `json:"prompt,omitempty"`
+type SessionHandoffResult struct {
+	Session  Session
+	Warnings []SessionWarning
 }
 
 const ManagedBindingAnnotation = "superagent.mass/binding-id"
@@ -301,7 +300,7 @@ const (
 	SessionWarningSourceCleanupUnconfirmed = "source_cleanup_unconfirmed"
 )
 
-// SessionTransition is the resume or handoff outcome, not a durable resource.
+// SessionTransition is the legacy combined resume outcome, not a durable resource.
 type SessionTransition struct {
 	Session       `json:"session"`
 	PromptReceipt *runtime.InputReceipt   `json:"promptReceipt,omitempty"`

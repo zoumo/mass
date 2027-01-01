@@ -13,6 +13,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -34,12 +35,12 @@ func ticket12ColdLoadHTTP(t *testing.T, mode string) {
 	server := httptest.NewServer(h)
 	defer server.Close()
 	c := fixture.NewRPCClient(t, server.URL, "")
-	var accepted resource.SessionLoadAccepted
-	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "cold"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"}, &accepted))
+	accepted, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "cold"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"})
+	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	var loaded resource.Session
 	require.Eventually(t, func() bool {
-		return c.GetSession(fixture.Context(t), ref, &loaded) == nil && (loaded.Status.HistoryLoad.Phase == "completed" || loaded.Status.HistoryLoad.Phase == "failed")
+		return fixture.SaveResult(&loaded)(svc.GetSession(ref)) == nil && (loaded.Status.HistoryLoad.Phase == "completed" || loaded.Status.HistoryLoad.Phase == "failed")
 	}, 5*time.Second, time.Millisecond)
 	require.Equal(t, "completed", loaded.Status.HistoryLoad.Phase, "%+v", loaded.Status.HistoryLoad)
 	require.True(t, loaded.Status.HistoryLoad.NativeVerified)
@@ -47,11 +48,11 @@ func ticket12ColdLoadHTTP(t *testing.T, mode string) {
 	require.True(t, loaded.Status.HistoryLoad.NativeCompleted)
 	require.True(t, loaded.Status.HistoryLoad.DeliveryCompleted)
 	require.False(t, loaded.Status.HistoryLoad.CleanupCompleted, "successful load retains the connection")
-	first := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 2}, loaded.Status.HistoryLoad.LastCommittedEventID)
+	first := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{Limit: 2}, loaded.Status.HistoryLoad.LastCommittedEventID)
 	var last store.HistoryPage
 	require.Len(t, first.Events, 2)
 	require.NotEmpty(t, first.Next)
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{After: first.Next}, &last))
+	require.NoError(t, fixture.SaveResult(&last)(svc.ListHistoryEvents(ref, store.HistoryQuery{After: first.Next})))
 	require.Len(t, last.Events, 1)
 	require.Empty(t, last.Next)
 	require.Equal(t, "first", first.Events[0].Replay.NativeRecordID)
@@ -62,12 +63,12 @@ func ticket12ColdLoadHTTP(t *testing.T, mode string) {
 	require.Equal(t, "last", last.Events[0].Replay.NativeRecordID)
 	require.Equal(t, events.Text("saved last"), last.Events[0].Payload().(events.AgentMessage).Content[0])
 	require.Equal(t, "turn/+:next", last.Events[0].Meta["pagination"].(map[string]any)["turnCursor"])
-	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue cold thread")}}).WithID(), &receipt))
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: loaded.Status.NativeID}, (runtime.Input{Content: []events.ContentBlock{events.Text("continue cold thread")}}).WithID(), nil)))
 	require.Equal(t, "continued", receipt.Submission)
 	var live store.HistoryPage
 	require.Eventually(t, func() bool {
-		return c.History(fixture.Context(t), ref, store.HistoryQuery{}, &live) == nil && len(live.Events) == 4
+		return fixture.SaveResult(&live)(svc.ListHistoryEvents(ref, store.HistoryQuery{})) == nil && len(live.Events) == 4
 	}, 5*time.Second, time.Millisecond)
 	require.Nil(t, live.Events[3].Replay)
 	require.Equal(t, events.Text("same resumed connection"), live.Events[3].Payload().(events.AgentMessage).Content[0])

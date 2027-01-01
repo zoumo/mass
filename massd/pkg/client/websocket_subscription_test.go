@@ -25,6 +25,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 type clientSubscriptionAPI struct {
@@ -58,7 +59,8 @@ func (a *clientSubscriptionAPI) SubscribeEvents(resource.SessionRef) (*service.S
 func (*clientSubscriptionAPI) GetSession(resource.SessionRef) (resource.Session, error) {
 	return resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "observed"},
-		Status:   resource.SessionStatus{SessionID: "observed", State: events.Idle},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
+		Status:   resource.SessionStatus{SessionID: "observed", NativeID: "observed", State: events.Idle},
 	}, nil
 }
 
@@ -127,17 +129,15 @@ func nextClientSubscription(t *testing.T, subscription *client.Subscription) eve
 	return event
 }
 
-func TestClientChatSubscriptionCompatibility(t *testing.T) {
+func TestClientChatSubscriptionV7(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		firstCode  int64
-		retry      bool
 		lastCode   int64
 		closeEarly bool
 	}{
 		{name: "current server"},
-		{name: "legacy server", firstCode: rpc2.CodeInvalidParams, retry: true},
-		{name: "retry rejected", firstCode: rpc2.CodeInvalidParams, retry: true, lastCode: rpc2.CodeInvalidParams},
+		{name: "invalid parameters are not retried", firstCode: rpc2.CodeInvalidParams, lastCode: rpc2.CodeInvalidParams},
 		{name: "other RPC error", firstCode: rpc2.CodeMethodNotFound, lastCode: rpc2.CodeMethodNotFound},
 		{name: "close before consuming", closeEarly: true},
 	} {
@@ -145,7 +145,7 @@ func TestClientChatSubscriptionCompatibility(t *testing.T) {
 			live := []events.SessionEvent{clientSubscriptionEvent(t, "first event"), clientSubscriptionEvent(t, "second event")}
 			notifications := make([][]byte, 0, len(live))
 			for _, event := range live {
-				eventJSON, err := json.Marshal(event)
+				eventJSON, err := json.Marshal(rpcwire.ObservedEvent{SessionEvent: event})
 				require.NoError(t, err)
 				notifications = append(notifications, fmt.Appendf(nil,
 					`{"jsonrpc":"2.0","method":"session/event","params":{"subscriptionId":"1","event":%s}}`, eventJSON))
@@ -177,9 +177,6 @@ func TestClientChatSubscriptionCompatibility(t *testing.T) {
 				if !reply(result(tc.firstCode)) {
 					return
 				}
-				if tc.retry && !reply(result(tc.lastCode)) {
-					return
-				}
 				if tc.lastCode == 0 {
 					for _, notification := range notifications {
 						if conn.WriteMessage(websocket.TextMessage, notification) != nil {
@@ -198,7 +195,7 @@ func TestClientChatSubscriptionCompatibility(t *testing.T) {
 			defer func() { require.NoError(t, c.Close()) }()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			sub, err := c.SubscribeChat(ctx, resource.SessionRef{SessionID: "observed"})
+			sub, err := c.SubscribeChat(ctx, resource.SessionRef{NativeID: "observed"})
 			if tc.lastCode == 0 {
 				require.NoError(t, err)
 				select {
@@ -233,10 +230,7 @@ func TestClientChatSubscriptionCompatibility(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("WebSocket peer did not finish")
 			}
-			expected := []string{`{"session":{"sessionId":"observed"},"pendingInteractions":true}`}
-			if tc.retry {
-				expected = append(expected, `{"session":{"sessionId":"observed"}}`)
-			}
+			expected := []string{`{"sessionRef":{"sessionId":"observed"},"pendingInteractions":true}`}
 			require.Len(t, received, 1+len(expected))
 			require.Equal(t, "initialize", received[0].Method)
 			for i, params := range expected {
@@ -257,10 +251,10 @@ func TestClientSubscriptionConnectionsAndOwnership(t *testing.T) {
 
 	var initializeResult initialized
 	require.NoError(t, wsClient.Initialize(t.Context(), nil, &initializeResult))
-	first, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+	first, err := wsClient.Subscribe(t.Context(), resource.SessionRef{NativeID: "observed"})
 	require.NoError(t, err)
 	fixture.api.setPrePublish()
-	second, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+	second, err := wsClient.Subscribe(t.Context(), resource.SessionRef{NativeID: "observed"})
 	require.NoError(t, err)
 	require.NotSame(t, first, second)
 	require.Equal(t, prePublished.EventID, nextClientSubscription(t, first).EventID)
@@ -276,9 +270,9 @@ func TestClientSubscriptionConnectionsAndOwnership(t *testing.T) {
 	require.NoError(t, fixture.broadcast.Publish(after))
 	require.Equal(t, after.EventID, nextClientSubscription(t, second).EventID)
 
-	var session resource.Session
-	require.NoError(t, wsClient.GetSession(t.Context(), resource.SessionRef{SessionID: "observed"}, &session))
-	require.Equal(t, "observed", session.Status.SessionID)
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(wsClient.GetSessionV7(t.Context(), resource.SessionRef{NativeID: "observed"})))
+	require.Equal(t, "observed", session.Status.Agent.SessionID)
 
 	require.NoError(t, wsClient.Close())
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -313,7 +307,7 @@ func TestClientSubscriptionPreservesNativeJSONValues(t *testing.T) {
 
 				wsClient := newTestClient(t, websocketURL(fixture.http), "test-token")
 				t.Cleanup(func() { _ = wsClient.Close() })
-				sub, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+				sub, err := wsClient.Subscribe(t.Context(), resource.SessionRef{NativeID: "observed"})
 				require.NoError(t, err)
 				got := nextClientSubscription(t, sub)
 				require.Equal(t, event.EventID, got.EventID)
@@ -337,7 +331,7 @@ func TestClientSubscriptionNaturalTermination(t *testing.T) {
 	fixture := newClientSubscriptionFixture(t)
 	wsClient := newTestClient(t, websocketURL(fixture.http), "test-token")
 	t.Cleanup(func() { _ = wsClient.Close() })
-	subscription, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+	subscription, err := wsClient.Subscribe(t.Context(), resource.SessionRef{NativeID: "observed"})
 	require.NoError(t, err)
 
 	require.NoError(t, fixture.broadcast.Close())
@@ -353,7 +347,7 @@ func TestClientSubscriptionLocalOverflowFailsObservation(t *testing.T) {
 	wsClient, err := client.New(websocketURL(fixture.http), "test-token", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 1})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = wsClient.Close() })
-	subscription, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+	subscription, err := wsClient.Subscribe(t.Context(), resource.SessionRef{NativeID: "observed"})
 	require.NoError(t, err)
 
 	for range 2 {
@@ -394,7 +388,7 @@ func TestClientBusinessSubscriptionPreservesBusinessOverflow(t *testing.T) {
 		business = append(business, clientSubscriptionEvent(t, "business flood"))
 	}
 	fixture.api.setPrePublish(append([]events.SessionEvent{native}, business...)...)
-	sub, err := c.SubscribeBusiness(t.Context(), resource.SessionRef{SessionID: "observed"})
+	sub, err := c.SubscribeBusiness(t.Context(), resource.SessionRef{NativeID: "observed"})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return sub.Err() != nil }, 5*time.Second, 10*time.Millisecond)
 	for _, want := range business[:capacity] {
@@ -443,7 +437,7 @@ func TestClientSubscriptionEOFWithoutClosedIsAbnormal(t *testing.T) {
 	})
 	wsClient := newTestClient(t, websocketURL(httpServer), "")
 	t.Cleanup(func() { _ = wsClient.Close() })
-	subscription, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+	subscription, err := wsClient.Subscribe(t.Context(), resource.SessionRef{NativeID: "observed"})
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -485,7 +479,7 @@ func TestClientSubscriptionRejectsMalformedNotification(t *testing.T) {
 	})
 	wsClient := newTestClient(t, websocketURL(httpServer), "")
 	t.Cleanup(func() { _ = wsClient.Close() })
-	subscription, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+	subscription, err := wsClient.Subscribe(t.Context(), resource.SessionRef{NativeID: "observed"})
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -500,7 +494,7 @@ func TestInProcessSlowSubscriptionDoesNotCloseOtherConnections(t *testing.T) {
 	c, err := client.NewInProcess(fixture.transport.Connect, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 1})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
-	ref := resource.SessionRef{SessionID: "observed"}
+	ref := resource.SessionRef{NativeID: "observed"}
 	slow, err := c.Subscribe(t.Context(), ref)
 	require.NoError(t, err)
 	fast, err := c.Subscribe(t.Context(), ref)
@@ -514,15 +508,15 @@ func TestInProcessSlowSubscriptionDoesNotCloseOtherConnections(t *testing.T) {
 	var operation *runtime.OperationError
 	require.ErrorAs(t, slow.Err(), &operation)
 	require.Equal(t, "slow_subscriber", operation.Reason)
-	var found resource.Session
-	require.NoError(t, c.GetSession(t.Context(), ref, &found))
-	require.Equal(t, ref.SessionID, found.Status.SessionID)
+	var found rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&found)(c.GetSessionV7(t.Context(), ref)))
+	require.Equal(t, ref.NativeID, found.Status.Agent.SessionID)
 	require.NoError(t, fast.Close())
-	require.NoError(t, c.GetSession(t.Context(), ref, &found))
+	require.NoError(t, rpcfixture.SaveResult(&found)(c.GetSessionV7(t.Context(), ref)))
 }
 
 func TestInProcessSlowChatSubscriptionTimesOutWithoutClosingOtherConnections(t *testing.T) {
-	svc, _, _ := newTypedSessionService(t)
+	svc, _, stores := newTypedSessionService(t)
 	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))
 	require.NoError(t, err)
 	t.Cleanup(endpoint.Shutdown)
@@ -534,24 +528,26 @@ func TestInProcessSlowChatSubscriptionTimesOutWithoutClosingOtherConnections(t *
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	var session resource.Session
-	require.NoError(t, c.CreateSession(ctx, resource.Session{
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(c.CreateSessionV7(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "observed"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-	}, &session))
-	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	})))
+	ref := resource.SessionRef{NativeID: session.Status.Agent.SessionID}
 	slow, err := c.SubscribeChat(ctx, ref)
 	require.NoError(t, err)
 	fast, err := c.SubscribeChat(ctx, ref)
 	require.NoError(t, err)
 	broadcast, err := svc.EventBroadcast(ref)
 	require.NoError(t, err)
+	stored, err := stores.Meta.GetSession(ref)
+	require.NoError(t, err)
 	publish := func(text string) string {
 		t.Helper()
 		id := uuid.NewString()
 		event, err := events.NewEvent(events.EventBase{
 			EventID: id, ItemID: id, Time: time.Now().UTC(),
-			Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name, SessionID: ref.SessionID,
+			Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name, SessionID: stored.Metadata.UID,
 		}, events.MessageChunk{MessageID: id, Content: []events.ContentBlock{events.Text(text)}}, events.Source{})
 		require.NoError(t, err)
 		require.NoError(t, broadcast.Publish(event))
@@ -562,9 +558,9 @@ func TestInProcessSlowChatSubscriptionTimesOutWithoutClosingOtherConnections(t *
 	filled := time.Now()
 	second := publish("second event waits for space")
 	require.Equal(t, second, nextClientSubscription(t, fast).EventID)
-	var found resource.Session
-	require.NoError(t, c.GetSession(ctx, ref, &found))
-	require.Equal(t, ref.SessionID, found.Status.SessionID)
+	var found rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&found)(c.GetSessionV7(ctx, ref)))
+	require.Equal(t, ref.NativeID, found.Status.Agent.SessionID)
 
 	require.Eventually(t, func() bool { return slow.Err() != nil }, 5*time.Second, 5*time.Millisecond)
 	require.GreaterOrEqual(t, time.Since(filled), queueWait)
@@ -576,7 +572,7 @@ func TestInProcessSlowChatSubscriptionTimesOutWithoutClosingOtherConnections(t *
 	require.Equal(t, "slow_subscriber", operation.Reason)
 	third := publish("healthy observer continues after timeout")
 	require.Equal(t, third, nextClientSubscription(t, fast).EventID)
-	require.NoError(t, c.GetSession(ctx, ref, &found))
+	require.NoError(t, rpcfixture.SaveResult(&found)(c.GetSessionV7(ctx, ref)))
 	require.Equal(t, session.Status.State, found.Status.State)
 }
 
@@ -595,7 +591,7 @@ func TestUnsubscribePreservesOrderedTail(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, c.Close()) })
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			sub, err := c.SubscribeBusiness(ctx, resource.SessionRef{SessionID: "observed"})
+			sub, err := c.SubscribeBusiness(ctx, resource.SessionRef{NativeID: "observed"})
 			require.NoError(t, err)
 			tail := []events.SessionEvent{clientSubscriptionEvent(t, "first"), clientSubscriptionEvent(t, "second")}
 			for _, event := range tail {
@@ -660,7 +656,7 @@ func TestUnsubscribeRequiresServerClosure(t *testing.T) {
 			})
 			c := newTestClient(t, websocketURL(server), "")
 			t.Cleanup(func() { require.NoError(t, c.Close()) })
-			sub, err := c.SubscribeBusiness(t.Context(), resource.SessionRef{SessionID: "observed"})
+			sub, err := c.SubscribeBusiness(t.Context(), resource.SessionRef{NativeID: "observed"})
 			require.NoError(t, err)
 			timeout := 3 * time.Second
 			if mode == "timeout" {

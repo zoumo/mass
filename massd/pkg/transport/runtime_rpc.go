@@ -1,7 +1,6 @@
 package transport
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,157 +9,11 @@ import (
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
-	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 var errInvalidRPCParams = errors.New("invalid JSON-RPC params")
 
 type rpcCall func(context.Context) (any, error)
-
-type runtimeCreateRPCParams struct {
-	Input *runtimeCreateRPC `json:"input"`
-}
-type runtimeCreateRPC struct {
-	Metadata json.RawMessage       `json:"metadata"`
-	Spec     *resource.RuntimeSpec `json:"spec"`
-}
-type runtimeRefRPCParams struct {
-	RuntimeRef *string `json:"runtimeRef"`
-}
-type runtimeUpdateRPCParams struct {
-	RuntimeRef *string               `json:"runtimeRef"`
-	Spec       *resource.RuntimeSpec `json:"spec"`
-}
-type runtimeListRPCParams struct {
-	Query json.RawMessage `json:"query"`
-}
-
-func (c *rpcConnection) prepareRuntimeCall(method string, raw *json.RawMessage) (rpcCall, bool, error) {
-	switch method {
-	case "runtime/create":
-		var params runtimeCreateRPCParams
-		if err := decodeRPCParams(raw, &params); err != nil || params.Input == nil || len(params.Input.Metadata) == 0 || params.Input.Spec == nil {
-			return nil, true, errInvalidRPCParams
-		}
-		input := params.Input
-		metadata, err := decodeObjectMetadata(input.Metadata)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(context.Context) (any, error) {
-			return c.api.CreateRuntime(resource.Runtime{
-				Metadata: metadata,
-				Spec:     *input.Spec,
-			})
-		}, true, nil
-
-	case "runtime/get":
-		ref, err := decodeRuntimeRef(raw)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(context.Context) (any, error) { return c.api.GetRuntime(ref) }, true, nil
-
-	case "runtime/list":
-		query, err := decodeRuntimeQuery(raw)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(context.Context) (any, error) { return c.api.ListRuntimes(query) }, true, nil
-
-	case "runtime/update":
-		var params runtimeUpdateRPCParams
-		if err := decodeRPCParams(raw, &params); err != nil || params.RuntimeRef == nil || params.Spec == nil {
-			return nil, true, errInvalidRPCParams
-		}
-		ref, spec := *params.RuntimeRef, *params.Spec
-		return func(context.Context) (any, error) { return c.api.UpdateRuntime(ref, spec) }, true, nil
-
-	case "runtime/start":
-		ref, err := decodeRuntimeRef(raw)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(ctx context.Context) (any, error) {
-			return c.api.StartRuntime(ctx, ref)
-		}, true, nil
-
-	case "runtime/listModels":
-		var params struct {
-			RuntimeRef *string         `json:"runtimeRef"`
-			Refresh    json.RawMessage `json:"refresh"`
-		}
-		if err := decodeRPCParams(raw, &params); err != nil || params.RuntimeRef == nil {
-			return nil, true, errInvalidRPCParams
-		}
-		refresh, err := decodeOptionalValue[bool](params.Refresh)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(ctx context.Context) (any, error) {
-			return c.api.ListRuntimeModels(ctx, *params.RuntimeRef, refresh != nil && *refresh)
-		}, true, nil
-
-	case "runtime/stop":
-		ref, err := decodeRuntimeRef(raw)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(ctx context.Context) (any, error) {
-			return c.api.StopRuntime(ctx, ref)
-		}, true, nil
-
-	case "runtime/delete":
-		ref, err := decodeRuntimeRef(raw)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(context.Context) (any, error) { return nil, c.api.DeleteRuntime(ref) }, true, nil
-
-	default:
-		return nil, false, nil
-	}
-}
-
-func decodeRPCParams(raw *json.RawMessage, out any) error {
-	if raw == nil {
-		return errInvalidRPCParams
-	}
-	data := bytes.TrimSpace(*raw)
-	if len(data) == 0 || data[0] != '{' || rpcwire.DecodeStrict(data, out) != nil {
-		return errInvalidRPCParams
-	}
-	return nil
-}
-
-func decodeRuntimeRef(raw *json.RawMessage) (string, error) {
-	var params runtimeRefRPCParams
-	if err := decodeRPCParams(raw, &params); err != nil || params.RuntimeRef == nil {
-		return "", errInvalidRPCParams
-	}
-	return *params.RuntimeRef, nil
-}
-
-func decodeRuntimeQuery(raw *json.RawMessage) (resource.RuntimeQuery, error) {
-	var params runtimeListRPCParams
-	if raw != nil {
-		if err := decodeRPCParams(raw, &params); err != nil {
-			return resource.RuntimeQuery{}, err
-		}
-	}
-	var query resource.RuntimeQuery
-	if len(params.Query) == 0 {
-		return query, nil
-	}
-	if bytes.Equal(bytes.TrimSpace(params.Query), []byte("null")) {
-		return query, errInvalidRPCParams
-	}
-	if rpcwire.DecodeStrict(params.Query, &query) != nil {
-		return query, errInvalidRPCParams
-	}
-	return query, nil
-}
 
 func (c *rpcConnection) dispatchCall(ctx context.Context, conn *rpc2.Conn, req *rpc2.Request, call rpcCall) {
 	if c.api == nil {
@@ -175,11 +28,9 @@ func (c *rpcConnection) dispatchCall(ctx context.Context, conn *rpc2.Conn, req *
 			if value.PromptID != "" {
 				receipt = value
 			}
-		case rpcwire.InjectReceipt, rpcwire.AnswerReceipt, rpcwire.CancelReceipt, runtime.CancelReceipt, runtime.InjectReceipt:
+		case rpcwire.InjectReceipt, rpcwire.AnswerReceipt, rpcwire.CancelReceipt:
 			receipt = value
 		case rpcwire.ConfigUpdatedV7:
-			receipt = value.Receipt
-		case resource.ConfigUpdated:
 			receipt = value.Receipt
 		}
 		if receipt != nil {

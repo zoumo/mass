@@ -34,9 +34,10 @@ func TestRPCInjectEvidenceAndError(t *testing.T) {
 		evidence runtime.Acceptance
 		code     string
 	}{
-		{"unknown_fields_absent", runtime.Acceptance{}, ""},
-		{"not_applied", runtime.Acceptance{Sent: runtime.Bool(false), NativeAccepted: runtime.Bool(false), NativeRecorded: runtime.Bool(false)}, ""},
-		{"unknown", runtime.Acceptance{Sent: runtime.Bool(true)}, "outcome_unknown"},
+		{"unknown_fields_explicit", runtime.Acceptance{}, "outcome_unknown"},
+		{"not_applied", runtime.Acceptance{Sent: runtime.Bool(false), NativeAccepted: runtime.Bool(false), NativeRecorded: runtime.Bool(false)}, "native_rejected"},
+		{"unknown_acceptance", runtime.Acceptance{Sent: runtime.Bool(true)}, "outcome_unknown"},
+		{"accepted", runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, ""},
 		{"rejected", runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}, "native_rejected"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,9 +52,9 @@ func TestRPCInjectEvidenceAndError(t *testing.T) {
 			conn := dialRPC(t, server, nil)
 			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 			require.Nil(t, readRPC(t, conn).Error)
-			sendCall(t, conn, "inject", "session/inject", `{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":"context"}]}}`)
+			sendCall(t, conn, "inject", "session/inject", `{"sessionRef":{"sessionId":"native"},"content":[{"type":"text","text":"context"}]}`)
 			response := readRPC(t, conn)
-			var receipt runtime.InjectReceipt
+			var receipt rpcwire.InjectReceipt
 			if tc.code == "" {
 				require.Nil(t, response.Error)
 				require.NoError(t, json.Unmarshal(response.Result, &receipt))
@@ -62,13 +63,13 @@ func TestRPCInjectEvidenceAndError(t *testing.T) {
 				require.EqualValues(t, -32000, response.Error.Code)
 				var data struct {
 					runtime.OperationError
-					Receipt runtime.InjectReceipt
+					Receipt rpcwire.InjectReceipt
 				}
 				require.NoError(t, json.Unmarshal(response.Error.Data, &data))
 				require.Equal(t, tc.code, data.Code)
 				receipt = data.Receipt
 			}
-			require.Equal(t, api.receipt, receipt)
+			require.Equal(t, rpcwire.NewDispatchEvidence(tc.evidence), receipt.Evidence)
 			require.EqualValues(t, 1, api.calls.Load())
 		})
 	}
@@ -84,13 +85,13 @@ func TestRPCInjectRejectsMalformedInput(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	for i, params := range []string{
-		`{}`, `{"session":null,"input":{}}`,
-		`{"session":{"sessionId":"native"},"input":null}`,
-		`{"session":{"sessionId":"native"},"input":{}}`,
-		`{"session":{"sessionId":"native"},"input":{"content":null}}`,
-		`{"session":{"sessionId":"native"},"input":{"content":[],"extra":true}}`,
-		`{"session":{"sessionId":"native","name":"mixed"},"input":{"content":[]}}`,
-		`{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":42}]}}`,
+		`{}`, `{"sessionRef":null,"content":[{"type":"text","text":"context"}]}`,
+		`{"sessionRef":{"sessionId":"native"},"input":null}`,
+		`{"sessionRef":{"sessionId":"native"},"input":{}}`,
+		`{"sessionRef":{"sessionId":"native"},"content":null}`,
+		`{"sessionRef":{"sessionId":"native"},"content":[],"extra":true}`,
+		`{"sessionRef":{"sessionId":"native","name":"mixed"},"content":[]}`,
+		`{"sessionRef":{"sessionId":"native"},"content":[{"type":"text","text":42}]}`,
 	} {
 		id := strconv.Itoa(i)
 		sendCall(t, conn, id, "session/inject", params)

@@ -466,7 +466,7 @@ test('Router work status stays static, expires and follows refreshed activity', 
     await request.post(`${stateURL}/idle`)
   }
   const after = await rpcCounts(request)
-  for (const method of ['session/subscribe', 'session/create', 'session/resume', 'session/prompt', 'session/load']) {
+  for (const method of ['session/subscribe', 'session/create', 'session/resume', 'session/prompt', 'session/import', 'session/load']) {
     expect(after[method] || 0, method).toBe(before[method] || 0)
   }
 })
@@ -512,7 +512,7 @@ test('Router receives verified history and live updates without control or wakeu
   expect((await wrongIdentity.json()).error.retryable).toBe(false)
   expect(browserCalls.some(call => call.includes('/chat') || !call.startsWith('GET '))).toBeFalsy()
   const after = await rpcCounts(request, router)
-  for (const method of ['session/create', 'session/resume', 'session/prompt', 'session/cancel', 'session/answer', 'session/load']) {
+  for (const method of ['session/create', 'session/resume', 'session/prompt', 'session/cancel', 'session/answer', 'session/import', 'session/load']) {
     expect(after[method] || 0, method).toBe(before[method] || 0)
   }
 })
@@ -743,7 +743,7 @@ test('A dormant binding retains its verified transcript without subscribing or s
   expect(browserCalls.some(call => /\/(?:chat|live)\b/.test(call) || !call.startsWith('GET '))).toBeFalsy()
   expect(historyOrders).toEqual(['desc', 'desc'])
   const after = await rpcCounts(request)
-  for (const method of ['session/subscribe', 'session/create', 'session/resume', 'session/prompt', 'session/cancel', 'session/answer', 'session/load']) {
+  for (const method of ['session/subscribe', 'session/create', 'session/resume', 'session/prompt', 'session/cancel', 'session/answer', 'session/import', 'session/load']) {
     expect(after[method] || 0, method).toBe(before[method] || 0)
   }
 })

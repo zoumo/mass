@@ -3,6 +3,7 @@ package componentintegration_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -48,7 +50,7 @@ func (core configCore) NewSession(address runtime.Address) runtime.Session {
 	return session
 }
 
-func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*service.Service, *client.Client, string, *fixture.ConfigNativePeer, resource.Session) {
+func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*service.Service, *client.Client, string, *fixture.ConfigNativePeer, rpcwire.SessionV7) {
 	t.Helper()
 	peer := fixture.NewConfigNativePeer(t, fixtureBinary(t, "live-config-peer"), kind)
 	cwd := peer.CWD
@@ -80,7 +82,7 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 	server := httptest.NewServer(h)
 	t.Cleanup(server.Close)
 	c := fixture.NewRPCClient(t, server.URL, "")
-	var created resource.Session
+	var created rpcwire.SessionV7
 	request := resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "configured", Annotations: map[string]string{resource.SessionTitleAnnotation: "initial title"}},
 		Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{
@@ -88,7 +90,7 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 		}},
 	}
 	createDone := make(chan error, 1)
-	go func() { createDone <- c.CreateSession(fixture.Context(t), request, &created) }()
+	go func() { createDone <- fixture.SaveResult(&created)(c.CreateSessionV7(fixture.Context(t), request)) }()
 	call := liveTitleCall(t, peer, "initial title")
 	saved, err := svc.GetSession(resource.SessionRef{Namespace: "one", Name: "configured"})
 	require.NoError(t, err)
@@ -101,10 +103,10 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 		key := regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-")
 		dir := filepath.Join(configDir, "projects", key)
 		require.NoError(t, os.MkdirAll(dir, 0o700))
-		row := map[string]any{"type": "user", "uuid": "saved", "parentUuid": nil, "sessionId": created.Status.NativeID, "cwd": cwd, "message": map[string]any{"role": "user", "content": "retained"}}
+		row := map[string]any{"type": "user", "uuid": "saved", "parentUuid": nil, "sessionId": created.Status.Agent.SessionID, "cwd": cwd, "message": map[string]any{"role": "user", "content": "retained"}}
 		raw, err := json.Marshal(row)
 		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(filepath.Join(dir, created.Status.NativeID+".jsonl"), append(raw, '\n'), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, created.Status.Agent.SessionID+".jsonl"), append(raw, '\n'), 0o600))
 	}
 	return svc, c, fixture.RPCEndpoint(server.URL), peer, created
 }
@@ -135,25 +137,33 @@ type configCallResult struct {
 	err     error
 }
 
-func liveConfigAsync(t *testing.T, c *client.Client, ref resource.SessionRef, change runtime.ConfigChange) <-chan configCallResult {
+type publicConfigCallResult struct {
+	updated rpcwire.ConfigUpdatedV7
+	err     error
+}
+
+func liveConfigAsync(t *testing.T, c *client.Client, ref resource.SessionRef, change runtime.ConfigChange) <-chan publicConfigCallResult {
 	t.Helper()
-	done := make(chan configCallResult, 1)
+	done := make(chan publicConfigCallResult, 1)
 	go func() {
-		var updated resource.ConfigUpdated
-		err := c.SetSessionConfig(fixture.Context(t), ref, change, &updated)
-		done <- configCallResult{updated, err}
+		var updated rpcwire.ConfigUpdatedV7
+		err := c.SetSessionConfigV7(fixture.Context(t), fixture.RefV7(ref), change, &updated)
+		if failure, ok := errors.AsType[*client.ReceiptError](err); ok {
+			updated.Receipt = *failure.Receipt.(*rpcwire.ConfigReceipt)
+		}
+		done <- publicConfigCallResult{updated, err}
 	}()
 	return done
 }
 
-func liveConfigResult(t *testing.T, done <-chan configCallResult) configCallResult {
+func liveConfigResult[T any](t *testing.T, done <-chan T) T {
 	t.Helper()
 	select {
 	case result := <-done:
 		return result
 	case <-fixture.Context(t).Done():
 		t.Fatal("configuration call did not settle")
-		return configCallResult{}
+		return *new(T)
 	}
 }
 
@@ -161,7 +171,7 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind, func(t *testing.T) {
 			svc, c, url, peer, created := liveConfigHTTP(t, kind)
-			ref := resource.SessionRef{SessionID: created.Status.SessionID}
+			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 			expected := created.Spec
 			expectedConfig := *expected.Config
 			expected.Config = &expectedConfig
@@ -170,17 +180,17 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 				change := runtime.ConfigChange{ID: id, Value: " Native/Value " + string(id)}
 				for repeat := range 2 {
 					// The first model request traverses the real massctl process.
-					var done <-chan configCallResult
+					var done <-chan publicConfigCallResult
 					if id == agent.ConfigModel && repeat == 0 {
-						cliDone := make(chan configCallResult, 1)
+						cliDone := make(chan publicConfigCallResult, 1)
 						done = cliDone
 						go func() {
 							raw, err := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "session", "set-config", "configured", "-n", "one", "--id", string(id), "--value", change.Value).CombinedOutput()
-							var updated resource.ConfigUpdated
+							var updated rpcwire.ConfigUpdatedV7
 							if err == nil {
 								err = json.Unmarshal(raw, &updated)
 							}
-							cliDone <- configCallResult{updated, err}
+							cliDone <- publicConfigCallResult{updated, err}
 						}()
 					} else {
 						done = liveConfigAsync(t, c, ref, change)
@@ -204,13 +214,13 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 					}
 					before, err := svc.GetSession(ref)
 					require.NoError(t, err)
-					require.Equal(t, expected, before.Spec)
+					require.Equal(t, expected, rpcwire.NewSessionV7(before).Spec)
 					require.Equal(t, generation, before.Metadata.Generation)
 					call.Respond(map[string]any{})
 					result := liveConfigResult(t, done)
 					require.NoError(t, result.err)
 					require.Equal(t, change, result.updated.Receipt.Change)
-					require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, result.updated.Receipt.Acceptance)
+					require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}, result.updated.Receipt.Evidence)
 					if repeat == 0 {
 						generation++
 						if id == agent.ConfigModel {
@@ -238,8 +248,8 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 			require.NoError(t, titleResult.err)
 			require.Equal(t, expected, titleResult.updated.Session.Spec)
 			require.Equal(t, generation, titleResult.updated.Session.Metadata.Generation)
-			require.Equal(t, created.Metadata.UID, titleResult.updated.Session.Metadata.UID)
-			require.Equal(t, created.Status.SessionID, titleResult.updated.Session.Status.SessionID)
+			require.Equal(t, created.Metadata.CreatedAt, titleResult.updated.Session.Metadata.CreatedAt)
+			require.Equal(t, created.Status.Agent.SessionID, titleResult.updated.Session.Status.Agent.SessionID)
 			require.Equal(t, title.Value, titleResult.updated.Session.Metadata.Annotations[resource.SessionTitleAnnotation])
 			require.Equal(t, runtime.ConfigPersistenceCommitted, titleResult.updated.Receipt.Persistence)
 			unaccepted := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "unaccepted title"}
@@ -259,16 +269,16 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 				if unsupported {
 					require.NoError(t, result.err)
 					require.Equal(t, "unsupported", result.updated.Receipt.Skipped)
-					require.Nil(t, result.updated.Receipt.Acceptance.NativeAccepted)
+					require.Equal(t, rpcwire.EvidenceUnknown, result.updated.Receipt.Evidence.Accepted)
 				} else {
 					var problem *runtime.OperationError
 					require.ErrorAs(t, result.err, &problem)
 					require.Equal(t, "native_rejected", problem.Code)
-					require.Equal(t, runtime.Bool(true), result.updated.Receipt.Acceptance.Sent)
-					require.Equal(t, runtime.Bool(false), result.updated.Receipt.Acceptance.NativeAccepted)
+					require.Equal(t, rpcwire.EvidenceYes, result.updated.Receipt.Evidence.Sent)
+					require.Equal(t, rpcwire.EvidenceNo, result.updated.Receipt.Evidence.Accepted)
 				}
-				var saved resource.Session
-				require.NoError(t, c.GetSession(fixture.Context(t), ref, &saved))
+				var saved rpcwire.SessionV7
+				require.NoError(t, fixture.SaveResult(&saved)(c.GetSessionV7(fixture.Context(t), ref)))
 				require.Equal(t, title.Value, saved.Metadata.Annotations[resource.SessionTitleAnnotation])
 			}
 			// A native refusal is preserved and public diagnostics do not expose the peer's secret.
@@ -282,27 +292,27 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 			require.NotContains(t, problem.Message, "SECRET")
 			current, err := svc.GetSession(ref)
 			require.NoError(t, err)
-			require.Equal(t, expected, current.Spec)
+			require.Equal(t, expected, rpcwire.NewSessionV7(current).Spec)
 			require.Equal(t, generation, current.Metadata.Generation)
 			history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 			require.NoError(t, err)
 			for _, event := range history.Events {
 				require.NotEqual(t, "session.config_option_update", event.Type())
 			}
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
-			var resumed resource.Session
-			require.NoError(t, c.ResumeSession(fixture.Context(t), ref, &resumed))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
+			var resumed rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&resumed)(c.ResumeSessionV7(fixture.Context(t), ref, resource.SessionResumeV7{})))
 			require.Equal(t, expected, resumed.Spec)
-			require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
-			require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+			require.Equal(t, created.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
+			require.Equal(t, created.Metadata.CreatedAt, resumed.Metadata.CreatedAt)
 			require.Equal(t, title.Value, resumed.Metadata.Annotations[resource.SessionTitleAnnotation])
 			if kind == "claude" {
 				afterResume := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "after resume"}
 				done := liveConfigAsync(t, c, ref, afterResume)
 				liveTitleCall(t, peer, afterResume.Value).Respond(nil)
 				require.NoError(t, liveConfigResult(t, done).err)
-				var saved resource.Session
-				require.NoError(t, c.GetSession(fixture.Context(t), ref, &saved))
+				var saved rpcwire.SessionV7
+				require.NoError(t, fixture.SaveResult(&saved)(c.GetSessionV7(fixture.Context(t), ref)))
 				require.Equal(t, afterResume.Value, saved.Metadata.Annotations[resource.SessionTitleAnnotation])
 				require.Equal(t, resumed.Metadata.Generation, saved.Metadata.Generation)
 				require.Equal(t, resumed.Status.AppliedGeneration, saved.Status.AppliedGeneration)
@@ -331,7 +341,7 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 				require.Equal(t, expectedConfig.Model, resumeParams["model"])
 				require.Equal(t, expectedConfig.Effort, resumeParams["config"].(map[string]any)["model_reasoning_effort"])
 			}
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 		})
 	}
 }
@@ -341,7 +351,7 @@ func TestLiveSessionConfigurationNativeLifecycle(t *testing.T) {
 		for _, operation := range []string{"close", "stop"} {
 			t.Run(kind+"/"+operation, func(t *testing.T) {
 				svc, c, _, peer, created := liveConfigHTTP(t, kind)
-				ref := resource.SessionRef{SessionID: created.Status.SessionID}
+				ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 				// The peer, rather than elapsed time, proves dispatch before lifecycle work.
 				caller, cancel := context.WithCancel(fixture.Context(t))
 				result := make(chan configCallResult, 1)
@@ -383,8 +393,8 @@ func TestLiveSessionConfigurationNativeLifecycle(t *testing.T) {
 				}
 				old.Respond(map[string]any{})
 				require.NoError(t, <-lifecycle)
-				var resumed resource.Session
-				require.NoError(t, c.ResumeSession(fixture.Context(t), ref, &resumed))
+				var resumed rpcwire.SessionV7
+				require.NoError(t, fixture.SaveResult(&resumed)(c.ResumeSessionV7(fixture.Context(t), ref, resource.SessionResumeV7{})))
 				require.Equal(t, change.Value, resumed.Spec.Config.Model)
 				require.Equal(t, created.Metadata.Generation+1, resumed.Metadata.Generation)
 				// A delayed duplicate remains on its original native connection/request ID.
@@ -398,11 +408,11 @@ func TestLiveSessionConfigurationNativeLifecycle(t *testing.T) {
 				settled := liveConfigResult(t, done)
 				require.NoError(t, settled.err)
 				require.Equal(t, fresh, settled.updated.Receipt.Change)
-				var current resource.Session
-				require.NoError(t, c.GetSession(fixture.Context(t), ref, &current))
+				var current rpcwire.SessionV7
+				require.NoError(t, fixture.SaveResult(&current)(c.GetSessionV7(fixture.Context(t), ref)))
 				require.Equal(t, fresh.Value, current.Spec.Config.Model)
 				require.Equal(t, resumed.Status.AppliedGeneration, current.Status.AppliedGeneration)
-				require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+				require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 			})
 		}
 	}
@@ -412,7 +422,7 @@ func TestLiveSessionConfigurationNativeConcurrent(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind, func(t *testing.T) {
 			_, c, _, peer, created := liveConfigHTTP(t, kind)
-			ref := resource.SessionRef{SessionID: created.Status.SessionID}
+			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 			a := runtime.ConfigChange{ID: agent.ConfigModel, Value: "first/model"}
 			b := runtime.ConfigChange{ID: agent.ConfigModel, Value: "second/model"}
 			one := liveConfigAsync(t, c, ref, a)
@@ -437,7 +447,7 @@ func TestLiveSessionConfigurationNativeConcurrent(t *testing.T) {
 			require.Equal(t, b, r2.updated.Receipt.Change)
 			require.Equal(t, b.Value, r2.updated.Session.Spec.Config.Model)
 			require.Equal(t, created.Metadata.Generation+1, r2.updated.Session.Metadata.Generation)
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 		})
 	}
 }
@@ -446,7 +456,7 @@ func TestLiveSessionConfigurationNativeUncertainAndPreflight(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind+"/dispatched_unknown", func(t *testing.T) {
 			_, c, _, peer, created := liveConfigHTTP(t, kind, true)
-			ref := resource.SessionRef{SessionID: created.Status.SessionID}
+			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 			change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "unknown/model"}
 			done := liveConfigAsync(t, c, ref, change)
 			call := peer.Next(t)
@@ -461,17 +471,17 @@ func TestLiveSessionConfigurationNativeUncertainAndPreflight(t *testing.T) {
 			require.Equal(t, "outcome_unknown", problem.Code)
 			require.Equal(t, "set_config_outcome_unknown", problem.Reason)
 			require.Equal(t, change, result.updated.Receipt.Change)
-			require.Equal(t, runtime.Bool(true), result.updated.Receipt.Acceptance.Sent)
-			require.Nil(t, result.updated.Receipt.Acceptance.NativeAccepted)
+			require.Equal(t, rpcwire.EvidenceYes, result.updated.Receipt.Evidence.Sent)
+			require.Equal(t, rpcwire.EvidenceUnknown, result.updated.Receipt.Evidence.Accepted)
 			require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.updated.Receipt.Persistence)
-			var saved resource.Session
-			require.NoError(t, c.GetSession(fixture.Context(t), ref, &saved))
+			var saved rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&saved)(c.GetSessionV7(fixture.Context(t), ref)))
 			require.Equal(t, created.Spec, saved.Spec)
 		})
 	}
 	t.Run("claude/effort_preflight", func(t *testing.T) {
 		svc, c, _, peer, created := liveConfigHTTP(t, "claude")
-		ref := resource.SessionRef{SessionID: created.Status.SessionID}
+		ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 		change := runtime.ConfigChange{ID: agent.ConfigEffort, Value: "effort"}
 		done := make(chan configCallResult, 1)
 		go func() {
@@ -494,7 +504,7 @@ func TestLiveSessionConfigurationNativeUncertainAndPreflight(t *testing.T) {
 		require.Equal(t, "set_model", call.Method)
 		call.Respond(map[string]any{})
 		require.NoError(t, liveConfigResult(t, nextDone).err)
-		require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+		require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 	})
 }
 
@@ -502,7 +512,7 @@ func TestLiveSessionConfigurationNativeNotSentContext(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind, func(t *testing.T) {
 			_, c, _, peer, created := liveConfigHTTP(t, kind)
-			ref := resource.SessionRef{SessionID: created.Status.SessionID}
+			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 			expired, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
 			defer cancel()
 			change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "must-not-write"}
@@ -526,7 +536,7 @@ func TestLiveSessionConfigurationNativeNotSentContext(t *testing.T) {
 			require.Equal(t, "only-native-write", call.Params["model"])
 			call.Respond(map[string]any{})
 			require.NoError(t, liveConfigResult(t, done).err)
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 		})
 	}
 }

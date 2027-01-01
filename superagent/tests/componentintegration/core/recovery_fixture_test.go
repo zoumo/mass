@@ -91,7 +91,7 @@ func startRecoveryMASS(t *testing.T, data, token string, spec *resource.RuntimeS
 		require.NoError(t, history.Close())
 	})
 	require.NoError(t, svc.Prepare(t.Context()))
-	api, err := transport.New(svc, transport.Options{FixtureV7Methods: true, Token: token, WriteTimeout: time.Second, ServerVersion: "controlled-recovery"})
+	api, err := transport.New(svc, transport.Options{Token: token, WriteTimeout: time.Second, ServerVersion: "controlled-recovery"})
 	require.NoError(t, err)
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)

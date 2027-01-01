@@ -15,8 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -124,13 +126,13 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.Equal(t, *blocked.StatusContent, question.Content)
 	issueInput := routedIssueEvent(t, p, first.MessageID, issue.OwnerID)
 	for _, binding := range []sessionpkg.SessionBinding{router, issue, ticket} {
-		var session resource.Session
-		require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
+		var session rpcwire.SessionV7
+		require.NoError(t, rpcfixture.SaveResult(&session)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
 		require.Equal(t, binding.Namespace+"/"+binding.Name, session.Metadata.Namespace+"/"+session.Metadata.Name)
-		require.Equal(t, binding.SessionID, session.Status.NativeID)
+		require.Equal(t, binding.SessionID, session.Status.Agent.SessionID)
 		require.Equal(t, agent.Metadata.UID, binding.RuntimeUID)
 		require.Equal(t, "claude", binding.RuntimeType)
-		require.Equal(t, "agent", session.Spec.RuntimeRef)
+		require.Equal(t, "agent", session.Spec.RuntimeRef.Name)
 	}
 	deliverSystemReply(t, p, f, question, first, firstInput, "question-task")
 
@@ -236,12 +238,12 @@ type systemAgentTrace struct {
 
 func (sys peerSystem) assertAgentStep(t *testing.T, b sessionpkg.SessionBinding, event, step string) int {
 	t.Helper()
-	var session resource.Session
-	require.NoError(t, sys.mass.GetSession(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name}, &session))
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(sys.mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name})))
 	require.Equal(t, b.Namespace+"/"+b.Name, session.Metadata.Namespace+"/"+session.Metadata.Name)
-	require.Equal(t, b.SessionID, session.Status.NativeID)
-	require.NotEmpty(t, session.Status.NativeID)
-	require.NotEqual(t, b.SessionID, session.Status.SessionID)
+	require.Equal(t, b.SessionID, session.Status.Agent.SessionID)
+	require.NotEmpty(t, session.Status.Agent.SessionID)
+	require.Equal(t, "agent", session.Status.Agent.RuntimeRef.Name)
 	var pid int
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		paths, err := filepath.Glob(filepath.Join(sys.traceDir, "*.jsonl"))
@@ -268,7 +270,7 @@ func (sys peerSystem) assertAgentStep(t *testing.T, b sessionpkg.SessionBinding,
 		if assert.Len(c, matches, 1, "Agent step %s for event %s", step, event) {
 			row := matches[0]
 			assert.Equal(c, b.ID, row.BindingID)
-			assert.Equal(c, session.Status.NativeID, row.SessionID)
+			assert.Equal(c, session.Status.Agent.SessionID, row.SessionID)
 			assert.Equal(c, b.Role, row.Role)
 			assert.Equal(c, sys.p.Endpoint+"/apis/mcp/"+b.Role, row.MCPURL)
 			assert.Positive(c, row.PID)

@@ -1,7 +1,10 @@
 package jsonrpc
 
 import (
+	"encoding/json"
+	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -14,6 +17,11 @@ type SessionV7 struct {
 	Metadata SessionMetadataV7 `json:"metadata"`
 	Spec     SessionSpecV7     `json:"spec"`
 	Status   SessionStatusV7   `json:"status"`
+}
+
+type SessionPageV7 struct {
+	Items []SessionV7 `json:"items"`
+	Next  string      `json:"next,omitempty"`
 }
 
 type SessionHandoffV7 struct {
@@ -84,4 +92,74 @@ func NewSessionV7(session resource.Session) SessionV7 {
 		}
 	}
 	return snapshot
+}
+
+type ObservedEvent struct{ events.SessionEvent }
+
+func (event ObservedEvent) MarshalJSON() ([]byte, error) {
+	if err := ValidateLossless(event.Payload()); err != nil {
+		return nil, err
+	}
+	encoded, err := event.SessionEvent.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		return nil, err
+	}
+	delete(fields, "sessionId")
+	delete(fields, "replay")
+	if event.Agent != nil {
+		fields["agent"], err = json.Marshal(SessionAgentV7{
+			RuntimeRef: RuntimeRef{Name: event.Agent.RuntimeName},
+			SessionID:  event.Agent.SessionID,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(fields)
+}
+
+func (event *ObservedEvent) UnmarshalJSON(raw []byte) error {
+	if err := events.CheckLegacyEventSchema(raw); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	var identity struct {
+		Namespace   string `json:"namespace"`
+		SessionName string `json:"sessionName"`
+	}
+	if json.Unmarshal(raw, &identity) != nil || !validIdentitySegment(identity.Namespace) || !validIdentitySegment(identity.SessionName) ||
+		fields["sessionId"] != nil || fields["replay"] != nil {
+		return errors.New("invalid v7 Session event identity")
+	}
+	encodedID, err := json.Marshal(identity.Namespace + "/" + identity.SessionName)
+	if err != nil {
+		return err
+	}
+	fields["sessionId"] = encodedID
+	if target := fields["agent"]; target != nil {
+		var origin SessionAgentV7
+		if err := DecodeFixed(target, &origin); err != nil {
+			return err
+		}
+		fields["agent"], err = json.Marshal(events.AgentOrigin{RuntimeName: origin.RuntimeRef.Name, SessionID: origin.SessionID})
+		if err != nil {
+			return err
+		}
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(encoded, &event.SessionEvent)
+}
+
+func validIdentitySegment(value string) bool {
+	return value != "" && value != "." && value != ".." && utf8.ValidString(value)
 }

@@ -107,9 +107,9 @@ func (webSocketAuthSuite *WebSocketAuthSuite) TestAuthenticatedDaemon() {
 	dialer := &websocket.Dialer{TLSClientConfig: wire.TLSClientConfig, HandshakeTimeout: 5 * time.Second}
 	rpc := fixture.CallRawRPCWithDialer(t, dialer, ready.URL, "synthetic-http-token", "runtime/list", json.RawMessage(`{}`))
 	require.Nil(t, rpc.Error)
-	var rows []resource.Runtime
+	var rows resource.RuntimePage
 	require.NoError(t, json.Unmarshal(rpc.Result, &rows))
-	require.Empty(t, rows)
+	require.Empty(t, rows.Items)
 	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
 	require.NoError(t, cmd.Wait())
 	waited = true

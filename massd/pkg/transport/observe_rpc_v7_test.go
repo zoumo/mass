@@ -52,11 +52,13 @@ func openObserveV7Socket(t *testing.T, server *httptest.Server) observeV7Socket 
 	return socket
 }
 
-func (socket observeV7Socket) send(t *testing.T, method, params string) {
+func (socket observeV7Socket) send(t *testing.T, method, params string) string {
 	t.Helper()
+	id := uuid.NewString()
 	require.NoError(t, socket.SetWriteDeadline(time.Now().Add(time.Second)))
 	require.NoError(t, socket.WriteMessage(websocket.TextMessage,
-		fmt.Appendf(nil, `{"jsonrpc":"2.0","id":"call","method":%q,"params":%s}`, method, params)))
+		fmt.Appendf(nil, `{"jsonrpc":"2.0","id":%q,"method":%q,"params":%s}`, id, method, params)))
+	return id
 }
 
 func (socket observeV7Socket) read(t *testing.T) observeV7Frame {
@@ -69,9 +71,9 @@ func (socket observeV7Socket) read(t *testing.T) observeV7Frame {
 
 func (socket observeV7Socket) result(t *testing.T, method, params string) json.RawMessage {
 	t.Helper()
-	socket.send(t, method, params)
+	id := socket.send(t, method, params)
 	frame := socket.read(t)
-	require.Equal(t, "call", frame.ID)
+	require.Equal(t, id, frame.ID)
 	require.Nil(t, frame.Error)
 	require.NotEmpty(t, frame.Result)
 	return frame.Result
@@ -79,9 +81,9 @@ func (socket observeV7Socket) result(t *testing.T, method, params string) json.R
 
 func (socket observeV7Socket) reject(t *testing.T, method, params string, code int64) {
 	t.Helper()
-	socket.send(t, method, params)
+	id := socket.send(t, method, params)
 	frame := socket.read(t)
-	require.Equal(t, "call", frame.ID)
+	require.Equal(t, id, frame.ID)
 	require.NotNil(t, frame.Error)
 	require.Equal(t, code, frame.Error.Code, string(frame.Error.Data))
 	require.Empty(t, frame.Result)
@@ -225,7 +227,7 @@ type observeV7Event struct {
 	SessionID   json.RawMessage        `json:"sessionId"`
 	EventID     string                 `json:"eventId"`
 	Agent       rpcwire.SessionAgentV7 `json:"agent"`
-	Replay      *events.ReplaySource   `json:"replay"`
+	Replay      json.RawMessage        `json:"replay"`
 }
 
 func expectObserveEvent(t *testing.T, got observeV7Event, eventID, runtimeName, nativeID string) {
@@ -395,7 +397,7 @@ func TestObserveV7HistoryAndSubscriptions(t *testing.T) {
 	for _, observer := range observers {
 		got := readObserveNotification(t, observer.socket, observer.id)
 		expectObserveEvent(t, got, rebound.EventID, "next-agent", "rebound-native")
-		require.Equal(t, rebound.Replay, got.Replay)
+		require.Empty(t, got.Replay)
 	}
 	awaitHistory(rebound.EventID)
 
@@ -406,7 +408,7 @@ func TestObserveV7HistoryAndSubscriptions(t *testing.T) {
 	catchup := decodeObserveResult[historyPage](t, reconnected.result(t, "session/history", fmt.Sprintf(`{"sessionRef":{"sessionId":"rebound-native"},"query":{"types":["agent.message"],"order":"asc"},"page":{"after":%q}}`, desc.ResumeAfter)))
 	require.Len(t, catchup.Events, 1)
 	expectObserveEvent(t, catchup.Events[0], rebound.EventID, "next-agent", "rebound-native")
-	require.Equal(t, rebound.Replay, catchup.Events[0].Replay)
+	require.Empty(t, catchup.Events[0].Replay)
 	cursorWithoutUID(catchup.ResumeAfter)
 	asc := decodeObserveResult[historyPage](t, reconnected.result(t, "session/history", "{"+byName+`,"query":{"order":"asc"},"page":{"limit":1}}`))
 	require.Len(t, asc.Events, 1)
@@ -435,7 +437,7 @@ func TestObserveV7HistoryAndSubscriptions(t *testing.T) {
 
 	canceled := observers[0]
 	unsubscribe := fmt.Sprintf(`{"subscriptionId":%q}`, canceled.id)
-	canceled.socket.send(t, "session/unsubscribe", unsubscribe)
+	unsubscribeID := canceled.socket.send(t, "session/unsubscribe", unsubscribe)
 	assertClosed := func(observer observation) {
 		t.Helper()
 		closed := observer.socket.read(t)
@@ -445,7 +447,7 @@ func TestObserveV7HistoryAndSubscriptions(t *testing.T) {
 	}
 	assertClosed(canceled)
 	response := canceled.socket.read(t)
-	require.Equal(t, "call", response.ID)
+	require.Equal(t, unsubscribeID, response.ID)
 	require.Equal(t, "null", string(response.Result))
 	require.Equal(t, "null", string(canceled.socket.result(t, "session/unsubscribe", unsubscribe)))
 	require.NoError(t, api.Shutdown(t.Context()))

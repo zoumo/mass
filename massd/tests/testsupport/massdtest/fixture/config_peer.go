@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 
@@ -44,6 +45,9 @@ type ConfigNativePeer struct {
 	RejectClose   atomic.Bool
 	HoldInterrupt atomic.Bool
 	ExtraThreads  atomic.Bool
+	FreshClaims   atomic.Bool
+	FreshThreads  atomic.Bool
+	threadAlloc   atomic.Int32
 	ModelCatalog  atomic.Bool
 	HoldModelList atomic.Bool
 	EchoResumeCWD atomic.Bool
@@ -165,6 +169,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 	scan := bufio.NewScanner(conn)
 	startupSettings := p.Kind == "claude"
 	threadStarts := 0
+	claudeID := p.ID
 	for scan.Scan() {
 		raw := append([]byte(nil), scan.Bytes()...)
 		p.mu.Lock()
@@ -182,10 +187,19 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			if p.Kind == "claude" {
 				for _, arg := range args {
 					if id, ok := strings.CutPrefix(arg, "--session-id="); ok {
-						p.ID = id
+						claudeID = id
+						if !p.FreshClaims.Load() {
+							p.ID = id
+						}
 					}
 					if id, ok := strings.CutPrefix(arg, "--resume="); ok {
-						p.ID = id
+						claudeID = id
+						if !p.FreshClaims.Load() {
+							p.ID = id
+						}
+					}
+					if arg == "--await-claim" && p.FreshClaims.Load() {
+						claudeID = uuid.NewString()
 					}
 				}
 			}
@@ -217,7 +231,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			send(map[string]any{"id": v["id"], "error": map[string]any{"code": -32602, "message": "SECRET native rejection"}})
 		}
 		if p.Kind == "claude" {
-			if reply, ok := clipeer.StatusReply(v, p.ID, p.CWD); ok {
+			if reply, ok := clipeer.StatusReply(v, claudeID, p.CWD); ok {
 				send(reply)
 				continue
 			}
@@ -252,15 +266,15 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 				respond(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 			} else {
 				respond(map[string]any{"current_permission_mode": testpeer.ClaudeFullAccessMode})
-				send(map[string]any{"type": "system", "subtype": "init", "session_id": p.ID, "cwd": p.CWD, "claude_code_version": p.version})
-				send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": p.ID, "state": "idle"})
+				send(map[string]any{"type": "system", "subtype": "init", "session_id": claudeID, "cwd": p.CWD, "claude_code_version": p.version})
+				send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": claudeID, "state": "idle"})
 			}
 		case "claim_session":
 			cwd, _ := params["cwd"].(string)
 			if cwd == "" {
 				cwd = p.CWD
 			}
-			respond(map[string]any{"status": "ok", "session_id": p.ID, "cwd": cwd})
+			respond(map[string]any{"status": "ok", "session_id": claudeID, "cwd": cwd})
 		case "initialized":
 		case "config/read":
 			respond(testpeer.CodexConfigReadResult())
@@ -298,13 +312,20 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			id := p.ID
 			if method == "thread/start" {
 				threadStarts++
-				if p.ExtraThreads.Load() && threadStarts > 1 {
+				if p.FreshThreads.Load() {
+					if sequence := p.threadAlloc.Add(1); sequence > 1 {
+						id = fmt.Sprintf("%s-%d", p.ID, sequence)
+					}
+				} else if p.ExtraThreads.Load() && threadStarts > 1 {
 					id = fmt.Sprintf("%s-%d", p.ID, threadStarts)
 				}
 			}
 			cwd := any(p.CWD)
 			if method == "thread/resume" && p.EchoResumeCWD.Load() {
 				cwd = params["cwd"]
+			}
+			if method == "thread/resume" && p.FreshThreads.Load() {
+				id, _ = params["threadId"].(string)
 			}
 			reply := map[string]any{"thread": thread(id), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": cwd, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}}
 			if method == "thread/resume" && params["initialTurnsPage"] != nil {
@@ -319,7 +340,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}}})
 		case "thread/read":
 			id, _ := params["threadId"].(string)
-			if !p.ExtraThreads.Load() || id == "" {
+			if (!p.ExtraThreads.Load() && !p.FreshThreads.Load()) || id == "" {
 				id = p.ID
 			}
 			respond(map[string]any{"thread": thread(id)})

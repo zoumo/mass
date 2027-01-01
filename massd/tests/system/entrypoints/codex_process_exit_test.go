@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
@@ -45,61 +46,52 @@ func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
 				Spec:     resource.SessionSpec{RuntimeRef: "exit", SessionSpec: runtime.SessionSpec{Cwd: cwd}},
 			}
 			input := runtime.Input{Content: []events.ContentBlock{events.Text("only once")}}
-			var accepted resource.SessionLoadAccepted
-			var original resource.Session
+			var original rpcwire.SessionV7
 			switch test.operation {
 			case "open", "open-input":
-				var created resource.SessionCreated
-				err := client.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: session.Metadata, Spec: session.Spec, InitialInput: new(input.WithID())}, &created)
+				var err error
+				original, err = client.CreateSessionV7(ctx, session)
 				if test.operation == "open" {
 					require.Error(t, err)
 				} else {
 					require.NoError(t, err)
-					require.NotNil(t, created.InitialInputError)
-					original = created.Session
+					receipt, err := client.SendPromptV7(ctx, resource.SessionRef{NativeID: original.Status.Agent.SessionID}, input.WithID(), nil)
+					require.Error(t, err)
+					require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 				}
 			case "resume", "resume-input":
-				require.NoError(t, client.CreateSession(ctx, session, &original))
-				ref := resource.SessionRef{SessionID: original.Status.SessionID}
-				require.NoError(t, client.CloseSession(ctx, ref, nil))
-				var resumed resource.SessionTransition
-				err := client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: new(input.WithID())}, &resumed)
+				require.NoError(t, fixture.SaveResult(&original)(client.CreateSessionV7(ctx, session)))
+				ref := resource.SessionRef{NativeID: original.Status.Agent.SessionID}
+				require.NoError(t, fixture.DiscardResult(client.CloseSessionV7(ctx, ref, nil)))
+				resumed, err := client.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})
 				if test.operation == "resume-input" {
 					require.NoError(t, err)
-					require.Equal(t, ref.SessionID, resumed.Status.SessionID)
-					require.NotNil(t, resumed.PromptError)
+					require.Equal(t, ref.NativeID, resumed.Status.Agent.SessionID)
+					receipt, err := client.SendPromptV7(ctx, ref, input.WithID(), nil)
+					require.Error(t, err)
+					require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 				} else {
 					require.Error(t, err)
 				}
 			case "load":
-				require.NoError(t, client.LoadSession(ctx, resource.SessionLoad{
-					RuntimeRef: "exit", Cwd: cwd,
-					Metadata: session.Metadata, SessionID: "imported",
-				}, &accepted))
+				require.Error(t, fixture.DiscardResult(client.ImportSessionV7(ctx, session.Metadata, session.Spec, "imported")))
 			}
 			var current resource.Runtime
 			require.Eventually(t, func() bool {
 				return client.GetRuntime(ctx, "exit", &current) == nil && current.Status.State == "stopped"
 			}, 5*time.Second, 10*time.Millisecond, "last state %v", &current)
-			var page resource.SessionPage
+			var page rpcwire.SessionPageV7
 			require.NoError(t, client.ListSessions(ctx, resource.SessionQuery{RuntimeRef: "exit"}, &page))
 			switch test.operation {
 			case "open":
 				require.Empty(t, page.Items)
 			case "open-input", "resume", "resume-input":
 				require.Len(t, page.Items, 1)
-				require.Equal(t, original.Status.SessionID, page.Items[0].Status.SessionID)
+				require.Equal(t, original.Status.Agent.SessionID, page.Items[0].Status.Agent.SessionID)
 				require.Equal(t, events.SessionState("offline"), page.Items[0].Status.State)
 				require.Equal(t, resource.SessionReasonOwnerReleased, page.Items[0].Status.Reason)
 			case "load":
-				require.Len(t, page.Items, 1)
-				status := page.Items[0].Status
-				require.Equal(t, accepted.Session.Status.SessionID, status.SessionID)
-				require.Equal(t, "imported", status.NativeID)
-				require.Equal(t, events.SessionState("offline"), status.State)
-				require.Equal(t, accepted.LoadID, status.HistoryLoad.LoadID)
-				require.Equal(t, "failed", status.HistoryLoad.Phase)
-				require.True(t, status.HistoryLoad.CleanupCompleted)
+				require.Empty(t, page.Items, "failed synchronous import removes its reservation")
 			}
 			require.NoError(t, client.StartRuntime(ctx, "exit", nil))
 			require.NoError(t, client.StopRuntime(ctx, "exit", nil))

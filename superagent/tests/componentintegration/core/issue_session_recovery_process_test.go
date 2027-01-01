@@ -26,6 +26,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -174,8 +175,8 @@ func issueRecoveryDB(t *testing.T, f *corefixture.Fixture) *sql.DB {
 
 func closeReleasedIssueSession(t *testing.T, mass *client.Client, b sessionpkg.SessionBinding) {
 	t.Helper()
-	var released resource.Session
-	require.NoError(t, mass.CloseSession(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name}, &released))
+	var released rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&released)(mass.CloseSessionV7(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name}, nil)))
 	require.Equal(t, "offline", string(released.Status.State))
 	require.Equal(t, resource.SessionReasonOwnerReleased, released.Status.Reason)
 	require.Equal(t, b.Namespace+"/"+b.Name, released.Metadata.Namespace+"/"+released.Metadata.Name)
@@ -215,7 +216,7 @@ func TestIssueMissingMaterialDoesNotIsolateUnknownOwner(t *testing.T) {
 
 	massToken := strings.Repeat("E", 48)
 	endpoint, mass, factory := startRecoveryMASS(t, massData, massToken, nil)
-	require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{Namespace: routerBinding.Namespace, Name: routerBinding.Name}, nil))
+	require.NoError(t, rpcfixture.DiscardResult(mass.ResumeSessionV7(t.Context(), resource.SessionRef{Namespace: routerBinding.Namespace, Name: routerBinding.Name}, resource.SessionResumeV7{})))
 	factory.markMissing(t, mass, original)
 	db := issueRecoveryDB(t, fixture)
 	const pending = "evt-wait-for-isolation"
@@ -274,7 +275,7 @@ func TestIssueSessionOwnerRetry(t *testing.T) {
 			require.NoError(t, stopMASS(syscall.SIGTERM))
 			endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
 			peer.mass = mass
-			require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{Namespace: router.Namespace, Name: router.Name}, nil))
+			require.NoError(t, rpcfixture.DiscardResult(mass.ResumeSessionV7(t.Context(), resource.SessionRef{Namespace: router.Namespace, Name: router.Name}, resource.SessionResumeV7{})))
 			var calls, closes atomic.Int32
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
 				return tc.code, tc.reason, method == "session/resume" && calls.Add(1) == 1
@@ -354,7 +355,7 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), massData)
 	peer.mass = mass
 	requireUnconfirmedNativeSession(t, mass, b)
-	require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{Namespace: router.Namespace, Name: router.Name}, nil))
+	require.NoError(t, rpcfixture.DiscardResult(mass.ResumeSessionV7(t.Context(), resource.SessionRef{Namespace: router.Namespace, Name: router.Name}, resource.SessionResumeV7{})))
 	var calls atomic.Int32
 	dropped := make(chan struct{}, 1)
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
@@ -607,7 +608,7 @@ func TestSessionChatArchiveBeforePrompt(t *testing.T) {
 			case <-time.After(6 * time.Second):
 				t.Fatal("missing prompt")
 			}
-			archived, err := mass.ArchiveSessionV7(ctx, ref)
+			archived, err := mass.ArchiveSessionV7(ctx, ref, false)
 			require.NoError(t, err)
 			unblock()
 			first, completed := <-done

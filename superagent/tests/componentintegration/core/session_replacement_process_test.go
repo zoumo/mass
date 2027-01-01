@@ -15,8 +15,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -135,8 +137,8 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	}
 	previousToken := corefixture.RoleToken(t, fixture, original)
 	require.Eventually(t, func() bool {
-		var observed resource.Session
-		return mass.GetSession(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}, &observed) == nil && observed.Status.State == "idle"
+		var observed rpcwire.SessionV7
+		return rpcfixture.SaveResult(&observed)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name})) == nil && observed.Status.State == "idle"
 	}, 5*time.Second, 50*time.Millisecond)
 	process.Stop(t, false)
 	if role == "issue" && !codeMode {
@@ -145,8 +147,8 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	}
 	closeReleasedIssueSession(t, mass, original)
 	if role == "ticket" {
-		var archived resource.Session
-		require.NoError(t, mass.ArchiveSession(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}, &archived))
+		var archived rpcwire.SessionV7
+		require.NoError(t, rpcfixture.SaveResult(&archived)(mass.ArchiveSessionV7(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}, false)))
 		require.True(t, archived.Spec.Archived)
 	}
 	var running resource.Runtime
@@ -188,8 +190,8 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	require.Equal(t, startedAt, current.Recovery.ResumeStartedAt)
 	waitInternalEvent(t, fixture, firstID, "pending")
 	require.Zero(t, closeCalls.Load(), "no Close without a verified native owner")
-	var sibling resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{Namespace: companion.Namespace, Name: companion.Name}, &sibling))
+	var sibling rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&sibling)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: companion.Namespace, Name: companion.Name})))
 	require.Equal(t, companion.Namespace+"/"+companion.Name, sibling.Metadata.Namespace+"/"+sibling.Metadata.Name)
 	require.Equal(t, "idle", string(sibling.Status.State), "Core must not stop a shared Runtime just to replace one Session")
 
@@ -241,7 +243,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	require.NotEqual(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
 	require.Equal(t, original.ID, ready.PreviousSessionBindingID)
 	require.EqualValues(t, 1, createCalls.Load(), "lost Create must be looked up by the reserved name")
-	var sessions resource.SessionPage
+	var sessions rpcwire.SessionPageV7
 	require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: ready.Namespace, Limit: 30}, &sessions))
 	var replacements int
 	for _, item := range sessions.Items {

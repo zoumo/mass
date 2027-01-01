@@ -49,6 +49,56 @@ func TestSessionImportPlaceholderReleasesBothKeys(t *testing.T) {
 	}
 }
 
+func TestFreshHandoffKeepsLegacyTargetReservation(t *testing.T) {
+	for _, authority := range []string{"sqlite", "file"} {
+		t.Run(authority, func(t *testing.T) {
+			metadata, dir := open(t, authority)
+			initial := session("demo", "original", "old-native")
+			initial.Recovery.RuntimeUID = "first-runtime-uid"
+			original, err := metadata.CreateSession(initial)
+			require.NoError(t, err)
+			previous := resource.SessionTarget{
+				NativeID: original.Status.NativeID, Spec: original.Spec.SessionSpec, RuntimeUID: original.Recovery.RuntimeUID,
+			}
+			legacy := original
+			legacy.Recovery.Route++
+			legacy.Recovery.RuntimeUID = "second-runtime-uid"
+			legacy.Recovery.Previous = map[string]resource.SessionTarget{original.Spec.RuntimeRef: previous}
+			legacy.Spec.RuntimeRef, legacy.Status.NativeID = "second-runtime", "second-native"
+			legacy, err = metadata.UpdateSession(legacy)
+			require.NoError(t, err)
+			require.NoError(t, metadata.Close())
+
+			reopened, err := backend.Open(dir, metastore.Config{Backend: authority}, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+			next := legacy
+			next.Recovery.Route++
+			next.Recovery.RuntimeUID, next.Spec.RuntimeRef = previous.RuntimeUID, original.Spec.RuntimeRef
+			next.Recovery.Retired = map[uint64]resource.RetiredSessionTarget{
+				legacy.Recovery.Route: {RuntimeRef: legacy.Spec.RuntimeRef, RuntimeUID: legacy.Recovery.RuntimeUID, NativeID: legacy.Status.NativeID},
+			}
+
+			next.Status.NativeID = previous.NativeID
+			_, err = reopened.UpdateSession(next)
+			require.ErrorIs(t, err, store.ErrConflict)
+			next.Status.NativeID = "fresh-native"
+			current, err := reopened.UpdateSession(next)
+			require.NoError(t, err)
+			require.Equal(t, original.Metadata.UID, current.Metadata.UID)
+			require.Equal(t, previous, current.Recovery.Previous[original.Spec.RuntimeRef])
+			for _, native := range []string{previous.NativeID, legacy.Status.NativeID} {
+				_, err := reopened.GetSession(resource.SessionRef{NativeID: native})
+				require.ErrorIs(t, err, store.ErrNotFound)
+				adopt := session("demo", "adopt", native)
+				adopt.Status.SessionID = testSessionID("adopt-uid")
+				_, err = reopened.CreateSession(adopt)
+				require.ErrorIs(t, err, store.ErrConflict)
+			}
+		})
+	}
+}
+
 func TestSessionCurrentNativeIDAndPendingRelease(t *testing.T) {
 	for _, authority := range []string{"sqlite", "file"} {
 		t.Run(authority, func(t *testing.T) {

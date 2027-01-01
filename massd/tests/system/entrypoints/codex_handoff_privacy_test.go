@@ -13,6 +13,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -31,27 +32,29 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 	const returnReply = "Codex completed the resumed task"
 	peerBinary := fixtureBinary(t, "live-config-peer")
 	source := fixture.NewConfigNativePeer(t, peerBinary, "claude")
+	source.FreshClaims.Store(true)
 	target := fixture.NewConfigNativePeerAt(t, peerBinary, "codex", source.CWD)
+	target.FreshThreads.Store(true)
 	daemon := ticket08Daemon(t)
 	rpc := fixture.NewRPCClient(t, daemon.url, "", 128)
 	ctx := fixture.Context(t)
 	sourceConfig := registerHandoffPeer(t, rpc, "agent", source)
 	registerHandoffPeer(t, rpc, "next", target)
-	var original resource.Session
-	require.NoError(t, rpc.CreateSession(ctx, resource.Session{
+	var original rpcwire.SessionV7
+	require.NoError(t, fixture.SaveResult(&original)(rpc.CreateSessionV7(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "context"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: source.CWD}},
-	}, &original))
-	ref := resource.SessionRef{SessionID: original.Status.SessionID}
-	require.NoError(t, rpc.SendPrompt(ctx, ref, runtime.Input{InputID: "source-input", Content: []events.ContentBlock{events.Text("Remember this detail: " + background)}}, nil))
+	})))
+	ref := resource.SessionRef{Namespace: original.Metadata.Namespace, Name: original.Metadata.Name}
+	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.Input{InputID: "source-input", Content: []events.ContentBlock{events.Text("Remember this detail: " + background)}}, nil)))
 	sourceInput := source.Next(t)
-	emitHandoffClaudeReply(sourceInput, original.Status.NativeID, "Remembered the detail")
+	emitHandoffClaudeReply(sourceInput, original.Status.Agent.SessionID, "Remembered the detail")
 	waitHandoffHistory(t, rpc, ref, "Remembered the detail")
 	require.Eventually(t, func() bool {
-		var current resource.Session
-		return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+		var current rpcwire.SessionV7
+		return fixture.SaveResult(&current)(rpc.GetSessionV7(ctx, ref)) == nil && current.Status.State == events.Idle
 	}, 3*time.Second, 10*time.Millisecond)
-	writeHandoffClaudeHistory(t, sourceConfig, source.CWD, original.Status.NativeID)
+	writeHandoffClaudeHistory(t, sourceConfig, source.CWD, original.Status.Agent.SessionID)
 
 	raw, err := rpc.Subscribe(ctx, ref)
 	require.NoError(t, err)
@@ -59,7 +62,8 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 	business, err := rpc.SubscribeBusiness(ctx, ref)
 	require.NoError(t, err)
 	defer business.Close()
-	finish := startHandoffInputCLI(t, daemon.url, "", ref.SessionID, "--to", "next", "--text", question, "--input-id", "codex-handoff")
+	transition := runHandoffCLI(t, daemon.url, ref.Name, "-n", ref.Namespace, "--to", "next")
+	finish := startPromptCLI(t, daemon.url, ref.Name, "-n", ref.Namespace, "--text", question, "--input-id", "codex-handoff")
 	call := target.Next(t)
 	require.Equal(t, "turn/start", call.Method)
 	require.NotEmpty(t, call.Params["clientUserMessageId"])
@@ -78,10 +82,9 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 	notify("item/completed", wrapped)
 	notify("item/completed", wrapped)
 	call.Respond(map[string]any{"turn": map[string]any{"id": "codex-turn", "status": "inProgress", "items": []any{}}})
-	transition, diagnostic, err := finish()
+	receipt, diagnostic, err := finish()
 	require.NoError(t, err, "%s", diagnostic)
-	require.Nil(t, transition.PromptError)
-	require.Equal(t, "codex-handoff", transition.PromptReceipt.InputID)
+	require.Equal(t, "codex-handoff", receipt.PromptID)
 	notify("item/completed", other)
 	notify("item/completed", map[string]any{"type": "agentMessage", "id": "assistant", "text": liveReply})
 	notify("item/completed", wrapped)
@@ -92,9 +95,10 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 	notify("item/started", userItem("late-conflict", wire+" changed"))
 	notify("item/completed", userItem("late-conflict", wire+" changed"))
 
+	claudeRoots := map[string]bool{original.Status.Agent.SessionID: true}
 	checkPrivate := func(event events.SessionEvent) {
 		t.Helper()
-		if row, ok := event.Payload().(agent.DialogueUser); ok && row.Root == original.Status.NativeID {
+		if row, ok := event.Payload().(agent.DialogueUser); ok && claudeRoots[row.Root] {
 			return
 		}
 		if event.Native != nil && event.Native.AgentType == "claude" {
@@ -110,7 +114,7 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 		var facts []string
 		for _, event := range history {
 			checkPrivate(event)
-			if row, ok := event.Payload().(agent.DialogueUser); ok && row.Root == target.ID {
+			if row, ok := event.Payload().(agent.DialogueUser); ok && !claudeRoots[row.Root] {
 				require.Equal(t, agent.DialogueUserSourceNative, row.Source)
 				require.Empty(t, row.InputID, "the peer omitted the native association")
 				require.Len(t, row.Content, 1)
@@ -144,8 +148,8 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 	getHistory := func() []events.SessionEvent {
 		t.Helper()
 		var page store.HistoryPage
-		require.NoError(t, rpc.History(ctx, ref, store.HistoryQuery{Types: []string{events.DialogueUserType}, Limit: 100, Order: store.HistoryOrderAsc}, &page))
-		return codexHandoffUserFacts(page.Events, target.ID)
+		require.NoError(t, fixture.SaveResult(&page)(rpc.HistoryV7(ctx, ref, store.HistoryQuery{Types: []string{events.DialogueUserType}, Limit: 100, Order: store.HistoryOrderAsc})))
+		return page.Events
 	}
 	before := getHistory()
 	assert.Equal(t, []string{question, independent}, userFacts(before))
@@ -153,49 +157,50 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 		return
 	}
 
-	require.NoError(t, rpc.CloseSession(ctx, ref, nil))
+	require.NoError(t, fixture.DiscardResult(rpc.CloseSessionV7(ctx, ref, nil)))
 	target.SetCodexResumeTurns(map[string]any{
 		"id": "codex-turn", "status": "completed", "itemsView": "full", "items": []any{
 			userItem("recovered-copy", wire), other,
 			map[string]any{"type": "agentMessage", "id": "retained-sentinel", "text": recoveredReply},
 		},
 	})
-	var resumed resource.Session
-	require.NoError(t, rpc.ResumeSession(ctx, ref, &resumed))
-	require.Equal(t, transition.Status.NativeID, resumed.Status.NativeID)
+	var resumed rpcwire.SessionV7
+	require.NoError(t, fixture.SaveResult(&resumed)(rpc.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})))
+	require.Equal(t, transition.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
 	for _, stream := range []*client.Subscription{raw, business} {
 		require.Empty(t, userFacts(drain(stream, recoveredReply, false)), "the recovered echo must not republish")
 	}
 	waitHandoffHistory(t, rpc, ref, recoveredReply)
 	require.Equal(t, before, getHistory(), "cold resume keeps the same public items")
-	back := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "agent", "--without-history")
-	require.Equal(t, original.Status.NativeID, back.Status.NativeID)
-	require.NoError(t, rpc.SendPrompt(ctx, ref, runtime.Input{InputID: "source-return", Content: []events.ContentBlock{events.Text("Remember: " + returnBackground)}}, nil))
+	back := runHandoffCLI(t, daemon.url, ref.Name, "-n", ref.Namespace, "--to", "agent")
+	require.NotEqual(t, original.Status.Agent.SessionID, back.Status.Agent.SessionID)
+	claudeRoots[back.Status.Agent.SessionID] = true
+	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.Input{InputID: "source-return", Content: []events.ContentBlock{events.Text("Remember: " + returnBackground)}}, nil)))
 	returnSourceInput := source.Next(t)
-	emitHandoffClaudeReply(returnSourceInput, original.Status.NativeID, "Remembered the return detail")
+	emitHandoffClaudeReply(returnSourceInput, back.Status.Agent.SessionID, "Remembered the return detail")
 	waitHandoffHistory(t, rpc, ref, "Remembered the return detail")
 	require.Eventually(t, func() bool {
-		var current resource.Session
-		return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+		var current rpcwire.SessionV7
+		return fixture.SaveResult(&current)(rpc.GetSessionV7(ctx, ref)) == nil && current.Status.State == events.Idle
 	}, 3*time.Second, 10*time.Millisecond)
-	finishReturn := startHandoffInputCLI(t, daemon.url, "", ref.SessionID, "--to", "next", "--text", returnQuestion, "--input-id", "codex-return")
+	again := runHandoffCLI(t, daemon.url, ref.Name, "-n", ref.Namespace, "--to", "next")
+	require.NotEqual(t, transition.Status.Agent.SessionID, again.Status.Agent.SessionID)
+	returnID := again.Status.Agent.SessionID
+	finishReturn := startPromptCLI(t, daemon.url, ref.Name, "-n", ref.Namespace, "--text", returnQuestion, "--input-id", "codex-return")
 	returnCall := target.Next(t)
 	require.Equal(t, "turn/start", returnCall.Method)
 	returnWire := returnCall.Params["input"].([]any)[0].(map[string]any)["text"].(string)
 	require.Contains(t, returnWire, returnBackground)
 	require.True(t, strings.HasSuffix(returnWire, returnQuestion))
 	returnItem := userItem("return", returnWire)
-	returnItem["clientId"] = returnCall.Params["clientUserMessageId"]
 	returnCall.Respond(map[string]any{"turn": map[string]any{"id": "return-turn", "status": "inProgress", "items": []any{}}})
-	returnCall.Notify("item/completed", map[string]any{"threadId": target.ID, "turnId": "return-turn", "item": returnItem, "completedAtMs": 2})
-	returnCall.Notify("item/completed", map[string]any{"threadId": target.ID, "turnId": "return-turn", "item": map[string]any{"type": "agentMessage", "id": "return-reply", "text": returnReply}, "completedAtMs": 3})
-	again, diagnostic, err := finishReturn()
+	returnCall.Notify("item/completed", map[string]any{"threadId": returnID, "turnId": "return-turn", "item": returnItem, "completedAtMs": 2})
+	returnCall.Notify("item/completed", map[string]any{"threadId": returnID, "turnId": "return-turn", "item": map[string]any{"type": "agentMessage", "id": "return-reply", "text": returnReply}, "completedAtMs": 3})
+	returnReceipt, diagnostic, err := finishReturn()
 	require.NoError(t, err, "%s", diagnostic)
-	require.Nil(t, again.PromptError)
-	require.Equal(t, "codex-return", again.PromptReceipt.InputID)
-	require.Equal(t, transition.Status.NativeID, again.Status.NativeID)
+	require.Equal(t, "codex-return", returnReceipt.PromptID)
 	for _, stream := range []*client.Subscription{raw, business} {
-		actual := codexHandoffUserFacts(drain(stream, returnReply, true), target.ID)
+		actual := codexHandoffUserFacts(drain(stream, returnReply, true), returnID)
 		require.Equal(t, []string{returnQuestion}, userFacts(actual))
 	}
 	waitHandoffHistory(t, rpc, ref, returnReply)
@@ -206,16 +211,17 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 	wal, err := eventfile.Open(daemon.data, false)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, wal.Close()) }()
-	_, tail, err := wal.CommittedBounds(ref.SessionID, "")
+	uid := daemon.sessionUID(ref)
+	_, tail, err := wal.CommittedBounds(uid, "")
 	require.NoError(t, err)
 	var committed []events.SessionEvent
 	for position := uint64(1); position <= tail; position++ {
-		event, err := wal.ReadCommitted(ref.SessionID, position)
+		event, err := wal.ReadCommitted(uid, position)
 		require.NoError(t, err)
 		if !event.Private() {
 			checkPrivate(event)
 		}
-		if row, ok := event.Payload().(agent.DialogueUser); ok && row.Root == target.ID {
+		if row, ok := event.Payload().(agent.DialogueUser); ok && (row.Root == transition.Status.Agent.SessionID || row.Root == returnID) {
 			committed = append(committed, event)
 		}
 	}

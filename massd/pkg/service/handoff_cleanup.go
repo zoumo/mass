@@ -117,7 +117,7 @@ func (s *Service) settleHandoffSource(ctx context.Context, source handoffSource,
 	s.mu.Lock()
 	s.retireLane(run, old)
 	s.mu.Unlock()
-	if !detached && (!stopped || err != nil) {
+	if !stopped || !detached && err != nil {
 		return "unconfirmed"
 	}
 	return "released"

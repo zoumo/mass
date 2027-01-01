@@ -3,6 +3,7 @@ package client_test
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"maps"
 	"testing"
 	"time"
@@ -14,7 +15,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
-	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -22,14 +22,14 @@ func TestInjectClientInvalidInputIsKnownLocalRejection(t *testing.T) {
 	c, err := client.New("invalid-url", "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
 	require.NoError(t, err)
 	defer c.Close()
-	err = c.Inject(t.Context(), resource.SessionRef{SessionID: "native"}, runtime.Input{}, nil)
+	err = c.InjectV7(t.Context(), rpcwire.SessionRefV7{SessionID: "native"}, nil, nil)
 	var p *runtime.OperationError
 	require.ErrorAs(t, err, &p)
 	require.Equal(t, "invalid_argument", p.Code)
 }
 
 func TestClientInjectReplacesReceipt(t *testing.T) {
-	sparse := map[string]any{"acceptance": map[string]any{"sent": true}}
+	sparse := map[string]any{"evidence": map[string]any{"sent": "yes", "accepted": "unknown"}}
 	for _, test := range []struct {
 		name  string
 		reply map[string]any
@@ -47,7 +47,7 @@ func TestClientInjectReplacesReceipt(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var typed runtime.InjectReceipt
+			var typed rpcwire.InjectReceipt
 			var dynamic map[string]any
 			for _, out := range []any{&typed, &dynamic} {
 				inject, accept := injectReceiptClient(t, test.reply)
@@ -61,26 +61,34 @@ func TestClientInjectReplacesReceipt(t *testing.T) {
 					require.ErrorAs(t, err, &problem)
 					require.Equal(t, test.code, problem.Code)
 					require.Equal(t, "native_reply_lost", problem.Reason)
+					var failure *client.ReceiptError
+					require.ErrorAs(t, err, &failure)
+					require.Equal(t, &rpcwire.InjectReceipt{Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}}, failure.Receipt)
 				} else {
 					require.NoError(t, err)
 				}
 			}
-			assert.Equal(t, runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, typed)
-			require.Equal(t, sparse, dynamic)
+			if test.code == "" {
+				assert.Equal(t, rpcwire.InjectReceipt{Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}}, typed)
+				require.Equal(t, sparse, dynamic)
+			} else {
+				require.Empty(t, typed)
+				require.Nil(t, dynamic)
+			}
 		})
 	}
 }
 
 func TestClientInjectClearsReceiptOnTransportLoss(t *testing.T) {
 	inject, _ := injectReceiptClient(t, nil)
-	var receipt runtime.InjectReceipt
+	var receipt rpcwire.InjectReceipt
 	require.NoError(t, inject(&receipt))
-	require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Accepted)
 	var problem *runtime.OperationError
 	require.ErrorAs(t, inject(&receipt), &problem)
 	require.Equal(t, "outcome_unknown", problem.Code)
 	require.Equal(t, "operation_unconfirmed", problem.Reason)
-	require.Equal(t, runtime.InjectReceipt{}, receipt)
+	require.Equal(t, rpcwire.InjectReceipt{}, receipt)
 }
 
 func TestClientInjectDiscardsMalformedReceiptAndPreservesServiceError(t *testing.T) {
@@ -88,25 +96,25 @@ func TestClientInjectDiscardsMalformedReceiptAndPreservesServiceError(t *testing
 		"code": rpcwire.CodeServiceError, "message": "Operation failed",
 		"data": map[string]any{
 			"code": "outcome_unknown", "reason": "native_reply_lost", "message": "Native reply lost",
-			"receipt": map[string]any{"acceptance": map[string]any{"sent": true, "nativeAccepted": "invalid"}},
+			"receipt": map[string]any{"evidence": map[string]any{"sent": "yes", "accepted": true}},
 		},
 	}})
-	var receipt runtime.InjectReceipt
+	var receipt rpcwire.InjectReceipt
 	require.NoError(t, inject(&receipt))
 	err := inject(&receipt)
 	var problem *runtime.OperationError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, "outcome_unknown", problem.Code)
-	var decodeErr *json.UnmarshalTypeError
+	var decodeErr *jsonv2.SemanticError
 	require.ErrorAs(t, err, &decodeErr)
-	require.Equal(t, runtime.InjectReceipt{}, receipt)
+	require.Equal(t, rpcwire.InjectReceipt{}, receipt)
 }
 
 func injectReceiptClient(t *testing.T, reply map[string]any) (inject func(any) error, accepted map[string]any) {
 	t.Helper()
 	accepted = map[string]any{
-		"acceptance": map[string]any{"sent": true, "nativeAccepted": true},
-		"sequence":   json.Number("9007199254740993"),
+		"evidence": map[string]any{"sent": "yes", "accepted": "yes"},
+		"sequence": json.Number("9007199254740993"),
 	}
 	server := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
 		replies := []map[string]any{
@@ -133,11 +141,11 @@ func injectReceiptClient(t *testing.T, reply map[string]any) (inject func(any) e
 	})
 	wsClient := newTestClient(t, websocketURL(server), "")
 	t.Cleanup(func() { require.NoError(t, wsClient.Close()) })
-	ref := resource.SessionRef{SessionID: "native"}
+	ref := rpcwire.SessionRefV7{SessionID: "native"}
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("context")}}
 	return func(out any) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
-		return wsClient.Inject(ctx, ref, input, out)
+		return wsClient.InjectV7(ctx, ref, input.Content, out)
 	}, accepted
 }

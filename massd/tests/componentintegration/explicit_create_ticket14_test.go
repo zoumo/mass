@@ -22,6 +22,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -49,18 +50,16 @@ func TestTicket14ExplicitClaudeCreateHTTP(t *testing.T) {
 	defer server.Close()
 	c := fixture.NewRPCClient(t, server.URL, "")
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}
-	var got resource.SessionCreated
-	require.NoError(t, c.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{
-		Metadata:     resource.Metadata{Namespace: "default", Name: "first"},
-		Spec:         resource.SessionSpec{RuntimeRef: "explicit", SessionSpec: runtime.SessionSpec{Cwd: work}},
-		InitialInput: new(input.WithID()),
-	}, &got), "explicit input must release the native init wait")
-	_, err = uuid.Parse(got.Status.SessionID)
+	got, err := c.CreateSessionV7(fixture.Context(t), resource.Session{
+		Metadata: resource.Metadata{Namespace: "default", Name: "first"},
+		Spec:     resource.SessionSpec{RuntimeRef: "explicit", SessionSpec: runtime.SessionSpec{Cwd: work}},
+	})
 	require.NoError(t, err)
-	require.NotNil(t, got.InitialInputReceipt)
-	require.NotEmpty(t, got.InitialInputReceipt.Submission)
-	require.Equal(t, runtime.Bool(true), got.InitialInputReceipt.Acceptance.Sent)
-	ref := resource.SessionRef{SessionID: got.Status.SessionID}
+	receipt, err := c.SendPromptFromSessionV7(fixture.Context(t), got, input.WithID())
+	require.NoError(t, err)
+	require.NotEmpty(t, receipt.Submission)
+	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
+	ref := resource.SessionRef{NativeID: got.Status.Agent.SessionID}
 	require.Eventually(t, func() bool {
 		page, e := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 		if e != nil {
@@ -81,10 +80,15 @@ func TestTicket14ExplicitClaudeCreateHTTP(t *testing.T) {
 	require.NotContains(t, string(raw), "hello")
 }
 
-func requireCLIInputID(t *testing.T, stderr, id string) {
+func readCLIPromptReceipt(t *testing.T, stderr string) rpcwire.PromptReceipt {
 	t.Helper()
-	require.NoError(t, uuid.Validate(id))
-	require.Equal(t, "inputId: "+id, strings.TrimSpace(stderr))
+	line, raw, ok := strings.Cut(strings.TrimSpace(stderr), "\n")
+	require.True(t, ok, stderr)
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, json.Unmarshal([]byte(raw), &receipt))
+	require.NoError(t, uuid.Validate(receipt.PromptID))
+	require.Equal(t, "promptId: "+receipt.PromptID, line)
+	return receipt
 }
 
 func TestTicket14ExplicitCreateCLI(t *testing.T) {
@@ -104,14 +108,13 @@ func TestTicket14ExplicitCreateCLI(t *testing.T) {
 	cmd.Stderr = &stderr
 	raw, err := cmd.Output()
 	require.NoError(t, err, "%s", stderr.String())
-	var result resource.SessionCreated
+	var result rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(raw, &result))
-	_, err = uuid.Parse(result.Status.SessionID)
-	require.NoError(t, err)
-	require.NotNil(t, result.InitialInputReceipt)
-	requireCLIInputID(t, stderr.String(), result.InitialInputReceipt.InputID)
-	require.Equal(t, runtime.Bool(true), result.InitialInputReceipt.Acceptance.Sent)
-	require.Nil(t, result.InitialInputReceipt.Acceptance.NativeAccepted)
+	require.Equal(t, "first", result.Metadata.Name)
+	require.NotEmpty(t, result.Status.Agent.SessionID)
+	receipt := readCLIPromptReceipt(t, stderr.String())
+	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
+	require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 }
 
 // Strict peers consume precisely the supplied block array; rejected creates must
@@ -166,20 +169,17 @@ func TestTicket14StructuredCreateAndValidation(t *testing.T) {
 			cmd.Stderr = &stderr
 			raw, err = cmd.Output()
 			require.NoError(t, err, "%s", stderr.String())
-			var got resource.SessionCreated
+			var got rpcwire.SessionV7
 			require.NoError(t, json.Unmarshal(raw, &got))
-			require.NotNil(t, got.InitialInputReceipt)
-			receipt := got.InitialInputReceipt
-			requireCLIInputID(t, stderr.String(), receipt.InputID)
-			require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
-			require.Nil(t, receipt.Acceptance.NativeRecorded)
+			receipt := readCLIPromptReceipt(t, stderr.String())
+			require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 			if kind == "codex" {
 				require.Equal(t, "turn-1", receipt.Submission)
-				require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+				require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Accepted)
 			} else {
-				require.Nil(t, receipt.Acceptance.NativeAccepted)
+				require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 			}
-			ref := resource.SessionRef{SessionID: got.Status.SessionID}
+			ref := resource.SessionRef{NativeID: got.Status.Agent.SessionID}
 			require.Eventually(t, func() bool {
 				r, e := svc.GetSession(ref)
 				if e != nil || r.Status.State != events.Idle {
@@ -205,7 +205,7 @@ func TestTicket14StructuredCreateAndValidation(t *testing.T) {
 					b, err := json.Marshal(e)
 					require.NoError(t, err)
 					if kind == "claude" {
-						require.Equal(t, fixture.ScopedItemID(got.Status.NativeID, "first-answer:0"), e.ItemID)
+						require.Equal(t, fixture.ScopedItemID(got.Status.Agent.SessionID, "first-answer:0"), e.ItemID)
 						require.Contains(t, string(b), "explicit first answer")
 					}
 				}
@@ -323,11 +323,11 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
-	observer, err := c.Subscribe(fixture.Context(t), ref)
+	observer, err := c.Subscribe(fixture.Context(t), resource.SessionRef{NativeID: got.Status.NativeID})
 	require.NoError(t, err)
 	defer observer.Close()
-	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("second")}}).WithID(), &receipt))
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: got.Status.NativeID}, (runtime.Input{Content: []events.ContentBlock{events.Text("second")}}).WithID(), nil)))
 	require.NotEqual(t, got.InitialInputReceipt.Submission, receipt.Submission)
 	var streamed events.SessionEvent
 	for {
@@ -346,11 +346,11 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 		return err == nil && len(history.Events) == 2 && history.Events[1].EventID == streamed.EventID
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Len(t, history.Events, 2)
-	persisted, err := json.Marshal(history.Events[1])
+	persisted, err := json.Marshal(rpcwire.ObservedEvent{SessionEvent: history.Events[1]})
 	require.NoError(t, err)
 	require.NotNil(t, streamed.Native)
 	require.Equal(t, "claude", streamed.Native.AgentType)
-	wire, err := json.Marshal(streamed.WithoutNative())
+	wire, err := json.Marshal(rpcwire.ObservedEvent{SessionEvent: streamed.WithoutNative()})
 	require.NoError(t, err)
 	require.JSONEq(t, string(persisted), string(wire))
 	require.Equal(t, fixture.ScopedItemID(got.Status.NativeID, "message-2:0"), history.Events[1].ItemID)
@@ -365,11 +365,12 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, got.Status.NativeID+".jsonl"), append(row, '\n'), 0o600))
-	var resumed resource.SessionTransition
-	require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}).WithID())}, &resumed))
-	require.Nil(t, resumed.PromptError)
-	require.NotNil(t, resumed.PromptReceipt)
-	require.Equal(t, runtime.Bool(true), resumed.PromptReceipt.Acceptance.Sent)
+	publicRef := resource.SessionRef{NativeID: got.Status.NativeID}
+	_, err = c.ResumeSessionV7(fixture.Context(t), publicRef, resource.SessionResumeV7{})
+	require.NoError(t, err)
+	resumedReceipt, err := c.SendPromptV7(fixture.Context(t), publicRef, (runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}).WithID(), nil)
+	require.NoError(t, err)
+	require.Equal(t, rpcwire.EvidenceYes, resumedReceipt.Evidence.Sent)
 	var resumedMessage bool
 	for {
 		e, err := observer.Next(fixture.Context(t))

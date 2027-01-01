@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -81,12 +79,6 @@ func (core *runtimeV7ModelCore) ListModels(_ context.Context, opts agent.ListMod
 	return agent.ModelCatalog{}, nil
 }
 
-type runtimeV7FixtureHandler struct{ connection *rpcConnection }
-
-func (handler runtimeV7FixtureHandler) Handle(ctx context.Context, conn *rpc2.Conn, request *rpc2.Request) {
-	handler.connection.handleVersion(ctx, conn, request, true)
-}
-
 func newRuntimeV7Fixture(t *testing.T) (string, *massdtest.FileStores, *runtimeV7Factory) {
 	t.Helper()
 	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
@@ -111,30 +103,11 @@ func observeV7URL(endpoint *httptest.Server) string {
 
 func serveV7Fixture(t *testing.T, api API) *httptest.Server {
 	t.Helper()
-	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != rpcwire.WebSocketPath {
-			http.NotFound(w, req)
-			return
-		}
-		upgrader := websocket.Upgrader{}
-		socket, err := upgrader.Upgrade(w, req, nil)
-		if err != nil {
-			return
-		}
-		defer socket.Close()
-		stream, err := rpcwire.NewStream(socket, rpcwire.RoleServer, time.Second)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		connection := &rpcConnection{
-			api: api, stream: stream, inflight: map[string]struct{}{}, serverVersion: "test",
-		}
-		peer := rpc2.NewConn(req.Context(), stream, runtimeV7FixtureHandler{connection})
-		<-peer.DisconnectNotify()
-		connection.disconnect()
-	}))
+	server, err := New(api, Options{WriteTimeout: time.Second, ServerVersion: "test"})
+	require.NoError(t, err)
+	endpoint := httptest.NewServer(server)
 	t.Cleanup(endpoint.Close)
+	t.Cleanup(server.Shutdown)
 	return endpoint
 }
 
@@ -145,7 +118,7 @@ func TestRuntimeV7GoClientContract(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, peer.Close()) })
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	runtimes := peer.RuntimeV7()
+	runtimes := peer
 
 	config := runtime.Config{"Native.Key": map[string]any{"Value": json.Number("9007199254740993"), "value": json.Number("0.1234567890123456789")}}
 	desired := resource.Runtime{

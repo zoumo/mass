@@ -2,7 +2,10 @@ package client
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -12,22 +15,22 @@ import (
 )
 
 func (c *Client) GetSessionV7(ctx context.Context, ref resource.SessionRef) (rpcwire.SessionV7, error) {
-	return c.sessionSnapshotV7(ctx, "session/get", ref, nil, false)
+	return c.sessionSnapshotV7(ctx, "session/get", ref, nil, false, false)
 }
 
 func (c *Client) UnarchiveSessionV7(ctx context.Context, ref resource.SessionRef) (rpcwire.SessionV7, error) {
-	return c.sessionSnapshotV7(ctx, "session/unarchive", ref, nil, false)
+	return c.sessionSnapshotV7(ctx, "session/unarchive", ref, nil, false, true)
 }
 
-func (c *Client) ArchiveSessionV7(ctx context.Context, ref resource.SessionRef) (rpcwire.SessionV7, error) {
-	return c.sessionSnapshotV7(ctx, "session/archive", ref, nil, true)
+func (c *Client) ArchiveSessionV7(ctx context.Context, ref resource.SessionRef, force bool) (rpcwire.SessionV7, error) {
+	return c.sessionSnapshotV7(ctx, "session/archive", ref, nil, force, true)
 }
 
 func (c *Client) CloseSessionV7(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (rpcwire.SessionV7, error) {
-	return c.sessionSnapshotV7(ctx, "session/close", ref, precondition, true)
+	return c.sessionSnapshotV7(ctx, "session/close", ref, precondition, false, true)
 }
 
-func (c *Client) sessionSnapshotV7(ctx context.Context, method string, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, work bool) (rpcwire.SessionV7, error) {
+func (c *Client) sessionSnapshotV7(ctx context.Context, method string, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, force, work bool) (rpcwire.SessionV7, error) {
 	target, err := encodeSessionRefV7(ref)
 	if err != nil {
 		return rpcwire.SessionV7{}, err
@@ -35,7 +38,8 @@ func (c *Client) sessionSnapshotV7(ctx context.Context, method string, ref resou
 	params := struct {
 		SessionRef   sessionRefV7                       `json:"sessionRef"`
 		Precondition *resource.SessionClosePrecondition `json:"precondition,omitempty"`
-	}{target, precondition}
+		Force        bool                               `json:"force,omitempty"`
+	}{target, precondition, force}
 	var snapshot rpcwire.SessionV7
 	if err := c.callWith(ctx, method, params, &snapshot, work, nil); err != nil {
 		return rpcwire.SessionV7{}, err
@@ -70,7 +74,7 @@ func encodeSessionRefV7(ref resource.SessionRef) (sessionRefV7, error) {
 	return sessionRefV7{Namespace: ref.Namespace, Name: ref.Name}, nil
 }
 
-// CreateSessionV7 uses the isolated v7 method binding without changing the handshake.
+// CreateSessionV7 opens a Session without dispatching input.
 func (c *Client) CreateSessionV7(ctx context.Context, session resource.Session) (rpcwire.SessionV7, error) {
 	return c.defineSessionV7(ctx, session, "")
 }
@@ -185,7 +189,13 @@ func (c *Client) SendPromptV7(ctx context.Context, ref resource.SessionRef, inpu
 		Precondition *rpcwire.PromptPrecondition `json:"precondition,omitempty"`
 	}{target, input.InputID, string(input.Purpose), input.Content, expected}
 	var receipt rpcwire.PromptReceipt
-	err = c.callWork(ctx, "session/prompt", params, &receipt)
+	var rawReceipt json.RawMessage
+	err = c.callWith(ctx, "session/prompt", params, &receipt, true, &rawReceipt)
+	if len(rawReceipt) != 0 {
+		if decodeErr := rpcwire.DecodeFixed(rawReceipt, &receipt); decodeErr != nil {
+			return rpcwire.PromptReceipt{}, errors.Join(err, decodeErr)
+		}
+	}
 	if !runtime.ValidInputID(receipt.PromptID) || input.InputID != "" && receipt.PromptID != input.InputID ||
 		!validEvidence(receipt.Evidence.Sent) || !validEvidence(receipt.Evidence.Accepted) {
 		receipt = rpcwire.PromptReceipt{}
@@ -203,12 +213,49 @@ func validEvidence(value rpcwire.EvidenceValue) bool {
 // SendPromptFromSessionV7 fences a separate prompt to the ready snapshot. Retain
 // the snapshot and input ID for retries; this call never creates or resumes.
 func (c *Client) SendPromptFromSessionV7(ctx context.Context, snapshot rpcwire.SessionV7, input runtime.Input) (rpcwire.PromptReceipt, error) {
-	if snapshot.Status.State != events.Idle || !validSegment(snapshot.Status.Agent.RuntimeRef.Name) ||
-		resource.ValidateSessionID(snapshot.Status.Agent.SessionID) != nil {
-		return rpcwire.PromptReceipt{}, runtime.FailedPrecondition("an idle Session snapshot with a native target is required")
+	input = input.WithID()
+	unsent := rpcwire.PromptReceipt{PromptID: input.InputID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown}}
+	if !validSegment(snapshot.Status.Agent.RuntimeRef.Name) || resource.ValidateSessionID(snapshot.Status.Agent.SessionID) != nil {
+		return unsent, &runtime.OperationError{Code: "failed_precondition", Reason: "prompt_target_unavailable", Message: "The Session has no confirmed native target"}
 	}
 	ref := resource.SessionRef{Namespace: snapshot.Metadata.Namespace, Name: snapshot.Metadata.Name}
-	return c.SendPromptV7(ctx, ref, input, &rpcwire.PromptPrecondition{
-		Namespace: ref.Namespace, Name: ref.Name, Agent: snapshot.Status.Agent,
-	})
+	expected := rpcwire.PromptPrecondition{Namespace: ref.Namespace, Name: ref.Name, Agent: snapshot.Status.Agent}
+	if snapshot.Status.State == events.Unknown {
+		var err error
+		snapshot, err = c.waitForPromptSnapshot(ctx, ref, expected.Agent)
+		if err != nil {
+			return unsent, err
+		}
+	}
+	if snapshot.Status.State != events.Idle {
+		return unsent, &runtime.OperationError{Code: "failed_precondition", Reason: "session_not_idle", Message: "The Session is not idle"}
+	}
+	return c.SendPromptV7(ctx, ref, input, &expected)
+}
+
+func (c *Client) waitForPromptSnapshot(ctx context.Context, ref resource.SessionRef, agent rpcwire.SessionAgentV7) (rpcwire.SessionV7, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	poll := time.NewTicker(20 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		current, err := c.GetSessionV7(ctx, ref)
+		if err != nil && ctx.Err() == nil {
+			return current, err
+		}
+		if ctx.Err() != nil {
+			return current, &runtime.OperationError{Code: "failed_precondition", Reason: "session_readiness_unconfirmed", Message: "The Session did not reach an observed idle state"}
+		}
+		if current.Status.Agent != agent {
+			return current, &runtime.OperationError{Code: "conflict", Reason: "prompt_precondition_failed", Message: "Session native target changed before prompt"}
+		}
+		if current.Status.State != events.Unknown {
+			return current, nil
+		}
+		select {
+		case <-ctx.Done():
+			return current, &runtime.OperationError{Code: "failed_precondition", Reason: "session_readiness_unconfirmed", Message: "The Session did not reach an observed idle state"}
+		case <-poll.C:
+		}
+	}
 }

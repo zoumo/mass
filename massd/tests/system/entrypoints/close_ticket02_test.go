@@ -4,6 +4,7 @@ import (
 	"os/exec"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
@@ -30,7 +31,7 @@ func (s *entrypointSuite) openCodexWithoutInput() resource.SessionRef {
 }
 
 func (s *entrypointSuite) ticket02CloseRef(kind string, ref resource.SessionRef) {
-	var closed resource.Session
+	var closed rpcwire.SessionV7
 	s.call("session.close", workflowParams{Session: ref}, &closed)
 	s.Equal(events.SessionState("offline"), closed.Status.State)
 	s.Equal(resource.SessionReasonOwnerReleased, closed.Status.Reason)
@@ -39,12 +40,12 @@ func (s *entrypointSuite) ticket02CloseRef(kind string, ref resource.SessionRef)
 	s.Nil(closed.Status.Capabilities)
 	s.Nil(closed.Status.EffectiveTools)
 
-	var idempotent resource.Session
+	var idempotent rpcwire.SessionV7
 	s.call("session.close", workflowParams{Session: ref}, &idempotent)
 	s.Equal(closed.Status, idempotent.Status)
 
 	// Close preserves both read paths and does not stop the owning Runtime.
-	var current resource.Session
+	var current rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &current)
 	s.Equal(closed.Status, current.Status)
 	s.Equal(closed.Metadata, current.Metadata)
@@ -54,8 +55,8 @@ func (s *entrypointSuite) ticket02CloseRef(kind string, ref resource.SessionRef)
 	s.Equal("running", ownedRuntime.Status.State)
 
 	args := []string{"--url", s.url, "-o", "json", "session", "prompt"}
-	if ref.SessionID != "" {
-		args = append(args, ref.SessionID)
+	if ref.NativeID != "" {
+		args = append(args, ref.NativeID)
 	} else {
 		args = append(args, ref.Name, "-n", ref.Namespace)
 	}

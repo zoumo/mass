@@ -9,6 +9,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 func TestInitialSessionConfigurationClientRejectsInvalidBeforeRequest(t *testing.T) {
@@ -20,10 +21,10 @@ func TestInitialSessionConfigurationClientRejectsInvalidBeforeRequest(t *testing
 	defer c.Close()
 	for _, bad := range []string{"nul\x00", string([]byte{0xff})} {
 		for _, config := range []*runtime.InitialSessionConfig{{Model: bad}, {Effort: bad}} {
+			metadata := resource.Metadata{Namespace: "demo", Name: "configured"}
 			spec := resource.SessionSpec{RuntimeRef: "agent", Cwd: "/work", Config: config}
-			require.Error(t, c.CreateSession(t.Context(), resource.Session{Spec: spec}, nil))
-			require.Error(t, c.CreateSessionWithInput(t.Context(), resource.SessionCreateInput{Spec: spec}, nil))
-			require.Error(t, c.LoadSession(t.Context(), resource.SessionLoad{SessionID: "native", Config: config}, nil))
+			require.Error(t, rpcfixture.DiscardResult(c.CreateSessionV7(t.Context(), resource.Session{Metadata: metadata, Spec: spec})))
+			require.Error(t, rpcfixture.DiscardResult(c.ImportSessionV7(t.Context(), metadata, spec, "native")))
 		}
 	}
 }

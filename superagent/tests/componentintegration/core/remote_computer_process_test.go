@@ -19,12 +19,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/zoumo/agent-sdk-go/agent"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -32,18 +33,18 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding sessionpkg.SessionBinding, f *corefixture.Fixture, endpoint string) resource.Session {
+func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding sessionpkg.SessionBinding, f *corefixture.Fixture, endpoint string) rpcwire.SessionV7 {
 	t.Helper()
-	var session resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
 	require.Equal(t, binding.Namespace+"/"+binding.Name, session.Metadata.Namespace+"/"+session.Metadata.Name)
 	tools := &runtime.ToolOptions{Elicitation: new(false), RestrictLocal: new(true)}
 	if binding.Role == "issue" {
 		tools.DisableSubagents = new(true)
 	}
 	require.Equal(t, tools, session.Spec.Tools)
-	require.Equal(t, &agent.EffectiveTools{RestrictLocal: true}, session.Status.EffectiveTools)
-	config, ok := peer.nativeConfigs.Load(session.Status.NativeID)
+	require.Equal(t, &rpcwire.SessionToolsV7{RestrictLocal: true}, session.Status.EffectiveTools)
+	config, ok := peer.nativeConfigs.Load(session.Status.Agent.SessionID)
 	require.True(t, ok)
 	expected := nativeSubmitConfig{
 		Effort: binding.Config.Effort, Elicitation: new(false),
@@ -114,16 +115,16 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 		corefixture.WaitWorkEvent(t, p, binding.StartEventID, "sent")
 	}
 
-	var direct resource.Session
-	require.NoError(t, massd.CreateSession(t.Context(), resource.Session{
+	var direct rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&direct)(massd.CreateSessionV7(t.Context(), resource.Session{
 		Metadata: resource.Metadata{Namespace: "direct", Name: "remote-computer"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: f.Dir}},
-	}, &direct))
+	})))
 	require.Nil(t, direct.Spec.Tools)
 	require.Nil(t, direct.Spec.MCPServers)
 	require.NotNil(t, direct.Status.EffectiveTools)
 	require.False(t, direct.Status.EffectiveTools.RestrictLocal)
-	configSent, ok := peer.nativeConfigs.Load(direct.Status.NativeID)
+	configSent, ok := peer.nativeConfigs.Load(direct.Status.Agent.SessionID)
 	require.True(t, ok)
 	native := configSent.(nativeSubmitConfig)
 	require.Nil(t, native.ShellTool)
@@ -131,8 +132,8 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.Nil(t, native.ImageGeneration)
 
 	p.Stop(t, false)
-	var closed resource.Session
-	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{Namespace: issueBinding.Namespace, Name: issueBinding.Name}, &closed))
+	var closed rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&closed)(massd.CloseSessionV7(t.Context(), resource.SessionRef{Namespace: issueBinding.Namespace, Name: issueBinding.Name}, nil)))
 	require.Equal(t, "offline", string(closed.Status.State))
 	p = f.Start()
 	restarted := corefixture.WaitBinding(t, p, "issue", issueBinding.OwnerID, "ready")
@@ -153,7 +154,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 		}
 	})
 	issueBinding.Name = originalIssueSession.Metadata.Name
-	issueBinding.SessionID = originalIssueSession.Status.NativeID
+	issueBinding.SessionID = originalIssueSession.Status.Agent.SessionID
 	p = f.Start()
 	blocked := corefixture.WaitBinding(t, p, "issue", issueBinding.OwnerID, "blocked")
 	require.Equal(t, issueBinding.ID, blocked.ID)
@@ -213,8 +214,8 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	expected := originalIssueSession.Spec
 	expected.Archived = true
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		var previous resource.Session
-		require.NoError(collect, massd.GetSession(t.Context(), ref, &previous))
+		var previous rpcwire.SessionV7
+		require.NoError(collect, rpcfixture.SaveResult(&previous)(massd.GetSessionV7(t.Context(), ref)))
 		require.Equal(collect, issueBinding.Namespace+"/"+issueBinding.Name, previous.Metadata.Namespace+"/"+previous.Metadata.Name)
 		require.Equal(collect, "offline", string(previous.Status.State))
 		require.Equal(collect, expected, previous.Spec)
@@ -223,9 +224,9 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 
 // Seed the original spec and identity together. MASS creates a real Session
 // with the older wire configuration while the test uses a controlled native peer.
-func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.Client, binding sessionpkg.SessionBinding, original resource.Session, edit func(*resource.SessionSpec)) resource.Session {
+func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.Client, binding sessionpkg.SessionBinding, original rpcwire.SessionV7, edit func(*resource.SessionSpec)) rpcwire.SessionV7 {
 	t.Helper()
-	spec := original.Spec
+	spec := resource.SessionSpec{RuntimeRef: original.Spec.RuntimeRef.Name, SessionSpec: original.Spec.SessionSpec, Archived: original.Spec.Archived}
 	oldPath := corefixture.CapabilityPath(f, binding)
 	binding.Name += "-legacy"
 	path := corefixture.CapabilityPath(f, binding)
@@ -234,11 +235,11 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 		server.Headers[0].ValueFrom.FileKeyRef.Path = path
 	}
 	edit(&spec)
-	var legacy resource.Session
-	require.NoError(t, massd.CreateSession(t.Context(), resource.Session{
+	var legacy rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&legacy)(massd.CreateSessionV7(t.Context(), resource.Session{
 		Metadata: resource.Metadata{Namespace: binding.Namespace, Name: binding.Name},
 		Spec:     spec,
-	}, &legacy))
+	})))
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
@@ -248,7 +249,7 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 	defer tx.Rollback()
 	var token string
 	require.NoError(t, tx.QueryRowContext(t.Context(), "DELETE FROM session_bindings WHERE id=? RETURNING token", binding.ID).Scan(&token))
-	binding.Name, binding.SessionID = legacy.Metadata.Name, legacy.Status.NativeID
+	binding.Name, binding.SessionID = legacy.Metadata.Name, legacy.Status.Agent.SessionID
 	binding.SessionUID = legacy.Metadata.Namespace + "/" + legacy.Metadata.Name
 	binding.CreationDigest, binding.IdentityDigest = sessionpkg.SpecDigest(spec, false), sessionpkg.SpecDigest(spec, true)
 	raw, err := json.Marshal(binding)
@@ -353,8 +354,8 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 	f, operator := corefixture.EventFixture(t, endpoint)
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
-	var original resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: router.Namespace, Name: router.Name}, &original))
+	var original rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&original)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: router.Namespace, Name: router.Name})))
 	p.Stop(t, false)
 
 	legacy := seedLegacyRoleSession(t, f, massd, router, original, func(spec *resource.SessionSpec) {
@@ -365,7 +366,7 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 	p = f.Start()
 	blocked := corefixture.WaitBinding(t, p, "router", "", "blocked")
 	require.Equal(t, router.ID, blocked.ID)
-	require.Equal(t, legacy.Status.NativeID, blocked.SessionID)
+	require.Equal(t, legacy.Status.Agent.SessionID, blocked.SessionID)
 	require.Equal(t, "remote_computer_configuration_changed", blocked.LastError)
 
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("router-awaiting-mcp-replacement"))
@@ -383,8 +384,8 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 	require.Equal(t, replaced.ReplacementSessionBindingID, fresh.ID)
 	require.Equal(t, blocked.Generation+1, fresh.Generation)
 	require.NotEqual(t, legacy.Metadata.Namespace+"/"+legacy.Metadata.Name, fresh.Namespace+"/"+fresh.Name)
-	var current resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: fresh.Namespace, Name: fresh.Name}, &current))
+	var current rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&current)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: fresh.Namespace, Name: fresh.Name})))
 	require.Len(t, *current.Spec.MCPServers, 1)
 	require.Equal(t, "superagent-router", (*current.Spec.MCPServers)[0].Name)
 	require.Equal(t, p.Endpoint+"/apis/mcp/router", (*current.Spec.MCPServers)[0].URL)
@@ -392,8 +393,8 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 	require.Equal(t, replaced, corefixture.RecoverRoleBinding(t, p, operator, recovery))
 	require.Len(t, corefixture.WorkEvents(t, p, "binding_recovered"), 1)
 	peer.quiet(t, 1200*time.Millisecond)
-	var old resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: legacy.Status.SessionID}, &old))
+	var old rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&old)(massd.GetSessionV7(t.Context(), resource.SessionRef{NativeID: legacy.Status.Agent.SessionID})))
 	require.Equal(t, "offline", string(old.Status.State))
 	require.Equal(t, legacy.Spec, old.Spec)
 }
@@ -505,8 +506,8 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	rejected := requestCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{"relayURL": "https://ignored.test"}})
 	require.Contains(t, string(rejected), "unexpected additional properties")
 
-	var archived resource.Session
-	require.NoError(t, massd.ArchiveSession(t.Context(), resource.SessionRef{Namespace: issue.Namespace, Name: issue.Name}, &archived))
+	var archived rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&archived)(massd.ArchiveSessionV7(t.Context(), resource.SessionRef{Namespace: issue.Namespace, Name: issue.Name}, false)))
 	require.True(t, archived.Spec.Archived)
 	status, body := doCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{}})
 	errorCode(t, status, body, http.StatusConflict, "stale_binding")
@@ -638,8 +639,8 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 	}, 10*time.Second, 25*time.Millisecond, "fresh Ticket Session must call CUA through the injected MCP config")
 	assertCall(openCall, false, openCredential)
 
-	var released resource.Session
-	require.NoError(t, c.CloseSession(t.Context(), resource.SessionRef{Namespace: opened.Namespace, Name: opened.Name}, &released))
+	var released rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&released)(c.CloseSessionV7(t.Context(), resource.SessionRef{Namespace: opened.Namespace, Name: opened.Name}, nil)))
 	ticket := mcpWork[ticketpkg.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": work.Ticket.ID})
 	update := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "claude-cua-resume", TicketID: ticket.ID, ExpectedRevision: ticket.Revision,

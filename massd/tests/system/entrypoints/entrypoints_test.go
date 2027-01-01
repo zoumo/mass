@@ -22,6 +22,9 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	file "github.com/zoumo/mass/massd/pkg/eventstore/file"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -96,8 +99,8 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 		args = append(args, name)
 	}
 	if parts[0] == "session" && action != "list" && action != "create" {
-		if p.Session.SessionID != "" {
-			args = append(args, p.Session.SessionID)
+		if p.Session.NativeID != "" {
+			args = append(args, p.Session.NativeID)
 		} else {
 			args = append(args, p.Session.Name, "-n", p.Session.Namespace)
 		}
@@ -172,10 +175,16 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 	cmd.Stderr = &stderr
 	v, e := cmd.Output()
 	s.Require().NoError(e, "%s: %s\n%s", op, v, stderr.String())
-	if session, ok := out.(*resource.Session); op == "session.resume" && ok {
-		var transition resource.SessionTransition
-		s.Require().NoError(json.Unmarshal(v, &transition))
-		*session = transition.Session
+	if page, ok := out.(*store.HistoryPage); op == "session.history" && ok {
+		var observed struct {
+			store.HistoryPage
+			Events []rpcwire.ObservedEvent `json:"events"`
+		}
+		s.Require().NoError(json.Unmarshal(v, &observed))
+		*page = observed.HistoryPage
+		for _, event := range observed.Events {
+			page.Events = append(page.Events, event.SessionEvent)
+		}
 		return
 	}
 	if out != nil {
@@ -183,7 +192,7 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 	}
 }
 
-func (s *entrypointSuite) open(kind, mode string) (resource.SessionRef, resource.Session, string) {
+func (s *entrypointSuite) open(kind, mode string) (resource.SessionRef, rpcwire.SessionV7, string) {
 	bin := mock
 	if kind == "claude" {
 		bin = claudeMock
@@ -191,7 +200,7 @@ func (s *entrypointSuite) open(kind, mode string) (resource.SessionRef, resource
 	return s.openWithExecutable(kind, mode, bin)
 }
 
-func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.SessionRef, resource.Session, string) {
+func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.SessionRef, rpcwire.SessionV7, string) {
 	path, work := fixture.NativeScenario(s.T(), kind, mode)
 	if kind == "codex" {
 		catchUp := fixture.CodexNoCatchUp
@@ -209,7 +218,7 @@ func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.S
 	return s.openPrepared(kind, bin, path, work)
 }
 
-func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.SessionRef, resource.Session, string) {
+func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.SessionRef, rpcwire.SessionV7, string) {
 	config := runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}
 	if kind == "claude" {
 		s.claudeConfig = s.T().TempDir()
@@ -220,19 +229,17 @@ func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.S
 	if !s.coldRuntime {
 		s.call("runtime.start", workflowParams{Name: "agent"}, nil)
 	}
-	var session resource.Session
+	var session rpcwire.SessionV7
 	create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "session"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}}
 	s.call("session.create", workflowParams{Create: &create}, &session)
-	s.NotEmpty(session.Status.SessionID)
-	s.Equal(session.Metadata.UID, session.Status.SessionID)
-	s.NotEmpty(session.Status.NativeID)
-	s.NotEqual(session.Status.NativeID, session.Status.SessionID)
-	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	s.NotEmpty(session.Status.Agent.SessionID)
+	s.NotEmpty(session.Status.Agent.SessionID)
+	ref := resource.SessionRef{NativeID: session.Status.Agent.SessionID}
 	if kind == "claude" {
-		fixture.PrepareClaudeSavedSession(s.T(), s.claudeConfig, work, session.Status.NativeID)
+		fixture.PrepareClaudeSavedSession(s.T(), s.claudeConfig, work, session.Status.Agent.SessionID)
 	}
 	s.Eventually(func() bool {
-		var v resource.Session
+		var v rpcwire.SessionV7
 		s.call("session.get", workflowParams{Session: ref}, &v)
 		return v.Status.State == events.Idle || v.Status.State == events.Unknown
 	}, 2*time.Second, 10*time.Millisecond)
@@ -246,8 +253,8 @@ func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.S
 
 func (s *entrypointSuite) observer(ref resource.SessionRef) (*exec.Cmd, *bufio.Scanner) {
 	args := []string{"--url", s.url, "-o", "json", "session", "watch"}
-	if ref.SessionID != "" {
-		args = append(args, ref.SessionID)
+	if ref.NativeID != "" {
+		args = append(args, ref.NativeID)
 	} else {
 		args = append(args, ref.Name, "-n", ref.Namespace)
 	}
@@ -303,25 +310,25 @@ func (s *entrypointSuite) historyContaining(ref resource.SessionRef, id string, 
 
 func (s *entrypointSuite) nativeSessionID(ref resource.SessionRef) string {
 	s.T().Helper()
-	var session resource.Session
+	var session rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &session)
-	s.Require().NotEmpty(session.Status.NativeID)
-	return session.Status.NativeID
+	s.Require().NotEmpty(session.Status.Agent.SessionID)
+	return session.Status.Agent.SessionID
 }
 
 func (s *entrypointSuite) runWork(ref resource.SessionRef, text string, question bool) []events.SessionEvent {
 	_, scan := s.observer(ref)
-	var receipt runtime.InputReceipt
+	var receipt rpcwire.PromptReceipt
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
 	s.NotEmpty(receipt.Submission)
 	return s.readWork(ref, text, question, scan)
 }
 
 func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, question bool, scan *bufio.Scanner) []events.SessionEvent {
-	var session resource.Session
+	var session rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &session)
 	var runtimeResource resource.Runtime
-	s.call("runtime.get", workflowParams{Name: session.Spec.RuntimeRef}, &runtimeResource)
+	s.call("runtime.get", workflowParams{Name: session.Spec.RuntimeRef.Name}, &runtimeResource)
 	isClaude := runtimeResource.Spec.Type == "claude"
 	seen := []events.SessionEvent{}
 	var persistent []events.SessionEvent
@@ -329,8 +336,9 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 	chunks := 0
 	permissions := 0
 	for scan.Scan() {
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var observed rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &observed))
+		e := observed.SessionEvent
 		seen = append(seen, e)
 		if e.Persistent() {
 			persistent = append(persistent, e.WithoutNative())
@@ -434,7 +442,7 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp, syste
 	resumePath, _ := fixture.NativeScenario(s.T(), kind, "lifecycle-resume")
 	resumePath = fixture.ReplaceWorkspace(s.T(), resumePath, work)
 	if kind == "claude" {
-		resumePath = fixture.ReplaceClaudeScenarioSessionID(s.T(), resumePath, original.Status.NativeID)
+		resumePath = fixture.ReplaceClaudeScenarioSessionID(s.T(), resumePath, original.Status.Agent.SessionID)
 	} else {
 		resumePath = fixture.ExpectCodexUserAttempts(s.T(), resumePath, catchUp, systemPrompt)
 	}
@@ -450,14 +458,14 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp, syste
 	// Durable full history readback uses the file Store, with no driver construction.
 	st, e := file.Open(s.data, true)
 	s.Require().NoError(e)
-	disk, e := st.ListHistory(ref.SessionID, store.HistoryQuery{})
+	disk, e := st.ListHistory(s.sessionUID(ref), store.HistoryQuery{HideSessionID: true})
 	s.Require().NoError(e)
-	s.Equal(before, disk)
+	s.Equal(expectedObservedHistory(disk), before)
 	s.Require().NoError(st.Close())
 	if !s.coldRuntime {
 		s.call("runtime.start", workflowParams{Name: "agent"}, nil)
 	}
-	var resumed resource.Session
+	var resumed rpcwire.SessionV7
 	resumeInput := runtime.Input{}
 	if kind == "claude" && !s.coldRuntime {
 		resumeInput.Content = []events.ContentBlock{events.Text("continue")}
@@ -467,9 +475,8 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp, syste
 		_, scan = s.observer(ref)
 	}
 	s.call("session.resume", workflowParams{Session: ref, Input: resumeInput, SystemPrompt: systemPrompt}, &resumed)
-	s.Equal(original.Metadata.UID, resumed.Metadata.UID)
-	s.Equal(original.Status.SessionID, resumed.Status.SessionID)
-	s.Equal(original.Status.NativeID, resumed.Status.NativeID)
+	s.Equal(original.Metadata.CreatedAt, resumed.Metadata.CreatedAt)
+	s.Equal(original.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
 	resumedHistory := s.history(ref)
 	s.GreaterOrEqual(len(resumedHistory.Events), len(before.Events))
 	s.Equal(before.Events, resumedHistory.Events[:len(before.Events)], "resume must not rewrite or replay prior facts")
@@ -529,14 +536,14 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp, syste
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
 	persistedStore, e := file.Open(s.data, true)
 	s.Require().NoError(e)
-	persisted, e := persistedStore.ListHistory(ref.SessionID, store.HistoryQuery{})
+	persisted, e := persistedStore.ListHistory(s.sessionUID(ref), store.HistoryQuery{HideSessionID: true})
 	s.Require().NoError(e)
-	s.Equal(after, persisted, "received facts and the explicit gap survive native close and a fresh history reader")
+	s.Equal(expectedObservedHistory(persisted), after, "received facts and the explicit gap survive native close and a fresh history reader")
 	s.Require().NoError(persistedStore.Close())
-	var byName resource.Session
+	var byName rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: resource.SessionRef{Namespace: "demo", Name: "session"}}, &byName)
-	s.Equal(ref.SessionID, byName.Status.SessionID)
-	var sessions resource.SessionPage
+	s.Equal(ref.NativeID, byName.Status.Agent.SessionID)
+	var sessions rpcwire.SessionPageV7
 	s.call("session.list", workflowParams{SessionQuery: resource.SessionQuery{Namespace: "demo", State: "offline", Limit: 1}}, &sessions)
 	s.Len(sessions.Items, 1)
 	s.T().Log("PASS synthetic no-input identity, independent input, live chunks, persisted complete facts, filtering/pagination, unsubscribe isolation, close/stop/same-ID resume and fresh input via product CLI/JSON-RPC subscriptions")
@@ -570,8 +577,9 @@ func (s *entrypointSuite) cancel(kind string) {
 	_, scan := s.observer(ref)
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	for scan.Scan() {
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var observed rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &observed))
+		e := observed.SessionEvent
 		if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Running {
 			break
 		}
@@ -580,10 +588,10 @@ func (s *entrypointSuite) cancel(kind string) {
 	o, e := fixture.NewRPCClient(s.T(), s.url, "").Subscribe(fixture.Context(s.T()), ref)
 	s.Require().NoError(e)
 	s.Require().NoError(o.Close())
-	var state resource.Session
+	var state rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &state)
 	s.Equal(events.Running, state.Status.State)
-	var ack runtime.CancelReceipt
+	var ack rpcwire.CancelReceipt
 	s.call("session.cancel", workflowParams{Session: ref}, &ack)
 	s.Equal("controlAcknowledged", ack.Result)
 	s.Eventually(func() bool {
@@ -601,19 +609,18 @@ func (s *entrypointSuite) TestClaudeCancellation() { s.cancel("claude") }
 
 func (s *entrypointSuite) TestParametersAndDirectory() {
 	c := fixture.NewRPCClient(s.T(), s.url, "")
-	var out any
 	for _, op := range []string{"unknown", "session.get", "runtime.get"} {
-		e := workflowHTTP(c, fixture.Context(s.T()), op, workflowParams{}, &out)
+		e := workflowHTTP(c, fixture.Context(s.T()), op, workflowParams{}, nil)
 		var public *transport.Error
 		s.Require().ErrorAs(e, &public)
 		s.Equal("invalid_argument", public.Code)
 	}
 	r := resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": filepath.Join(s.T().TempDir(), "absent")}}}}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
-	var rs []resource.Runtime
+	var rs resource.RuntimePage
 	s.call("runtime.list", workflowParams{}, &rs)
-	s.Require().Len(rs, 1)
-	s.Equal("unused", rs[0].Metadata.Name)
+	s.Require().Len(rs.Items, 1)
+	s.Equal("unused", rs.Items[0].Metadata.Name)
 	s.call("runtime.delete", workflowParams{Name: "unused"}, nil)
 	e := workflowHTTP(c, fixture.Context(s.T()), "runtime.get", workflowParams{Name: "unused"}, nil)
 	var public *transport.Error
@@ -660,7 +667,7 @@ func (s *entrypointSuite) TestFailedCreateCleanup() {
 	s.Require().ErrorAs(e, &public)
 	s.NotContains(public.Message, work)
 	s.NotContains(public.Message, "EOF")
-	var page resource.SessionPage
+	var page rpcwire.SessionPageV7
 	s.call("session.list", workflowParams{}, &page)
 	s.Empty(page.Items)
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
@@ -688,26 +695,26 @@ func (s *entrypointSuite) TestDualAgentDirectory() {
 		s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 		s.call("runtime.start", workflowParams{Name: name}, nil)
 		create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: kind}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}
-		var session resource.Session
+		var session rpcwire.SessionV7
 		s.call("session.create", workflowParams{Create: &create}, &session)
-		refs[kind] = resource.SessionRef{SessionID: session.Status.SessionID}
+		refs[kind] = resource.SessionRef{NativeID: session.Status.Agent.SessionID}
 	}
-	var first, second resource.SessionPage
+	var first, second rpcwire.SessionPageV7
 	s.call("session.list", workflowParams{SessionQuery: resource.SessionQuery{Namespace: "demo", Limit: 1}}, &first)
 	s.Require().Len(first.Items, 1)
 	s.Require().NotEmpty(first.Next)
 	s.call("session.list", workflowParams{SessionQuery: resource.SessionQuery{Namespace: "demo", After: first.Next, Limit: 2}}, &second)
 	s.Require().Len(second.Items, 1)
 	s.Empty(second.Next)
-	s.NotEqual(first.Items[0].Status.SessionID, second.Items[0].Status.SessionID)
+	s.NotEqual(first.Items[0].Status.Agent.SessionID, second.Items[0].Status.Agent.SessionID)
 	e := workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.list", workflowParams{SessionQuery: resource.SessionQuery{Namespace: "other", After: first.Next, Limit: 1}}, nil)
 	var public *transport.Error
 	s.Require().ErrorAs(e, &public)
 	s.Equal("invalid_argument", public.Code)
-	var rs []resource.Runtime
+	var rs resource.RuntimePage
 	s.call("runtime.list", workflowParams{}, &rs)
 	var runtimeNames []string
-	for _, item := range rs {
+	for _, item := range rs.Items {
 		runtimeNames = append(runtimeNames, item.Metadata.Name)
 	}
 	s.ElementsMatch([]string{"codex-fixture", "claude-fixture"}, runtimeNames)
@@ -724,13 +731,13 @@ func (s *entrypointSuite) unsupportedMedia(kind string) {
 	var input runtime.Input
 	err := json.Unmarshal([]byte(`{"content":[{"type":"resource_link","uri":"https://example.test/archive.zip","name":"archive.zip","mimeType":"application/zip"}]}`), &input)
 	s.Require().NoError(err)
-	err = fixture.NewRPCClient(s.T(), s.url, "").SendPrompt(fixture.Context(s.T()), ref, input.WithID(), nil)
+	_, err = fixture.NewRPCClient(s.T(), s.url, "").SendPromptV7(fixture.Context(s.T()), ref, input.WithID(), nil)
 	var public *transport.Error
 	s.Require().ErrorAs(err, &public)
 	s.Equal("unsupported", public.Code)
 	// Unsupported content must fail before native submission, leaving the first text input usable.
 	s.runWork(ref, "hello", false)
-	var canceled runtime.CancelReceipt
+	var canceled rpcwire.CancelReceipt
 	s.call("session.cancel", workflowParams{Session: ref}, &canceled)
 	s.Equal("noActiveWork", canceled.Result)
 	s.call("session.close", workflowParams{Session: ref}, nil)
@@ -765,12 +772,12 @@ func (s *entrypointSuite) TestNamedSessionCommandWorkflow() {
 			s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 			s.call("runtime.start", workflowParams{Name: name}, nil)
 			create := resource.Session{Metadata: resource.Metadata{Namespace: "cli", Name: kind}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}
-			var created resource.Session
+			var created rpcwire.SessionV7
 			s.call("session.create", workflowParams{Create: &create}, &created)
-			s.NotEmpty(created.Status.SessionID)
+			s.NotEmpty(created.Status.Agent.SessionID)
 			ref := resource.SessionRef{Namespace: "cli", Name: kind}
 			s.Eventually(func() bool {
-				var current resource.Session
+				var current rpcwire.SessionV7
 				s.call("session.get", workflowParams{Session: ref}, &current)
 				return current.Status.State == events.Idle || (kind == "claude" && current.Status.State == events.Unknown)
 			}, 2*time.Second, 10*time.Millisecond)
@@ -794,19 +801,39 @@ func (s *entrypointSuite) TestOpaqueIDCommandRoundTrip() {
 		s.call("runtime.create", workflowParams{Runtime: &v}, nil)
 		s.call("runtime.start", workflowParams{Name: name}, nil)
 		create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: name}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}
-		var created resource.Session
+		var created rpcwire.SessionV7
 		s.call("session.create", workflowParams{Create: &create}, &created)
-		s.Equal(id, created.Status.NativeID)
-		s.Equal(created.Metadata.UID, created.Status.SessionID)
-		ref := resource.SessionRef{SessionID: created.Status.SessionID}
-		var got resource.Session
+		s.Equal(id, created.Status.Agent.SessionID)
+		s.NotEmpty(created.Metadata.CreatedAt)
+		s.Equal(name, created.Metadata.Name)
+		ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
+		var got rpcwire.SessionV7
 		s.call("session.get", workflowParams{Session: ref}, &got)
-		s.Equal(ref.SessionID, got.Status.SessionID)
-		s.Equal(id, got.Status.NativeID)
+		s.Equal(ref.NativeID, got.Status.Agent.SessionID)
+		s.Equal(id, got.Status.Agent.SessionID)
 		var history store.HistoryPage
 		s.call("session.history", workflowParams{Session: ref}, &history)
 		s.call("session.close", workflowParams{Session: ref}, nil)
 		s.call("runtime.stop", workflowParams{Name: name}, nil)
 	}
 	s.T().Log("PASS raw slash/percent/space/Unicode IDs through the pinned test peer, daemon, generated client and CLI")
+}
+
+func expectedObservedHistory(page store.HistoryPage) store.HistoryPage {
+	for index := range page.Events {
+		event := &page.Events[index]
+		event.SessionID = event.Namespace + "/" + event.SessionName
+		event.Replay = nil
+	}
+	return page
+}
+
+func (s *entrypointSuite) sessionUID(ref resource.SessionRef) string {
+	s.T().Helper()
+	st, err := backend.Open(s.data, metastore.Config{Backend: s.backend}, true)
+	s.Require().NoError(err)
+	defer st.Close()
+	record, err := st.GetSession(ref)
+	s.Require().NoError(err)
+	return record.Metadata.UID
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -86,10 +87,10 @@ exec "$MASS_AGENT" "$@"
 				"OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none",
 			}
 			client, _, stop := defaultRuntimeDaemon(t, mode, data, daemonEnv)
-			var listed []resource.Runtime
+			var listed resource.RuntimePage
 			require.NoError(t, client.ListRuntimes(ctx, resource.RuntimeQuery{}, &listed))
-			byName := make(map[string]resource.Runtime, len(listed))
-			for _, item := range listed {
+			byName := make(map[string]resource.Runtime, len(listed.Items))
+			for _, item := range listed.Items {
 				byName[item.Metadata.Name] = item
 			}
 			for _, peer := range peers {
@@ -146,10 +147,10 @@ exec "$MASS_AGENT" "$@"
 
 			// Restart the daemon and verify persisted config, runtime behavior, and untouched records.
 			client, _, stop = defaultRuntimeDaemon(t, mode, data, daemonEnv)
-			var restartedList []resource.Runtime
+			var restartedList resource.RuntimePage
 			require.NoError(t, client.ListRuntimes(ctx, resource.RuntimeQuery{}, &restartedList))
-			restartedByName := make(map[string]resource.Runtime, len(restartedList))
-			for _, item := range restartedList {
+			restartedByName := make(map[string]resource.Runtime, len(restartedList.Items))
+			for _, item := range restartedList.Items {
 				restartedByName[item.Metadata.Name] = item
 			}
 			for _, peer := range peers {
@@ -161,12 +162,12 @@ exec "$MASS_AGENT" "$@"
 
 				require.NoError(t, client.StartRuntime(ctx, name, nil))
 				if peer.kind == "claude" {
-					var opened resource.Session
-					require.NoError(t, client.CreateSession(ctx, resource.Session{
+					var opened rpcwire.SessionV7
+					require.NoError(t, fixture.SaveResult(&opened)(client.CreateSessionV7(ctx, resource.Session{
 						Metadata: resource.Metadata{Namespace: "demo", Name: "legacy"},
 						Spec:     resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: workspaces[peer.kind]}},
-					}, &opened))
-					require.NoError(t, client.CloseSession(ctx, resource.SessionRef{SessionID: opened.Status.SessionID}, nil))
+					})))
+					require.NoError(t, fixture.DiscardResult(client.CloseSessionV7(ctx, resource.SessionRef{NativeID: opened.Status.Agent.SessionID}, nil)))
 				}
 				verified, err := os.ReadFile(evidence[peer.kind])
 				require.NoError(t, err)

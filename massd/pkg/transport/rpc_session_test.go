@@ -21,7 +21,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
-	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
@@ -30,30 +29,25 @@ import (
 type sessionRPCDriver struct {
 	pipe *runtimefixture.Outputs
 
-	mu              sync.Mutex
-	next            int
-	openInputs      []*runtime.Input
-	resumeInputs    []*runtime.Input
-	plainOpens      int
-	plainResumes    int
-	subscriptions   int
-	prompts         int
-	resumePrompt    string
-	source          events.Source
-	resumeGate      chan struct{}
-	closeGate       chan struct{}
-	closes          int
-	resumeErr       error
-	loadEntry       chan struct{}
-	loadRelease     chan struct{}
-	blockNativeLoad bool
+	mu            sync.Mutex
+	next          int
+	openInputs    []*runtime.Input
+	resumeInputs  []*runtime.Input
+	plainOpens    int
+	plainResumes  int
+	subscriptions int
+	prompts       int
+	resumePrompt  string
+	source        events.Source
+	resumeGate    chan struct{}
+	closeGate     chan struct{}
+	closes        int
+	resumeErr     error
 }
 
 func newSessionRPCDriver() *sessionRPCDriver {
 	return &sessionRPCDriver{
-		pipe:        runtimefixture.NewOutputs(32),
-		loadEntry:   make(chan struct{}, 1),
-		loadRelease: make(chan struct{}),
+		pipe: runtimefixture.NewOutputs(32),
 	}
 }
 
@@ -132,16 +126,6 @@ func (d *sessionRPCDriver) nativeSession(spec runtime.SessionSpec) runtime.Sessi
 }
 
 func (d *sessionRPCDriver) Replay(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ string) error {
-	if d.blockNativeLoad {
-		select {
-		case d.loadEntry <- struct{}{}:
-		default:
-		}
-		select {
-		case <-d.loadRelease:
-		case <-ctx.Done():
-		}
-	}
 	return nil
 }
 
@@ -189,7 +173,13 @@ func (f sessionRPCFactory) ValidateInitialInput(input runtime.Input) error {
 }
 
 func (f sessionRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
-	return runtimefixture.New(f.driver), nil
+	return sessionRPCImportCore{runtimefixture.New(f.driver)}, nil
+}
+
+type sessionRPCImportCore struct{ *runtimefixture.Core }
+
+func (sessionRPCImportCore) ReadImportHistory(_ context.Context, _ string, spec runtime.SessionSpec) (runtime.ImportHistory, error) {
+	return runtime.ImportHistory{LocalCwd: spec.Cwd}, nil
 }
 
 type sessionRPCFixture struct {
@@ -199,12 +189,11 @@ type sessionRPCFixture struct {
 	driver *sessionRPCDriver
 }
 
-func newSessionRPCFixture(t *testing.T, blockLoad bool) *sessionRPCFixture {
+func newSessionRPCFixture(t *testing.T) *sessionRPCFixture {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	driver := newSessionRPCDriver()
-	driver.blockNativeLoad = blockLoad
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 			"fixture": sessionRPCFactory{driver: driver},
@@ -221,7 +210,6 @@ func newSessionRPCFixture(t *testing.T, blockLoad bool) *sessionRPCFixture {
 	httpServer := httptest.NewServer(endpoint)
 	fixture := &sessionRPCFixture{server: httpServer, svc: svc, store: st, driver: driver}
 	t.Cleanup(func() {
-		closeSignal(driver.loadRelease)
 		endpoint.Shutdown()
 		httpServer.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -244,10 +232,10 @@ func closeSignal(ch chan struct{}) {
 }
 
 func TestRPCSessionDisableNativeEvents(t *testing.T) {
-	for _, method := range []string{"session/create", "session/load"} {
+	for _, method := range []string{"session/create", "session/import"} {
 		t.Run(method, func(t *testing.T) {
-			fixture := newSessionRPCFixture(t, false)
-			if method == "session/load" {
+			fixture := newSessionRPCFixture(t)
+			if method == "session/import" {
 				_, err := fixture.svc.StartRuntime(t.Context(), "agent")
 				require.NoError(t, err)
 			}
@@ -275,9 +263,9 @@ func TestRPCSessionDisableNativeEvents(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					metadata := fmt.Sprintf(`"metadata":{"namespace":"demo","name":%q}`, tc.name)
-					params := fmt.Sprintf(`{"input":{%s,"spec":{"runtimeRef":"agent","cwd":"/work"%s}}}`, metadata, tc.fields)
-					if method == "session/load" {
-						params = fmt.Sprintf(`{"input":{%s,"runtimeRef":"agent","cwd":"/work","sessionId":%q%s}}`, metadata, tc.name, tc.fields)
+					params := fmt.Sprintf(`{%s,"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"%s}}`, metadata, tc.fields)
+					if method == "session/import" {
+						params = fmt.Sprintf(`{%s,"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"%s},"sessionId":%q}`, metadata, tc.fields, tc.name)
 					}
 					sendCall(t, conn, tc.name, method, params)
 					response := readRPC(t, conn)
@@ -290,14 +278,7 @@ func TestRPCSessionDisableNativeEvents(t *testing.T) {
 						return
 					}
 					require.Nil(t, response.Error)
-					if method == "session/load" {
-						var accepted resource.SessionLoadAccepted
-						require.NoError(t, json.Unmarshal(response.Result, &accepted))
-						require.NotEmpty(t, accepted.LoadID)
-						require.Equal(t, tc.disabled, accepted.Session.Spec.DisableNativeEvents)
-						return
-					}
-					var created resource.SessionCreated
+					var created rpcwire.SessionV7
 					require.NoError(t, json.Unmarshal(response.Result, &created))
 					require.Equal(t, tc.disabled, created.Spec.DisableNativeEvents)
 				})
@@ -307,21 +288,21 @@ func TestRPCSessionDisableNativeEvents(t *testing.T) {
 }
 
 func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	sendCall(t, conn, "create", "session/create", `{
-		"input":{"metadata":{"namespace":"demo","name":"one","labels":{"Team":"a","team":"b"}},
-		"spec":{"runtimeRef":"agent","cwd":"/work"}}
+		"metadata":{"namespace":"demo","name":"one","labels":{"Team":"a","team":"b"}},
+		"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}
 	}`)
 	created := readRPC(t, conn)
 	require.Nil(t, created.Error)
-	var session resource.Session
+	var session rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(created.Result, &session))
 	require.Equal(t, map[string]string{"Team": "a", "team": "b"}, session.Metadata.Labels)
 
-	const ref = `"session":{"namespace":"demo","name":"one"}`
+	const ref = `"sessionRef":{"namespace":"demo","name":"one"}`
 	reject := func(id, method, params string) {
 		t.Run(id, func(t *testing.T) {
 			sendCall(t, conn, id, method, params)
@@ -346,15 +327,16 @@ func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
 
 	const start = `{` + ref + `,`
 	const prompt = `"prompt":{"content":[{"type":"text","text":"hello"}]}`
+	const send = `{` + ref + `,"promptId":"field-names",`
 	reject("legacy-input", "session/resume", start+`"input":{"initialInput":{"content":[{"type":"text","text":"legacy"}]}}}`)
 	reject("removed-archive-guard", "session/resume", start+`"requireUnarchived":true,`+prompt+`}`)
 	reject("system-prompt", "session/resume", start+`"SystemPrompt":"hello"}`)
 	reject("prompt", "session/resume", start+`"Prompt":{"content":[{"type":"text","text":"hello"}]}}`)
-	reject("content", "session/resume", start+`"prompt":{"Content":[{"type":"text","text":"hello"}]}}`)
-	reject("block", "session/resume", start+`"prompt":{"content":[{"type":"text","Text":"hello"}]}}`)
-	reject("annotations", "session/resume", start+`"prompt":{"content":[{"type":"text","text":"hello","annotations":{"Priority":0.5}}]}}`)
-	reject("resource", "session/resume", start+`"prompt":{"content":[{"type":"resource","resource":{"URI":"file:///note","text":"hello"}}]}}`)
-	reject("icon", "session/resume", start+`"prompt":{"content":[{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"Src":"https://example.org/icon.png"}]}]}}`)
+	reject("content", "session/prompt", send+` "Content":[{"type":"text","text":"hello"}]}`)
+	reject("block", "session/prompt", send+` "content":[{"type":"text","Text":"hello"}]}`)
+	reject("annotations", "session/prompt", send+` "content":[{"type":"text","text":"hello","annotations":{"Priority":0.5}}]}`)
+	reject("resource", "session/prompt", send+` "content":[{"type":"resource","resource":{"URI":"file:///note","text":"hello"}}]}`)
+	reject("icon", "session/prompt", send+` "content":[{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"Src":"https://example.org/icon.png"}]}]}`)
 
 	sendCall(t, conn, "get", "session/get", `{`+ref+`}`)
 	got := readRPC(t, conn)
@@ -366,33 +348,36 @@ func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
 	require.Zero(t, resumes)
 	require.Zero(t, inputs)
 
-	sendCall(t, conn, "resume", "session/resume", start+`
-		"prompt":{"content":[
+	sendCall(t, conn, "resume", "session/resume", `{`+ref+`}`)
+	response := readRPC(t, conn)
+	require.Nil(t, response.Error)
+	var resumed rpcwire.SessionV7
+	require.NoError(t, json.Unmarshal(response.Result, &resumed))
+	require.False(t, resumed.Spec.Archived)
+
+	sendCall(t, conn, "prompt", "session/prompt", send+`
+		"content":[
 			{"type":"text","text":"hello","annotations":{"priority":0.5}},
 			{"type":"resource","resource":{"uri":"file:///note","text":"hello","mimeType":"text/plain"}},
 			{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"src":"https://example.org/icon.png"}]}
-		]}
+		]
 	}`)
-	response := readRPC(t, conn)
+	response = readRPC(t, conn)
 	require.Nil(t, response.Error)
-	var resumed resource.SessionTransition
-	require.NoError(t, json.Unmarshal(response.Result, &resumed))
-	require.False(t, resumed.Spec.Archived)
-	require.NotNil(t, resumed.PromptReceipt)
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, json.Unmarshal(response.Result, &receipt))
+	require.Equal(t, "field-names", receipt.PromptID)
 }
 
 func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "create-input", "session/create", `{
-		"input":{
-			"metadata":{"namespace":"demo","name":"one"},
-			"spec":{"runtimeRef":"agent","cwd":"/work","tools":{"elicitation":false}},
-			"initialInput":{"content":[{"type":"text","text":"explicit create"}]}
-		}
+		"metadata":{"namespace":"demo","name":"one"},
+		"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work","tools":{"elicitation":false}}
 	}`)
 	createdResponse := readRPC(t, conn)
 	require.Nil(t, createdResponse.Error)
@@ -400,114 +385,111 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Contains(t, string(createdResponse.Result), `"capabilities":{}`)
 	require.Contains(t, string(createdResponse.Result), `"effectiveTools":{"elicitation":false,"restrictLocal":false}`)
 	require.NotContains(t, string(createdResponse.Result), `"effectiveFeatures"`)
-	var created resource.SessionCreated
+	var created rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(createdResponse.Result, &created))
 	require.Equal(t, "demo", created.Metadata.Namespace)
 	require.Equal(t, "one", created.Metadata.Name)
-	require.NotEmpty(t, created.Status.SessionID)
-	require.Equal(t, created.Metadata.UID, created.Status.SessionID)
-	require.Equal(t, "native/1 ?#", created.Status.NativeID)
-	require.NotEqual(t, created.Status.NativeID, created.Status.SessionID)
-	require.Equal(t, &agent.EffectiveTools{}, created.Status.EffectiveTools)
-	require.NotNil(t, created.InitialInputReceipt)
-	require.Equal(t, "resume-submission", created.InitialInputReceipt.Submission)
-	require.NotEmpty(t, created.InitialInputReceipt.InputID)
-	require.Equal(t, runtime.Bool(true), created.InitialInputReceipt.Acceptance.Sent)
-	fixture.driver.mu.Lock()
-	require.Empty(t, fixture.driver.openInputs)
-	require.Len(t, fixture.driver.resumeInputs, 1)
-	require.Equal(t, "explicit create", fixture.driver.resumeInputs[0].Content[0].Text.Text)
-	fixture.driver.mu.Unlock()
+	require.NotContains(t, string(createdResponse.Result), `"uid"`)
+	require.Equal(t, "native/1 ?#", created.Status.Agent.SessionID)
+	require.Equal(t, &rpcwire.SessionToolsV7{}, created.Status.EffectiveTools)
 
 	sendCall(t, conn, "create-empty", "session/create", `{
-		"input":{"metadata":{"namespace":"demo","name":"two"},"spec":{"runtimeRef":"agent","cwd":"/work"}}
+		"metadata":{"namespace":"demo","name":"two"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}
 	}`)
 	require.Nil(t, readRPC(t, conn).Error)
 	fixture.driver.mu.Lock()
 	require.Equal(t, 2, fixture.driver.plainOpens)
 	fixture.driver.mu.Unlock()
 
-	sendCall(t, conn, "get-id", "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "get-id", "session/get", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, created.Status.Agent.SessionID))
 	byID := readRPC(t, conn)
 	require.Nil(t, byID.Error)
-	var gotByID resource.Session
+	var gotByID rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(byID.Result, &gotByID))
-	require.Equal(t, created.Session, gotByID)
+	require.Equal(t, created, gotByID)
 	require.NotContains(t, string(byID.Result), "initialInputReceipt")
 
-	sendCall(t, conn, "get-name", "session/get", `{"session":{"namespace":"demo","name":"one"}}`)
+	sendCall(t, conn, "get-name", "session/get", `{"sessionRef":{"namespace":"demo","name":"one"}}`)
 	byName := readRPC(t, conn)
 	require.Nil(t, byName.Error)
-	var gotByName resource.Session
+	var gotByName rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(byName.Result, &gotByName))
-	require.Equal(t, created.Session, gotByName)
+	require.Equal(t, created, gotByName)
+	sendCall(t, conn, "first-prompt", "session/prompt", `{"sessionRef":{"namespace":"demo","name":"one"},"promptId":"after-create","content":[{"type":"text","text":"explicit create"}]}`)
+	firstPrompt := readRPC(t, conn)
+	require.Nil(t, firstPrompt.Error)
+	var createReceipt rpcwire.PromptReceipt
+	require.NoError(t, json.Unmarshal(firstPrompt.Result, &createReceipt))
+	require.Equal(t, "after-create", createReceipt.PromptID)
+	require.Equal(t, rpcwire.EvidenceYes, createReceipt.Evidence.Sent)
 
-	sendCall(t, conn, "list-first", "session/list", `{"query":{"namespace":"demo","page":{"limit":1}}}`)
+	sendCall(t, conn, "list-first", "session/list", `{"query":{"namespace":"demo"},"page":{"limit":1}}`)
 	firstList := readRPC(t, conn)
 	require.Nil(t, firstList.Error)
-	var firstPage resource.SessionPage
+	var firstPage rpcwire.SessionPageV7
 	require.NoError(t, json.Unmarshal(firstList.Result, &firstPage))
 	require.Len(t, firstPage.Items, 1)
 	require.NotEmpty(t, firstPage.Next)
 
-	sendCall(t, conn, "list-next", "session/list", fmt.Sprintf(`{"query":{"namespace":"demo","page":{"after":%q,"limit":1}}}`, firstPage.Next))
+	sendCall(t, conn, "list-next", "session/list", fmt.Sprintf(`{"query":{"namespace":"demo"},"page":{"after":%q,"limit":1}}`, firstPage.Next))
 	secondList := readRPC(t, conn)
 	require.Nil(t, secondList.Error)
-	var secondPage resource.SessionPage
+	var secondPage rpcwire.SessionPageV7
 	require.NoError(t, json.Unmarshal(secondList.Result, &secondPage))
 	require.Len(t, secondPage.Items, 1)
-	require.NotEqual(t, firstPage.Items[0].Status.SessionID, secondPage.Items[0].Status.SessionID)
+	require.NotEqual(t, firstPage.Items[0].Status.Agent.SessionID, secondPage.Items[0].Status.Agent.SessionID)
 
-	sendCall(t, conn, "close-name", "session/close", `{"session":{"namespace":"demo","name":"one"}}`)
+	sendCall(t, conn, "close-name", "session/close", `{"sessionRef":{"namespace":"demo","name":"one"}}`)
 	closedResponse := readRPC(t, conn)
 	require.Nil(t, closedResponse.Error)
-	var closed resource.Session
+	var closed rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(closedResponse.Result, &closed))
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 
-	sendCall(t, conn, "archive-before-resume", "session/archive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "archive-before-resume", "session/archive", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, created.Status.Agent.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	resumeParams := fmt.Sprintf(`{
-		"session":{"sessionId":%q},
-		"prompt":{"content":[{"type":"text","text":"explicit resume"}]}
-	}`, created.Status.SessionID)
-	sendCall(t, conn, "resume-input", "session/resume", resumeParams)
+	resumeParams := fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, created.Status.Agent.SessionID)
+	sendCall(t, conn, "resume", "session/resume", resumeParams)
 	resumedResponse := readRPC(t, conn)
 	require.Nil(t, resumedResponse.Error)
-	var resumed resource.SessionTransition
+	var resumed rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(resumedResponse.Result, &resumed))
-	require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
-	require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
-	require.Equal(t, created.Status.NativeID, resumed.Status.NativeID)
+	require.Equal(t, created.Status.Agent, resumed.Status.Agent)
+	require.Equal(t, created.Metadata.CreatedAt, resumed.Metadata.CreatedAt)
 	require.False(t, resumed.Spec.Archived)
-	require.NotNil(t, resumed.PromptReceipt)
-	require.Equal(t, "resume-submission", resumed.PromptReceipt.Submission)
-	require.True(t, runtime.ValidInputID(resumed.PromptReceipt.InputID))
-	var resumeFields map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(resumedResponse.Result, &resumeFields))
-	require.Len(t, resumeFields, 2)
-	require.Contains(t, resumeFields, "session")
-	require.Contains(t, resumeFields, "promptReceipt")
-	t.Logf("resume params: %s; result: %s", resumeParams, resumedResponse.Result)
+	require.NotContains(t, string(resumedResponse.Result), "promptReceipt")
+
+	sendCall(t, conn, "after-resume", "session/prompt", `{"sessionRef":{"namespace":"demo","name":"one"},"promptId":"after-resume","content":[{"type":"text","text":"explicit resume"}]}`)
+	prompt := readRPC(t, conn)
+	require.Nil(t, prompt.Error)
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, json.Unmarshal(prompt.Result, &receipt))
+	require.Equal(t, "resume-submission", receipt.Submission)
+	require.Equal(t, "after-resume", receipt.PromptID)
 	fixture.driver.mu.Lock()
+	require.Empty(t, fixture.driver.openInputs)
 	require.Len(t, fixture.driver.resumeInputs, 2)
+	require.Equal(t, "explicit create", fixture.driver.resumeInputs[0].Content[0].Text.Text)
 	require.Equal(t, "explicit resume", fixture.driver.resumeInputs[1].Content[0].Text.Text)
-	require.Equal(t, resumed.PromptReceipt.InputID, fixture.driver.resumeInputs[1].InputID)
+	require.Equal(t, receipt.PromptID, fixture.driver.resumeInputs[1].InputID)
 	fixture.driver.mu.Unlock()
 
+	stored, err := fixture.svc.GetSession(resource.SessionRef{Namespace: "demo", Name: "one"})
+	require.NoError(t, err)
+
 	event, err := events.NewEvent(events.EventBase{
-		EventID: uuid.NewString(), Namespace: "demo", SessionName: "one", SessionID: created.Status.SessionID,
+		EventID: uuid.NewString(), Namespace: "demo", SessionName: "one", SessionID: stored.Status.SessionID,
 		ItemID: "stored", Time: time.Now().UTC(), Meta: map[string]any{"large": json.Number("9007199254740993")},
 	}, events.AgentMessage{MessageID: "stored", Content: []events.ContentBlock{events.Text("stored")}}, events.NewSource())
 	require.NoError(t, err)
-	_, err = fixture.store.Events.Append(created.Status.SessionID, []events.SessionEvent{event})
+	_, err = fixture.store.Events.Append(stored.Status.SessionID, []events.SessionEvent{event})
 	require.NoError(t, err)
 
-	sendCall(t, conn, "archive", "session/archive", `{"session":{"namespace":"demo","name":"one"}}`)
+	sendCall(t, conn, "archive", "session/archive", `{"sessionRef":{"namespace":"demo","name":"one"}}`)
 	archiveResponse := readRPC(t, conn)
 	require.Nil(t, archiveResponse.Error)
-	var archived resource.Session
+	var archived rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(archiveResponse.Result, &archived))
 	require.True(t, archived.Spec.Archived)
 	var fields map[string]json.RawMessage
@@ -518,61 +500,57 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.NotEqual(t, resumed.Metadata.ResourceVersion, archived.Metadata.ResourceVersion)
 
 	sendCall(t, conn, "history", "session/history", fmt.Sprintf(`{
-		"session":{"sessionId":%q},
-		"query":{"types":["agent.message"],"limit":1}
-	}`, created.Status.SessionID))
+		"sessionRef":{"sessionId":%q},
+		"query":{"types":["agent.message"]},"page":{"limit":1}
+	}`, created.Status.Agent.SessionID))
 	historyResponse := readRPC(t, conn)
 	require.Nil(t, historyResponse.Error)
-	var history store.HistoryPage
+	var history historyRPCPage
 	require.NoError(t, json.Unmarshal(historyResponse.Result, &history))
 	require.Len(t, history.Events, 1)
 	require.NotNil(t, history.SyncedEventID)
 	require.Contains(t, string(historyResponse.Result), `"large":9007199254740993`)
 
-	sendCall(t, conn, "unarchive", "session/unarchive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "unarchive", "session/unarchive", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, created.Status.Agent.SessionID))
 	unarchiveResponse := readRPC(t, conn)
 	require.Nil(t, unarchiveResponse.Error)
 	require.Contains(t, string(unarchiveResponse.Result), `"archived":false`)
 
-	sendCall(t, conn, "close-id", "session/close", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "close-id", "session/close", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, created.Status.Agent.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "resume-plain", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "resume-plain", "session/resume", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, created.Status.Agent.SessionID))
 	plain := readRPC(t, conn)
 	require.Nil(t, plain.Error)
 	require.NoError(t, json.Unmarshal(plain.Result, &resumed))
-	var plainFields map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(plain.Result, &plainFields))
-	require.Len(t, plainFields, 1)
-	require.Contains(t, plainFields, "session")
+	require.Equal(t, created.Status.Agent, resumed.Status.Agent)
+	require.NotContains(t, string(plain.Result), "promptReceipt")
 	fixture.driver.mu.Lock()
 	require.Len(t, fixture.driver.resumeInputs, 2)
 	require.Equal(t, 2, fixture.driver.plainResumes)
 	fixture.driver.mu.Unlock()
 
-	fixedParams := fmt.Sprintf(`{"session":{"sessionId":%q},"prompt":{"content":[{"type":"text","text":"fixed resume"}],"inputId":"resume-fixed"}}`, created.Status.SessionID)
-	var firstReceipt *runtime.InputReceipt
+	fixedParams := fmt.Sprintf(`{"sessionRef":{"sessionId":%q},"content":[{"type":"text","text":"fixed resume"}],"promptId":"resume-fixed"}`, created.Status.Agent.SessionID)
+	var firstReceipt rpcwire.PromptReceipt
 	for _, requestID := range []string{"fixed-resume", "retry-resume"} {
-		sendCall(t, conn, requestID, "session/resume", fixedParams)
+		sendCall(t, conn, requestID, "session/prompt", fixedParams)
 		response := readRPC(t, conn)
 		require.Nil(t, response.Error)
-		var transition resource.SessionTransition
-		require.NoError(t, json.Unmarshal(response.Result, &transition))
-		require.Nil(t, transition.PromptError)
-		require.NotNil(t, transition.PromptReceipt)
-		require.Equal(t, "resume-fixed", transition.PromptReceipt.InputID)
-		if firstReceipt == nil {
-			firstReceipt = transition.PromptReceipt
+		var receipt rpcwire.PromptReceipt
+		require.NoError(t, json.Unmarshal(response.Result, &receipt))
+		require.Equal(t, "resume-fixed", receipt.PromptID)
+		if firstReceipt.PromptID == "" {
+			firstReceipt = receipt
 		}
-		require.Equal(t, firstReceipt, transition.PromptReceipt)
+		require.Equal(t, firstReceipt, receipt)
 	}
 	fixture.driver.mu.Lock()
 	defer fixture.driver.mu.Unlock()
 	require.Len(t, fixture.driver.resumeInputs, 3)
 	require.Equal(t, "resume-fixed", fixture.driver.resumeInputs[2].InputID)
-	t.Log("resume fixed inputId: identical receipts; one additional driver send")
+	t.Log("fixed promptId: identical receipts; one additional driver send")
 }
 
-func TestRPCSessionResumeRejectsExplicitInvalidPromptID(t *testing.T) {
+func TestRPCSessionPromptRejectsExplicitInvalidPromptID(t *testing.T) {
 	for _, example := range []struct {
 		name string
 		id   string
@@ -584,13 +562,13 @@ func TestRPCSessionResumeRejectsExplicitInvalidPromptID(t *testing.T) {
 		{"too-long", strconv.Quote(strings.Repeat("a", 129))},
 	} {
 		t.Run(example.name, func(t *testing.T) {
-			fixture := newSessionRPCFixture(t, false)
+			fixture := newSessionRPCFixture(t)
 			conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 			require.Nil(t, readRPC(t, conn).Error)
-			sendCall(t, conn, "create", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"one"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+			sendCall(t, conn, "create", "session/create", `{"metadata":{"namespace":"demo","name":"one"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`)
 			require.Nil(t, readRPC(t, conn).Error)
-			const ref = `{"session":{"namespace":"demo","name":"one"}}`
+			const ref = `{"sessionRef":{"namespace":"demo","name":"one"}}`
 			sendCall(t, conn, "archive", "session/archive", ref)
 			require.Nil(t, readRPC(t, conn).Error)
 			sendCall(t, conn, "before", "session/get", ref)
@@ -599,8 +577,8 @@ func TestRPCSessionResumeRejectsExplicitInvalidPromptID(t *testing.T) {
 			require.Contains(t, string(before.Result), `"archived":true`)
 			require.Contains(t, string(before.Result), `"state":"offline"`)
 
-			params := fmt.Sprintf(`{"session":{"namespace":"demo","name":"one"},"prompt":{"content":[{"type":"text","text":"must not send"}],"inputId":%s}}`, example.id)
-			sendCall(t, conn, "invalid", "session/resume", params)
+			params := fmt.Sprintf(`{"sessionRef":{"namespace":"demo","name":"one"},"content":[{"type":"text","text":"must not send"}],"promptId":%s}`, example.id)
+			sendCall(t, conn, "invalid", "session/prompt", params)
 			response := readRPC(t, conn)
 			sendCall(t, conn, "after", "session/get", ref)
 			after := readRPC(t, conn)
@@ -610,7 +588,7 @@ func TestRPCSessionResumeRejectsExplicitInvalidPromptID(t *testing.T) {
 			fixture.driver.mu.Unlock()
 			encodedError, err := json.Marshal(response.Error)
 			require.NoError(t, err)
-			t.Logf("resume params=%s error=%s result=%s resumes=%d sends=%d snapshotUnchanged=%t", params, encodedError, response.Result, resumes, prompts, string(before.Result) == string(after.Result))
+			t.Logf("prompt params=%s error=%s result=%s resumes=%d sends=%d snapshotUnchanged=%t", params, encodedError, response.Result, resumes, prompts, string(before.Result) == string(after.Result))
 			require.NotNil(t, response.Error)
 			require.EqualValues(t, -32602, response.Error.Code)
 			require.Contains(t, []string{"", "null"}, string(response.Result))
@@ -632,9 +610,16 @@ func rpcFixtureOwner(t *testing.T, fixture *sessionRPCFixture) resource.SessionR
 	return resource.SessionRecovery{RuntimeUID: owner.Metadata.UID}
 }
 
+type historyRPCPage struct {
+	Events        []rpcwire.ObservedEvent `json:"events"`
+	SyncedEventID *string                 `json:"syncedEventId"`
+	Next          string                  `json:"next"`
+	ResumeAfter   string                  `json:"resumeAfter"`
+}
+
 func TestRPCSessionHistoryDirection(t *testing.T) {
 	sessionID := rpcTestSessionID("history")
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	_, err := fixture.store.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "history"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
@@ -645,23 +630,23 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "legacy-empty", "session/history", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+	sendCall(t, conn, "legacy-empty", "session/history", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, "history"))
 	legacy := readRPC(t, conn)
 	require.Nil(t, legacy.Error)
 	require.JSONEq(t, `{"events":[],"syncedEventId":null}`, string(legacy.Result))
 
 	pageID := 0
-	readPage := func(request string) store.HistoryPage {
+	readPage := func(request string) historyRPCPage {
 		t.Helper()
 		pageID++
-		sendCall(t, conn, fmt.Sprintf("history-%d", pageID), "session/history", fmt.Sprintf(`{"session":{"sessionId":%q},"query":%s}`, sessionID, request))
+		sendCall(t, conn, fmt.Sprintf("history-%d", pageID), "session/history", fmt.Sprintf(`{"sessionRef":{"sessionId":%q},%s}`, "history", request))
 		response := readRPC(t, conn)
 		require.Nil(t, response.Error)
-		var page store.HistoryPage
+		var page historyRPCPage
 		require.NoError(t, json.Unmarshal(response.Result, &page))
 		return page
 	}
-	empty := readPage(`{"order":"desc"}`)
+	empty := readPage(`"query":{"order":"desc"}`)
 	require.Empty(t, empty.Events)
 	require.NotEmpty(t, empty.ResumeAfter)
 
@@ -680,13 +665,13 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 		return err == nil && progress != nil && *progress == facts[1].EventID
 	}, 3*time.Second, 10*time.Millisecond)
 
-	asc := readPage(fmt.Sprintf(`{"order":"asc","after":%q}`, empty.ResumeAfter))
+	asc := readPage(fmt.Sprintf(`"query":{"order":"asc"},"page":{"after":%q}`, empty.ResumeAfter))
 	require.Len(t, asc.Events, 2)
 	require.Equal(t, []string{facts[0].EventID, facts[1].EventID}, []string{asc.Events[0].EventID, asc.Events[1].EventID})
 	require.Empty(t, asc.Next)
 	require.NotEmpty(t, asc.ResumeAfter)
 
-	desc := readPage(`{"order":"desc","limit":1}`)
+	desc := readPage(`"query":{"order":"desc"},"page":{"limit":1}`)
 	require.Len(t, desc.Events, 1)
 	require.Equal(t, facts[1].EventID, desc.Events[0].EventID)
 	require.Equal(t, asc.ResumeAfter, desc.ResumeAfter)
@@ -699,21 +684,21 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 		progress, err := fixture.store.Events.GetSyncProgress(sessionID)
 		return err == nil && progress != nil && *progress == revision.EventID
 	}, 3*time.Second, 10*time.Millisecond)
-	tail := readPage(fmt.Sprintf(`{"order":"asc","after":%q}`, asc.ResumeAfter))
+	tail := readPage(fmt.Sprintf(`"query":{"order":"asc"},"page":{"after":%q}`, asc.ResumeAfter))
 	require.Empty(t, tail.Events)
 	require.Equal(t, &revision.EventID, tail.SyncedEventID)
-	older := readPage(fmt.Sprintf(`{"order":"desc","after":%q}`, desc.Next))
+	older := readPage(fmt.Sprintf(`"query":{"order":"desc"},"page":{"after":%q}`, desc.Next))
 	require.Len(t, older.Events, 1)
 	require.Equal(t, revision.EventID, older.Events[0].EventID)
 	require.Empty(t, older.ResumeAfter)
 
 	sendCall(t, conn, "wrong-direction", "session/history",
-		fmt.Sprintf(`{"session":{"sessionId":%q},"query":{"order":"asc","after":%q}}`, sessionID, desc.Next))
+		fmt.Sprintf(`{"sessionRef":{"sessionId":%q},"query":{"order":"asc"},"page":{"after":%q}}`, "history", desc.Next))
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
 }
 
 func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	fixture.driver.mu.Lock()
 	fixture.driver.resumeErr = errors.Join(runtime.ErrResourcesReleased, runtime.ErrRecoveryMaterialMissing, errors.New("/private/native/path"))
 	fixture.driver.mu.Unlock()
@@ -727,7 +712,7 @@ func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "resume", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, rpcTestSessionID("detached")))
+	sendCall(t, conn, "resume", "session/resume", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, "detached"))
 	response := readRPC(t, conn)
 	requireRPCError(t, response, -32000, `"resume"`, runtime.ResumeReasonRecoveryMaterialMissing)
 	require.Empty(t, response.Result)
@@ -740,7 +725,7 @@ func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 }
 
 func TestRPCSessionClosePrecondition(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	created, err := fixture.svc.CreateSession(t.Context(), resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "conditional"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
@@ -754,27 +739,27 @@ func TestRPCSessionClosePrecondition(t *testing.T) {
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "stale-close", "session/close", fmt.Sprintf(`{
-		"session":{"sessionId":%q},
+		"sessionRef":{"sessionId":%q},
 		"precondition":{"resourceVersion":%q}
-	}`, created.Status.SessionID, created.Metadata.ResourceVersion))
+	}`, created.Status.NativeID, created.Metadata.ResourceVersion))
 	requireServiceRPCError(t, readRPC(t, conn), "conflict", "session_resource_version_conflict")
 
 	sendCall(t, conn, "conditional-close", "session/close", fmt.Sprintf(`{
-		"session":{"sessionId":%q},
+		"sessionRef":{"sessionId":%q},
 		"precondition":{"resourceVersion":%q}
-	}`, changed.Status.SessionID, changed.Metadata.ResourceVersion))
+	}`, changed.Status.NativeID, changed.Metadata.ResourceVersion))
 	response := readRPC(t, conn)
 	require.Nil(t, response.Error)
-	var closed resource.Session
+	var closed rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(response.Result, &closed))
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 }
 
 func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 
 	beforeInit := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendCall(t, beforeInit, "before", "session/get", `{"session":{"sessionId":"native/1 ?#"}}`)
+	sendCall(t, beforeInit, "before", "session/get", `{"sessionRef":{"sessionId":"native/1 ?#"}}`)
 	requireRPCError(t, readRPC(t, beforeInit), -32001, `"before"`, "not_initialized")
 
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
@@ -788,60 +773,58 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 	}{
 		{name: "create missing input", method: "session/create", params: `{}`},
 		{name: "create null input", method: "session/create", params: `{"input":null}`},
-		{name: "create missing metadata", method: "session/create", params: `{"input":{"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
-		{name: "create missing name", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
-		{name: "create readonly metadata", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad","uid":"system"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
-		{name: "create retired tool field", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work","tools":{"agentQuestions":false}}}}`},
-		{name: "create readonly status", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{}}}`},
-		{name: "create readonly archive", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"archived":true}}`},
-		{name: "create readonly spec archive", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work","archived":false}}}`},
+		{name: "create missing metadata", method: "session/create", params: `{"input":{"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}}`},
+		{name: "create missing name", method: "session/create", params: `{"metadata":{"namespace":"demo"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`},
+		{name: "create readonly metadata", method: "session/create", params: `{"metadata":{"namespace":"demo","name":"bad","uid":"system"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`},
+		{name: "create retired tool field", method: "session/create", params: `{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work","tools":{"agentQuestions":false}}}`},
+		{name: "create readonly status", method: "session/create", params: `{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"},"status":{}}`},
+		{name: "create readonly archive", method: "session/create", params: `{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"},"archived":true}`},
+		{name: "create readonly spec archive", method: "session/create", params: `{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work","archived":false}}`},
 		{name: "create null spec", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":null}}`},
-		{name: "create null initial input", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":null}}`},
+		{name: "create null initial input", method: "session/create", params: `{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"},"initialInput":null}`},
 		{name: "get missing session", method: "session/get", params: `{}`},
-		{name: "get null session", method: "session/get", params: `{"session":null}`},
-		{name: "get mixed union", method: "session/get", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
-		{name: "get partial name union", method: "session/get", params: `{"session":{"namespace":"demo"}}`},
-		{name: "get null id", method: "session/get", params: `{"session":{"sessionId":null}}`},
-		{name: "get empty id", method: "session/get", params: `{"session":{"sessionId":""}}`},
-		{name: "get unknown ref field", method: "session/get", params: `{"session":{"sessionId":"native","extra":true}}`},
+		{name: "get null session", method: "session/get", params: `{"sessionRef":null}`},
+		{name: "get mixed union", method: "session/get", params: `{"sessionRef":{"sessionId":"native","namespace":"demo","name":"one"}}`},
+		{name: "get partial name union", method: "session/get", params: `{"sessionRef":{"namespace":"demo"}}`},
+		{name: "get null id", method: "session/get", params: `{"sessionRef":{"sessionId":null}}`},
+		{name: "get empty id", method: "session/get", params: `{"sessionRef":{"sessionId":""}}`},
+		{name: "get unknown ref field", method: "session/get", params: `{"sessionRef":{"sessionId":"native","extra":true}}`},
 		{name: "list readonly session id", method: "session/list", params: `{"query":{"sessionId":"native"}}`},
 		{name: "list unknown query field", method: "session/list", params: `{"query":{"kind":"one"}}`},
 		{name: "list null query", method: "session/list", params: `{"query":null}`},
 		{name: "list invalid archive filter", method: "session/list", params: `{"query":{"archive":"archived"}}`},
 		{name: "list null archive filter", method: "session/list", params: `{"query":{"archive":null}}`},
 		{name: "list invalid state filter", method: "session/list", params: `{"query":{"state":"archived"}}`},
-		{name: "archive null force", method: "session/archive", params: `{"session":{"sessionId":"native"},"force":null}`},
-		{name: "unarchive force", method: "session/unarchive", params: `{"session":{"sessionId":"native"},"force":true}`},
+		{name: "archive null force", method: "session/archive", params: `{"sessionRef":{"sessionId":"native"},"force":null}`},
+		{name: "unarchive force", method: "session/unarchive", params: `{"sessionRef":{"sessionId":"native"},"force":true}`},
 		{name: "archive missing reference", method: "session/archive", params: `{}`},
-		{name: "unarchive mixed reference", method: "session/unarchive", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
-		{name: "list unknown page field", method: "session/list", params: `{"query":{"page":{"kind":"one"}}}`},
-		{name: "list zero limit", method: "session/list", params: `{"query":{"page":{"limit":0}}}`},
-		{name: "resume null input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":null}`},
-		{name: "resume null system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"systemPrompt":null}`},
-		{name: "resume lone surrogate in system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"systemPrompt":"\ud800"}`},
-		{name: "resume null initial input", method: "session/resume", params: `{"session":{"sessionId":"native"},"prompt":null}`},
-		{name: "resume unknown input field", method: "session/resume", params: `{"session":{"sessionId":"native"},"prompt":{"input":"text"}}`},
-		{name: "close unknown field", method: "session/close", params: `{"session":{"sessionId":"native"},"wait":true}`},
-		{name: "load missing input", method: "session/load", params: `{}`},
-		{name: "load null input", method: "session/load", params: `{"input":null}`},
-		{name: "load readonly metadata", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded","uid":"system"},"runtimeRef":"agent","cwd":"/work","sessionId":"native"}}`},
-		{name: "load retired features field", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work","sessionId":"native","features":{}}}`},
-		{name: "load readonly status", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work","sessionId":"native","status":{}}}`},
-		{name: "load missing runtime", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"cwd":"/work","sessionId":"native"}}`},
-		{name: "load missing session id", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work"}}`},
-		{name: "cancel load missing id", method: "session/cancelLoad", params: `{"session":{"sessionId":"native"}}`},
-		{name: "cancel load null id", method: "session/cancelLoad", params: `{"session":{"sessionId":"native"},"loadId":null}`},
-		{name: "cancel load unknown field", method: "session/cancelLoad", params: `{"session":{"sessionId":"native"},"loadId":"original","force":true}`},
-		{name: "history unknown query field", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"direction":"next"}}`},
-		{name: "history empty types", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"types":[]}}`},
-		{name: "history invalid type", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"types":["made.up"]}}`},
-		{name: "history null types", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"types":null}}`},
-		{name: "history zero limit", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"limit":0}}`},
-		{name: "history unknown order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":"ASC"}}`},
-		{name: "history empty order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":""}}`},
-		{name: "history numeric order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":1}}`},
-		{name: "history null order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":null}}`},
-		{name: "rotation with explicit input", method: "session/resume", params: `{"session":{"sessionId":"native"},"credentialRotation":{},"prompt":{"content":[{"type":"text","text":"once"}]}}`},
+		{name: "unarchive mixed reference", method: "session/unarchive", params: `{"sessionRef":{"sessionId":"native","namespace":"demo","name":"one"}}`},
+		{name: "list unknown page field", method: "session/list", params: `{"page":{"kind":"one"}}`},
+		{name: "list zero limit", method: "session/list", params: `{"page":{"limit":0}}`},
+		{name: "resume null input", method: "session/resume", params: `{"sessionRef":{"sessionId":"native"},"input":null}`},
+		{name: "resume null system prompt", method: "session/resume", params: `{"sessionRef":{"sessionId":"native"},"systemPrompt":null}`},
+		{name: "resume lone surrogate in system prompt", method: "session/resume", params: `{"sessionRef":{"sessionId":"native"},"systemPrompt":"\ud800"}`},
+		{name: "resume null initial input", method: "session/resume", params: `{"sessionRef":{"sessionId":"native"},"prompt":null}`},
+		{name: "resume unknown input field", method: "session/resume", params: `{"sessionRef":{"sessionId":"native"},"prompt":{"input":"text"}}`},
+		{name: "close unknown field", method: "session/close", params: `{"sessionRef":{"sessionId":"native"},"wait":true}`},
+		{name: "load missing input", method: "session/import", params: `{}`},
+		{name: "load null input", method: "session/import", params: `{"input":null}`},
+		{name: "load readonly metadata", method: "session/import", params: `{"metadata":{"namespace":"demo","name":"loaded","uid":"system"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"},"sessionId":"native"}`},
+		{name: "load retired features field", method: "session/import", params: `{"metadata":{"namespace":"demo","name":"loaded"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"},"sessionId":"native","features":{}}`},
+		{name: "load readonly status", method: "session/import", params: `{"metadata":{"namespace":"demo","name":"loaded"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"},"sessionId":"native","status":{}}`},
+		{name: "load missing runtime", method: "session/import", params: `{"metadata":{"namespace":"demo","name":"loaded"},"spec":{"cwd":"/work"},"sessionId":"native"}`},
+		{name: "load missing session id", method: "session/import", params: `{"metadata":{"namespace":"demo","name":"loaded"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`},
+
+		{name: "history unknown query field", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"query":{"direction":"next"}}`},
+		{name: "history empty types", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"query":{"types":[]}}`},
+		{name: "history invalid type", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"query":{"types":["made.up"]}}`},
+		{name: "history null types", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"query":{"types":null}}`},
+		{name: "history zero limit", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"page":{"limit":0}}`},
+		{name: "history unknown order", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"query":{"order":"ASC"}}`},
+		{name: "history empty order", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"query":{"order":""}}`},
+		{name: "history numeric order", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"query":{"order":1}}`},
+		{name: "history null order", method: "session/history", params: `{"sessionRef":{"sessionId":"native"},"query":{"order":null}}`},
+		{name: "rotation with explicit input", method: "session/resume", params: `{"sessionRef":{"sessionId":"native"},"credentialRotation":{},"prompt":{"content":[{"type":"text","text":"once"}]}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id := "invalid-" + test.name
@@ -850,15 +833,15 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		})
 	}
 
-	sendCall(t, conn, "invalid-id", "session/get", `{"session":{"sessionId":"."}}`)
-	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_session_id")
+	sendCall(t, conn, "invalid-id", "session/get", `{"sessionRef":{"sessionId":"."}}`)
+	requireRPCError(t, readRPC(t, conn), -32602, `"invalid-id"`, "")
 
-	sendCall(t, conn, "uuid", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"00000000-0000-0000-0000-000000000000"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+	sendCall(t, conn, "uuid", "session/create", `{"metadata":{"namespace":"demo","name":"00000000-0000-0000-0000-000000000000"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`)
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "session_name_is_uuid")
 
-	sendCall(t, conn, "seed", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"duplicate"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+	sendCall(t, conn, "seed", "session/create", `{"metadata":{"namespace":"demo","name":"duplicate"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`)
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "duplicate", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"duplicate"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+	sendCall(t, conn, "duplicate", "session/create", `{"metadata":{"namespace":"demo","name":"duplicate"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`)
 	requireServiceRPCError(t, readRPC(t, conn), "conflict", "resource_conflict")
 
 	sendCall(t, conn, "unknown-method", "session.unknown", `{}`)
@@ -871,13 +854,13 @@ type blockingSessionAPI struct {
 	release chan struct{}
 }
 
-func (a *blockingSessionAPI) CreateSessionWithInput(context.Context, resource.SessionCreateInput) (resource.SessionCreated, error) {
+func (a *blockingSessionAPI) CreateSession(context.Context, resource.Session) (resource.Session, error) {
 	select {
 	case a.entered <- struct{}{}:
 	default:
 	}
 	<-a.release
-	return resource.SessionCreated{Status: resource.SessionStatus{SessionID: "slow"}}, nil
+	return resource.Session{Status: resource.SessionStatus{NativeID: "slow"}}, nil
 }
 
 func (*blockingSessionAPI) ListSessions(resource.SessionQuery) (resource.SessionPage, error) {
@@ -896,14 +879,14 @@ func TestRPCSlowSessionCallDoesNotBlockReadLoop(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "slow", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
+	sendCall(t, conn, "slow", "session/create", `{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`)
 	select {
 	case <-api.entered:
 	case <-time.After(2 * time.Second):
 		t.Fatal("slow create was not dispatched")
 	}
 
-	sendCall(t, conn, "fast", "session/list", `{"query":{"page":{"limit":1}}}`)
+	sendCall(t, conn, "fast", "session/list", `{"page":{"limit":1}}`)
 	fast := readRPC(t, conn)
 	require.Nil(t, fast.Error)
 	require.Equal(t, `"fast"`, string(fast.ID))
@@ -928,7 +911,7 @@ func TestRPCDrainWaitsForAdmittedCall(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "slow", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
+	sendCall(t, conn, "slow", "session/create", `{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`)
 	select {
 	case <-api.entered:
 	case <-time.After(2 * time.Second):
@@ -960,66 +943,6 @@ func TestRPCDrainWaitsForAdmittedCall(t *testing.T) {
 	}
 }
 
-func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
-	fixture := newSessionRPCFixture(t, true)
-	_, err := fixture.svc.StartRuntime(t.Context(), "agent")
-	require.NoError(t, err)
-	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
-	require.Nil(t, readRPC(t, conn).Error)
-
-	sendCall(t, conn, "load", "session/load", `{
-		"input":{
-			"metadata":{"namespace":"demo","name":"loaded","annotations":{"notes":"  imported\n"},"labels":{"example.org/source":"native"}},
-			"runtimeRef":"agent",
-			"cwd":"/work",
-			"sessionId":"native/load ?#",
-			"tools":{}
-		}
-	}`)
-	accepted := readRPC(t, conn)
-	require.Nil(t, accepted.Error)
-	var receipt resource.SessionLoadAccepted
-	require.NoError(t, json.Unmarshal(accepted.Result, &receipt))
-	require.NotEmpty(t, receipt.LoadID)
-	require.Equal(t, "native/load ?#", receipt.Session.Status.NativeID)
-	require.Equal(t, receipt.Session.Metadata.UID, receipt.Session.Status.SessionID)
-	require.NotEqual(t, receipt.Session.Status.NativeID, receipt.Session.Status.SessionID)
-	require.Equal(t, map[string]string{"notes": "  imported\n"}, receipt.Session.Metadata.Annotations)
-	require.Equal(t, map[string]string{"example.org/source": "native"}, receipt.Session.Metadata.Labels)
-	require.Equal(t, events.SessionState("opening"), receipt.Session.Status.State)
-	require.NotNil(t, receipt.Session.Status.HistoryLoad)
-	require.Equal(t, "accepted", receipt.Session.Status.HistoryLoad.Phase)
-
-	select {
-	case <-fixture.driver.loadEntry:
-	case <-time.After(2 * time.Second):
-		t.Fatal("native load did not start")
-	}
-
-	sendCall(t, conn, "during-load", "session/get", `{"session":{"namespace":"demo","name":"loaded"}}`)
-	duringLoad := readRPC(t, conn)
-	require.Nil(t, duringLoad.Error)
-	require.Contains(t, string(duringLoad.Result), `"phase":"accepted"`)
-	var loaded resource.Session
-	require.NoError(t, json.Unmarshal(duringLoad.Result, &loaded))
-	require.Equal(t, receipt.Session.Metadata.Annotations, loaded.Metadata.Annotations)
-	require.Equal(t, receipt.Session.Metadata.Labels, loaded.Metadata.Labels)
-	require.Equal(t, receipt.Session.Status.SessionID, loaded.Status.SessionID)
-
-	sendCall(t, conn, "duplicate-load", "session/load", `{"input":{"metadata":{"namespace":"demo","name":"elsewhere"},"runtimeRef":"agent","cwd":"/work","sessionId":"native/load ?#"}}`)
-	requireServiceRPCError(t, readRPC(t, conn), "conflict", "resource_conflict")
-
-	sendCall(t, conn, "cancel", "session/cancelLoad", fmt.Sprintf(`{"session":{"sessionId":%q},"loadId":%q}`, receipt.Session.Status.SessionID, receipt.LoadID))
-	canceled := readRPC(t, conn)
-	require.Nil(t, canceled.Error)
-	var status resource.HistoryLoadStatus
-	require.NoError(t, json.Unmarshal(canceled.Result, &status))
-	require.Equal(t, "canceled", status.Phase)
-
-	closeSignal(fixture.driver.loadRelease)
-}
-
 func (d *sessionRPCDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
 	if request.ResumeID == "" && request.InitialInput != nil {
 		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
@@ -1036,7 +959,7 @@ func (d *sessionRPCDriver) Open(ctx context.Context, address runtime.Address, re
 func TestRPCConcurrentPlainResume(t *testing.T) {
 	for _, initial := range []events.SessionState{"offline", events.Unknown} {
 		t.Run(string(initial), func(t *testing.T) {
-			f := newSessionRPCFixture(t, false)
+			f := newSessionRPCFixture(t)
 			d := f.driver
 			d.resumeGate = make(chan struct{})
 			d.closeGate = make(chan struct{})
@@ -1060,8 +983,8 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 					return err == nil && r.Status.State == state
 				}, 3*time.Second, time.Millisecond)
 			}
-			byID := fmt.Sprintf(`{"session":{"sessionId":%q},"systemPrompt":"first"}`, ref.SessionID)
-			const byName = `{"session":{"namespace":"demo","name":"shared"},"systemPrompt":"ignored"}`
+			byID := fmt.Sprintf(`{"sessionRef":{"sessionId":%q},"systemPrompt":"first"}`, original.Status.NativeID)
+			const byName = `{"sessionRef":{"namespace":"demo","name":"shared"},"systemPrompt":"ignored"}`
 			requestID := 0
 			batch := func() {
 				t.Helper()
@@ -1075,13 +998,12 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 				for range count {
 					response := readRPC(t, conn)
 					require.Nil(t, response.Error)
-					var result resource.SessionTransition
+					var result rpcwire.SessionV7
 					require.NoError(t, json.Unmarshal(response.Result, &result))
-					require.Equal(t, original.Metadata.UID, result.Metadata.UID)
-					require.Equal(t, ref.SessionID, result.Status.SessionID)
+					require.Equal(t, original.Metadata.CreatedAt, result.Metadata.CreatedAt)
+					require.Equal(t, original.Status.NativeID, result.Status.Agent.SessionID)
 					require.Equal(t, state, result.Status.State)
-					require.Equal(t, original.Spec, result.Spec)
-					require.Nil(t, result.PromptReceipt)
+					require.Equal(t, rpcwire.NewSessionV7(original).Spec, result.Spec)
 				}
 			}
 			sendCall(t, conn, "owner", "session/resume", byID)
@@ -1134,8 +1056,8 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 	}
 }
 
-func TestRPCConcurrentResumeInput(t *testing.T) {
-	f := newSessionRPCFixture(t, false)
+func TestRPCIndependentPromptReceiptsAfterResume(t *testing.T) {
+	f := newSessionRPCFixture(t)
 	d := f.driver
 	d.resumeGate = make(chan struct{})
 	defer closeSignal(d.resumeGate)
@@ -1149,35 +1071,27 @@ func TestRPCConcurrentResumeInput(t *testing.T) {
 	conn := dialRPC(t, f.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "reject", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q},"prompt":{"content":[{"type":"text","text":"reject"}]}}`, original.Status.SessionID))
+	sendCall(t, conn, "resume", "session/resume", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, original.Status.NativeID))
 	require.Eventually(t, func() bool {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		return d.plainResumes == 1
 	}, 3*time.Second, time.Millisecond)
-	sendCall(t, conn, "accept", "session/resume", `{"session":{"namespace":"demo","name":"shared"},"prompt":{"content":[{"type":"text","text":"accept"}]}}`)
 	close(d.resumeGate)
-	var ids []string
-	for range 2 {
-		response := readRPC(t, conn)
-		require.Nil(t, response.Error)
-		var result resource.SessionTransition
-		require.NoError(t, json.Unmarshal(response.Result, &result))
-		require.Equal(t, original.Metadata.UID, result.Metadata.UID)
-		require.NotNil(t, result.PromptReceipt)
-		ids = append(ids, string(response.ID))
-		if string(response.ID) == `"reject"` {
-			require.NotNil(t, result.PromptError)
-			require.Equal(t, "input_not_sent", result.PromptError.Reason)
-			require.Equal(t, runtime.Bool(false), result.PromptReceipt.Acceptance.Sent)
-			require.NotContains(t, string(response.Result), `"result":""`)
-			require.NotContains(t, string(response.Result), `"submission":""`)
-		} else {
-			require.Nil(t, result.PromptError)
-			require.Equal(t, "resume-submission", result.PromptReceipt.Submission)
-		}
-	}
-	require.ElementsMatch(t, []string{`"reject"`, `"accept"`}, ids)
+	resume := readRPC(t, conn)
+	require.Nil(t, resume.Error)
+	sendCall(t, conn, "reject", "session/prompt", `{"sessionRef":{"sessionId":"shared-id"},"promptId":"reject","content":[{"type":"text","text":"reject"}]}`)
+	rejected := readRPC(t, conn)
+	requireRPCError(t, rejected, -32000, `"reject"`, "input_not_sent")
+	requireServiceRPCError(t, rejected, "conflict", "input_not_sent")
+	require.Contains(t, string(rejected.Error.Data), `"sent":"no"`)
+	sendCall(t, conn, "accept", "session/prompt", `{"sessionRef":{"namespace":"demo","name":"shared"},"promptId":"accept","content":[{"type":"text","text":"accept"}]}`)
+	accepted := readRPC(t, conn)
+	require.Equal(t, `"accept"`, string(accepted.ID))
+	require.Nil(t, accepted.Error)
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, json.Unmarshal(accepted.Result, &receipt))
+	require.Equal(t, "resume-submission", receipt.Submission)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	require.Equal(t, 1, d.plainResumes)
@@ -1185,7 +1099,7 @@ func TestRPCConcurrentResumeInput(t *testing.T) {
 }
 
 func TestRPCSessionLastWorkStateReadback(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	seeds := []struct {
 		name          string
 		sessionID     string
@@ -1229,14 +1143,14 @@ func TestRPCSessionLastWorkStateReadback(t *testing.T) {
 			id     string
 			params string
 		}{
-			{id: "get-id-" + seed.name, params: fmt.Sprintf(`{"session":{"sessionId":%q}}`, rpcTestSessionID(seed.sessionID))},
-			{id: "get-name-" + seed.name, params: fmt.Sprintf(`{"session":{"namespace":"demo","name":%q}}`, seed.name)},
+			{id: "get-id-" + seed.name, params: fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, seed.sessionID)},
+			{id: "get-name-" + seed.name, params: fmt.Sprintf(`{"sessionRef":{"namespace":"demo","name":%q}}`, seed.name)},
 		} {
 			sendCall(t, conn, ref.id, "session/get", ref.params)
 			response := readRPC(t, conn)
 			require.Nil(t, response.Error)
 			assertStatusJSON(response.Result, seed.lastWorkState)
-			var got resource.Session
+			var got rpcwire.SessionV7
 			require.NoError(t, json.Unmarshal(response.Result, &got))
 			require.Equal(t, seed.lastWorkState, got.Status.LastWorkState)
 		}
@@ -1249,21 +1163,21 @@ func TestRPCSessionLastWorkStateReadback(t *testing.T) {
 		Items []json.RawMessage `json:"items"`
 	}
 	require.NoError(t, json.Unmarshal(listResponse.Result, &rawPage))
-	var page resource.SessionPage
+	var page rpcwire.SessionPageV7
 	require.NoError(t, json.Unmarshal(listResponse.Result, &page))
 	require.Len(t, rawPage.Items, len(seeds))
 	require.Len(t, page.Items, len(seeds))
 
 	wantByID := make(map[string]events.SessionState, len(seeds))
 	for _, seed := range seeds {
-		wantByID[rpcTestSessionID(seed.sessionID)] = seed.lastWorkState
+		wantByID[seed.sessionID] = seed.lastWorkState
 	}
 	for i, item := range page.Items {
-		want := wantByID[item.Status.SessionID]
+		want := wantByID[item.Status.Agent.SessionID]
 		require.Equal(t, want, item.Status.LastWorkState)
 		assertStatusJSON(rawPage.Items[i], want)
 	}
 
-	sendCall(t, conn, "create-last-work-state", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{"lastWorkState":"running"}}}`)
+	sendCall(t, conn, "create-last-work-state", "session/create", `{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"},"status":{"lastWorkState":"running"}}`)
 	requireRPCError(t, readRPC(t, conn), -32602, `"create-last-work-state"`, "")
 }

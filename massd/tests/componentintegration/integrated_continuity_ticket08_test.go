@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -47,7 +48,7 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 			require.NoError(t, err)
 			opened, err := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "continuous"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}})
 			require.NoError(t, err)
-			ref := resource.SessionRef{SessionID: opened.Status.SessionID}
+			ref := resource.SessionRef{NativeID: opened.Status.NativeID}
 			h, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: "synthetic"}))
 			require.NoError(t, err)
 			defer h.Shutdown()
@@ -60,19 +61,19 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 			var observed []events.SessionEvent
 			var previous string
 			for n := 1; n <= 3; n++ {
-				cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", fixture.RPCEndpoint(server.URL), "-o", "json", "session", "prompt", ref.SessionID, "--text", fmt.Sprintf("input-%d", n))
+				cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", fixture.RPCEndpoint(server.URL), "-o", "json", "session", "prompt", ref.NativeID, "--text", fmt.Sprintf("input-%d", n))
 				cmd.Env = []string{"MASS_TOKEN=synthetic"}
 				out, err := cmd.Output()
 				require.NoError(t, err)
-				var receipt runtime.InputReceipt
+				var receipt rpcwire.PromptReceipt
 				require.NoError(t, json.Unmarshal(out, &receipt))
-				require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
+				require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 				require.NotEqual(t, previous, receipt.Submission)
 				previous = receipt.Submission
 				if kind == "claude" {
-					require.Nil(t, receipt.Acceptance.NativeAccepted)
+					require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 				} else {
-					require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+					require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Accepted)
 				}
 				answered, message := false, false
 				for {
@@ -80,13 +81,13 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 					require.NoError(t, err)
 					if p, ok := e.Payload().(events.InteractionRequested); ok {
 						require.Equal(t, 2, n, "only the middle input needs approval")
-						var answer runtime.InteractionReceipt
-						require.Error(t, c.Answer(fixture.Context(t), ref, string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "not-offered"}, &answer))
+						var answer rpcwire.AnswerReceipt
+						require.Error(t, c.AnswerV7(fixture.Context(t), fixture.RefV7(ref), string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "not-offered"}, &answer))
 						valid := map[string]any{"outcome": "selected", "optionId": "allow-once"}
-						require.NoError(t, c.Answer(fixture.Context(t), ref, string(p.Interaction), valid, &answer))
-						require.Equal(t, runtime.Bool(true), answer.Evidence.Sent)
-						require.Nil(t, answer.Evidence.NativeAccepted)
-						require.Error(t, c.Answer(fixture.Context(t), ref, string(p.Interaction), valid, nil), "consumed authority cannot be reused")
+						require.NoError(t, c.AnswerV7(fixture.Context(t), fixture.RefV7(ref), string(p.Interaction), valid, &answer))
+						require.Equal(t, rpcwire.EvidenceYes, answer.Evidence.Sent)
+						require.Equal(t, rpcwire.EvidenceUnknown, answer.Evidence.Accepted)
+						require.Error(t, c.AnswerV7(fixture.Context(t), fixture.RefV7(ref), string(p.Interaction), valid, nil), "consumed authority cannot be reused")
 						answered = true
 					}
 					if p, ok := e.Payload().(events.AgentMessage); ok {
@@ -103,10 +104,10 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 			}
 			require.NotEmpty(t, observed)
 			page := fixture.AwaitHistory(t, observed[len(observed)-1].EventID, func(page *store.HistoryPage) error {
-				return c.History(fixture.Context(t), ref, store.HistoryQuery{}, page)
+				return fixture.SaveResult(page)(c.HistoryV7(fixture.Context(t), ref, store.HistoryQuery{}))
 			})
 			require.Equal(t, observed, page.Events, "complete subscribed facts and public durable history must agree")
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 			require.NoError(t, c.StopRuntime(fixture.Context(t), "agent", nil))
 			data, err := os.ReadFile(evidence)
 			require.NoError(t, err)

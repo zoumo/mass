@@ -76,7 +76,7 @@ func startReminderWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Pr
 
 func watchNative(t *testing.T, massd *client.Client, b sessionpkg.SessionBinding) *client.Subscription {
 	t.Helper()
-	sub, err := massd.SubscribeChatV7(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name})
+	sub, err := massd.SubscribeChat(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sub.Close()) })
 	return sub

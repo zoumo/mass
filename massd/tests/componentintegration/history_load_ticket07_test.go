@@ -19,6 +19,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -109,37 +110,37 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 }
 
 func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
-	_, url, cwd, evidence := ticket07HTTP(t, "no-startup-idle", fixture.ClaudeLoadRows())
+	svc, url, cwd, evidence := ticket07HTTP(t, "no-startup-idle", fixture.ClaudeLoadRows())
 	c := fixture.NewRPCClient(t, url, "")
 	var accepted resource.SessionLoadAccepted
-	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &accepted))
+	require.NoError(t, fixture.SaveResult(&accepted)(svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID})))
 	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	require.Eventually(t, func() bool {
 		var r resource.Session
-		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.Phase == "completed"
+		return fixture.SaveResult(&r)(svc.GetSession(ref)) == nil && r.Status.HistoryLoad.Phase == "completed"
 	}, 5*time.Second, time.Millisecond)
 	var r resource.Session
-	require.NoError(t, c.GetSession(fixture.Context(t), ref, &r))
+	require.NoError(t, fixture.SaveResult(&r)(svc.GetSession(ref)))
 	require.Equal(t, events.Unknown, r.Status.State, "saved history is not current idle evidence")
-	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1}, r.Status.HistoryLoad.LastCommittedEventID)
+	page := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{Limit: 1}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 1)
 	requireReplayUser(t, page.Events[0], "first", "first retained")
 	require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 	require.Empty(t, page.Events[0].Replay.NativeParentID, "root null parent must not be invented")
 	var tail store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{After: page.Next}, &tail))
+	require.NoError(t, fixture.SaveResult(&tail)(svc.ListHistoryEvents(ref, store.HistoryQuery{After: page.Next})))
 	require.Len(t, tail.Events, 1)
 	require.Equal(t, "last", tail.Events[0].Replay.NativeRecordID)
 	require.NotEqual(t, page.Events[0].ItemID, tail.Events[0].ItemID)
-	observer, err := c.Subscribe(fixture.Context(t), ref)
+	observer, err := c.Subscribe(fixture.Context(t), resource.SessionRef{NativeID: fixture.ClaudeLoadID})
 	require.NoError(t, err)
 	defer observer.Close()
 	var submissions []string
 	for _, text := range []string{"one", "two"} {
-		var receipt runtime.InputReceipt
-		require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text(text)}}).WithID(), &receipt))
-		require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
-		require.Nil(t, receipt.Acceptance.NativeAccepted)
+		var receipt rpcwire.PromptReceipt
+		require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: fixture.ClaudeLoadID}, (runtime.Input{Content: []events.ContentBlock{events.Text(text)}}).WithID(), nil)))
+		require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
+		require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 		submissions = append(submissions, receipt.Submission)
 		messageObserved := false
 		for {
@@ -170,7 +171,7 @@ func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
 	require.NotEqual(t, submissions[0], submissions[1])
 	require.Contains(t, records[0]["args"], "--resume="+fixture.ClaudeLoadID)
 	var canceled resource.HistoryLoadStatus
-	require.Error(t, c.CancelHistoryLoad(fixture.Context(t), ref, accepted.LoadID, &canceled))
+	require.Error(t, fixture.SaveResult(&canceled)(svc.CancelHistoryLoad(fixture.Context(t), ref, accepted.LoadID)))
 }
 
 func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
@@ -192,16 +193,15 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 		map[string]any{"type": "tool_result", "tool_use_id": "empty", "content": ""},
 		map[string]any{"type": "tool_result", "tool_use_id": "truncated", "content": "partial", "truncated": true},
 	}}})
-	_, url, cwd, _ := ticket07HTTP(t, "", rows)
-	c := fixture.NewRPCClient(t, url, "")
+	svc, _, cwd, _ := ticket07HTTP(t, "", rows)
 	var accepted resource.SessionLoadAccepted
-	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rich"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &accepted))
+	require.NoError(t, fixture.SaveResult(&accepted)(svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rich"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID})))
 	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
 	var r resource.Session
 	require.Eventually(t, func() bool {
-		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.Phase == "completed"
+		return fixture.SaveResult(&r)(svc.GetSession(ref)) == nil && r.Status.HistoryLoad.Phase == "completed"
 	}, 5*time.Second, time.Millisecond)
-	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
+	page := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 13)
 	require.Equal(t, "2026-10-01T01:02:03Z", page.Events[0].Time.Format(time.RFC3339))
 	require.Equal(t, "native_record", page.Events[0].Meta["timeSource"])
@@ -231,12 +231,11 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 	require.NotContains(t, results, "no-result")
 }
 
-func ticket07History(t *testing.T, url, cwd string) store.HistoryPage {
+func ticket07History(t *testing.T, svc *service.Service, cwd string) store.HistoryPage {
 	t.Helper()
-	_, ref := ticket07Load(t, url, cwd)
-	r := ticket07Status(t, url, ref, "completed")
-	c := fixture.NewRPCClient(t, url, "")
-	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
+	_, ref := ticket07Load(t, svc, cwd)
+	r := ticket07Status(t, svc, ref, "completed")
+	page := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
 	return page
 }
 
@@ -261,8 +260,8 @@ func TestClaudeHistoryUsesNativeBlockCoordinatesAndSeparateReplay(t *testing.T) 
 		{"type": "user", "uuid": "user-record", "parentUuid": nil, "message": map[string]any{"role": "user", "content": "question"}},
 		{"type": "assistant", "uuid": "assistant-record", "parentUuid": "user-record", "apiBlockIndex": 3, "message": map[string]any{"id": "response-1", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "answer"}}}},
 	}
-	_, url, cwd, _ := ticket07HTTP(t, "", rows)
-	page := ticket07History(t, url, cwd)
+	svc, _, cwd, _ := ticket07HTTP(t, "", rows)
+	page := ticket07History(t, svc, cwd)
 
 	require.Len(t, page.Events, 2)
 	requireReplayUser(t, page.Events[0], "user-record", "question")
@@ -294,8 +293,8 @@ func TestClaudeHistorySplitsOneRecordByBlockAndPreservesCoordinates(t *testing.T
 			map[string]any{"type": "tool_result", "tool_use_id": "tool-shared", "content": "retained"},
 		}}},
 	}
-	_, url, cwd, _ := ticket07HTTP(t, "", rows)
-	page := ticket07History(t, url, cwd)
+	svc, _, cwd, _ := ticket07HTTP(t, "", rows)
+	page := ticket07History(t, svc, cwd)
 
 	require.Len(t, page.Events, 6)
 	requireReplayUser(t, page.Events[0], "user-record", "question")
@@ -328,8 +327,8 @@ func TestClaudeHistorySkipsMissingAndNullSignatureOnlyThinking(t *testing.T) {
 			map[string]any{"type": "text", "text": "visible answer"},
 		}}},
 	}
-	_, url, cwd, _ := ticket07HTTP(t, "", rows)
-	page := ticket07History(t, url, cwd)
+	svc, _, cwd, _ := ticket07HTTP(t, "", rows)
+	page := ticket07History(t, svc, cwd)
 
 	require.Len(t, page.Events, 1)
 	require.Equal(t, fixture.ScopedItemID(fixture.ClaudeLoadID, "response-signature:6"), page.Events[0].ItemID)
@@ -349,8 +348,8 @@ func TestClaudeHistoryFallsBackToRecordAndContentOrdinalWithoutBlockCoordinate(t
 			map[string]any{"type": "text", "text": ""},
 		}}},
 	}
-	_, url, cwd, _ := ticket07HTTP(t, "", rows)
-	page := ticket07History(t, url, cwd)
+	svc, _, cwd, _ := ticket07HTTP(t, "", rows)
+	page := ticket07History(t, svc, cwd)
 
 	require.Len(t, page.Events, 3)
 	requireReplayUser(t, page.Events[0], "user-record", "first question", "second question")
@@ -375,16 +374,15 @@ func TestClaudeHistoryFallsBackToRecordAndContentOrdinalWithoutBlockCoordinate(t
 func TestClaudeHistoryRejectsInvalidNativeBlockCoordinate(t *testing.T) {
 	rows := fixture.ClaudeLoadRows()
 	rows[1]["apiBlockIndex"] = -1
-	_, url, cwd, _ := ticket07HTTP(t, "", rows)
-	_, ref := ticket07Load(t, url, cwd)
-	status := ticket07Status(t, url, ref, "failed")
+	svc, _, cwd, _ := ticket07HTTP(t, "", rows)
+	_, ref := ticket07Load(t, svc, cwd)
+	status := ticket07Status(t, svc, ref, "failed")
 
 	require.False(t, status.Status.HistoryLoad.DeliveryCompleted)
-	c := fixture.NewRPCClient(t, url, "")
 	require.Eventually(t, func() bool {
-		return c.GetSession(fixture.Context(t), ref, &status) == nil && status.Status.HistoryLoad.CleanupCompleted
+		return fixture.SaveResult(&status)(svc.GetSession(ref)) == nil && status.Status.HistoryLoad.CleanupCompleted
 	}, 5*time.Second, time.Millisecond)
-	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, status.Status.HistoryLoad.LastCommittedEventID)
+	page := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{}, status.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 1)
 	require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 	for _, event := range page.Events {
@@ -429,8 +427,8 @@ liveObserved:
 		{"type": "assistant", "uuid": "history-answer", "parentUuid": "history-thinking", "apiBlockIndex": 2, "message": map[string]any{"id": "msg-8", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "new answer"}}}},
 		{"type": "assistant", "uuid": "history-second", "parentUuid": "history-answer", "apiBlockIndex": 4, "message": map[string]any{"id": "msg-8", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "second block"}}}},
 	}
-	_, url, cwd, _ := ticket07HTTP(t, "", rows)
-	page := ticket07History(t, url, cwd)
+	svc, _, cwd, _ := ticket07HTTP(t, "", rows)
+	page := ticket07History(t, svc, cwd)
 
 	historyItems := map[string]bool{}
 	for _, event := range page.Events {
@@ -462,26 +460,24 @@ func eventItems(records []events.SessionEvent) []string {
 	return items
 }
 
-func ticket07Load(t *testing.T, url, cwd string) (*resource.SessionLoadAccepted, resource.SessionRef) {
+func ticket07Load(t *testing.T, svc *service.Service, cwd string) (*resource.SessionLoadAccepted, resource.SessionRef) {
 	t.Helper()
-	c := fixture.NewRPCClient(t, url, "")
 	var a resource.SessionLoadAccepted
-	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &a))
+	require.NoError(t, fixture.SaveResult(&a)(svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID})))
 	return &a, resource.SessionRef{SessionID: a.Session.Status.SessionID}
 }
 
-func ticket07Status(t *testing.T, url string, ref resource.SessionRef, phase string) resource.Session {
+func ticket07Status(t *testing.T, svc *service.Service, ref resource.SessionRef, phase string) resource.Session {
 	t.Helper()
-	return ticket07StatusWithin(t, url, ref, phase, 5*time.Second)
+	return ticket07StatusWithin(t, svc, ref, phase, 5*time.Second)
 }
 
-func ticket07StatusWithin(t *testing.T, url string, ref resource.SessionRef, phase string, budget time.Duration) resource.Session {
+func ticket07StatusWithin(t *testing.T, svc *service.Service, ref resource.SessionRef, phase string, budget time.Duration) resource.Session {
 	t.Helper()
-	c := fixture.NewRPCClient(t, url, "")
 	var r resource.Session
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		var current resource.Session
-		if err := c.GetSession(fixture.Context(t), ref, &current); !assert.NoError(collect, err, "last public load status: %+v", r.Status.HistoryLoad) {
+		if err := fixture.SaveResult(&current)(svc.GetSession(ref)); !assert.NoError(collect, err, "last public load status: %+v", r.Status.HistoryLoad) {
 			return
 		}
 		r = current
@@ -495,17 +491,17 @@ func ticket07StatusWithin(t *testing.T, url string, ref resource.SessionRef, pha
 
 func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
 	gate := ticket07NewGate(t)
-	_, url, cwd, _ := ticket07HTTP(t, "unlinked", fixture.ClaudeLoadRows(), func(setup *ticket07Setup) {
+	svc, url, cwd, _ := ticket07HTTP(t, "unlinked", fixture.ClaudeLoadRows(), func(setup *ticket07Setup) {
 		setup.factory = func(factory runtime.CoreFactory) runtime.CoreFactory {
 			return ticket07Factory{CoreFactory: factory, streamGate: gate}
 		}
 	})
 	release := sync.OnceFunc(func() { close(gate.release) })
 	t.Cleanup(release)
-	_, ref := ticket07Load(t, url, cwd)
+	_, ref := ticket07Load(t, svc, cwd)
 	ticket07Entered(t, gate)
 	c := fixture.NewRPCClient(t, url, "")
-	observer, err := c.Subscribe(fixture.Context(t), ref)
+	observer, err := c.Subscribe(fixture.Context(t), resource.SessionRef{NativeID: fixture.ClaudeLoadID})
 	require.NoError(t, err)
 	defer observer.Close()
 	release()
@@ -520,10 +516,10 @@ func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
 			break
 		}
 	}
-	ticket07Status(t, url, ref, "completed")
-	var receipt runtime.InputReceipt
+	ticket07Status(t, svc, ref, "completed")
+	var receipt rpcwire.PromptReceipt
 	for _, want := range []string{"live-1:0", "live-2:0"} {
-		require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("ordinary unlinked response")}}).WithID(), &receipt))
+		require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: fixture.ClaudeLoadID}, (runtime.Input{Content: []events.ContentBlock{events.Text("ordinary unlinked response")}}).WithID(), nil)))
 		sawMessage := false
 		for {
 			e, err := observer.Next(fixture.Context(t))
@@ -547,7 +543,7 @@ func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
 		}
 	}
 	var r resource.Session
-	require.NoError(t, c.GetSession(fixture.Context(t), ref, &r))
+	require.NoError(t, fixture.SaveResult(&r)(svc.GetSession(ref)))
 	require.Equal(t, events.Idle, r.Status.State)
 }
 
@@ -571,7 +567,7 @@ func TestTicket07ClaudeInvalidSourcesAndPartialUnsupportedHistory(t *testing.T) 
 			case "identity":
 				mode = "identity"
 			}
-			_, url, cwd, _ := ticket07HTTP(t, mode, rows, func(s *ticket07Setup) {
+			svc, url, cwd, _ := ticket07HTTP(t, mode, rows, func(s *ticket07Setup) {
 				if kind == "no-config" {
 					delete(s.env, "CLAUDE_CONFIG_DIR")
 				}
@@ -590,30 +586,30 @@ func TestTicket07ClaudeInvalidSourcesAndPartialUnsupportedHistory(t *testing.T) 
 					require.NoError(t, os.WriteFile(s.path, b, 0o600))
 				}
 			})
-			_, ref := ticket07Load(t, url, cwd)
-			r := ticket07Status(t, url, ref, "failed")
+			_, ref := ticket07Load(t, svc, cwd)
+			r := ticket07Status(t, svc, ref, "failed")
 			c := fixture.NewRPCClient(t, url, "")
 			require.Eventually(t, func() bool {
-				return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.CleanupCompleted
+				return fixture.SaveResult(&r)(svc.GetSession(ref)) == nil && r.Status.HistoryLoad.CleanupCompleted
 			}, 5*time.Second, time.Millisecond)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			require.NotNil(t, r.Status.HistoryLoad.Error)
 			var page store.HistoryPage
 			if kind == "unsupported" || kind == "orphan-tool" {
-				page = awaitRPCHistory(t, c, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
+				page = awaitLegacyHistory(t, svc, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
 				require.Len(t, page.Events, 1)
 				require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 			} else {
 				require.Empty(t, r.Status.HistoryLoad.LastCommittedEventID)
-				require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+				require.NoError(t, fixture.SaveResult(&page)(svc.ListHistoryEvents(ref, store.HistoryQuery{})))
 				require.Empty(t, page.Events)
 				require.Nil(t, page.SyncedEventID)
 				require.Empty(t, page.Next)
 			}
-			var input runtime.InputReceipt
-			require.Error(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("fenced")}}).WithID(), &input))
+			var input rpcwire.PromptReceipt
+			require.Error(t, fixture.SaveResult(&input)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: fixture.ClaudeLoadID}, (runtime.Input{Content: []events.ContentBlock{events.Text("fenced")}}).WithID(), nil)))
 			var a resource.SessionLoadAccepted
-			require.Error(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "replacement"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &a))
+			require.Error(t, fixture.SaveResult(&a)(svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "replacement"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID})))
 		})
 	}
 }
@@ -646,12 +642,11 @@ func TestTicket07ClaudeSingleRetainedQueryPreservesFirstLastAndHiddenParent(t *t
 	rows = append([]map[string]any{{"type": "system", "uuid": "hidden", "parentUuid": nil, "subtype": "compact_boundary"}}, rows...)
 	rows[1]["parentUuid"] = "hidden"
 	data := t.TempDir()
-	_, url, cwd, _ := ticket07HTTP(t, "", rows, func(s *ticket07Setup) { s.fileStoreDir = data })
-	_, ref := ticket07Load(t, url, cwd)
+	svc, _, cwd, _ := ticket07HTTP(t, "", rows, func(s *ticket07Setup) { s.fileStoreDir = data })
+	_, ref := ticket07Load(t, svc, cwd)
 	// Scenario-local observation budget for 105 durable records, not a product SLA.
-	r := ticket07StatusWithin(t, url, ref, "completed", 30*time.Second)
-	c := fixture.NewRPCClient(t, url, "")
-	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
+	r := ticket07StatusWithin(t, svc, ref, "completed", 30*time.Second)
+	page := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 105)
 	require.Equal(t, "row-000", page.Events[0].Replay.NativeRecordID)
 	require.Equal(t, "hidden", page.Events[0].Replay.NativeParentID)
@@ -791,7 +786,7 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			gate := ticket07NewGate(t)
 			var path string
-			_, url, cwd, _ := ticket07HTTP(t, "", ticket07Many(80), func(s *ticket07Setup) {
+			svc, url, cwd, _ := ticket07HTTP(t, "", ticket07Many(80), func(s *ticket07Setup) {
 				path = s.path
 				s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
 					return ticket07Factory{CoreFactory: f, streamGate: gate}
@@ -800,7 +795,7 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 			var once sync.Once
 			release := func() { once.Do(func() { close(gate.release) }) }
 			t.Cleanup(release)
-			a, ref := ticket07Load(t, url, cwd)
+			a, ref := ticket07Load(t, svc, cwd)
 			ticket07Entered(t, gate)
 			c := fixture.NewRPCClient(t, url, "")
 			if mode == "drift" {
@@ -810,18 +805,18 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 				require.NoError(t, os.WriteFile(path, b, 0o600))
 			} else {
 				var status resource.HistoryLoadStatus
-				require.NoError(t, c.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID, &status))
+				require.NoError(t, fixture.SaveResult(&status)(svc.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID)))
 			}
 			release()
 			phase := "failed"
 			if mode == "cancel" {
 				phase = "canceled"
 			}
-			r := ticket07Status(t, url, ref, phase)
+			r := ticket07Status(t, svc, ref, phase)
 			// Allow local durable drain, not a longer native stop or cancel SLA.
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
 				var current resource.Session
-				if err := c.GetSession(fixture.Context(t), ref, &current); !assert.NoError(collect, err, "last public cleanup status: %+v", r.Status.HistoryLoad) {
+				if err := fixture.SaveResult(&current)(svc.GetSession(ref)); !assert.NoError(collect, err, "last public cleanup status: %+v", r.Status.HistoryLoad) {
 					return
 				}
 				r = current
@@ -830,19 +825,19 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 				}
 			}, 10*time.Second, time.Millisecond)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
-			p := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
+			p := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
 			require.NotEmpty(t, p.Events)
 			require.Equal(t, "row-000", p.Events[0].Replay.NativeRecordID)
 			require.Equal(t, events.Text("retained-000"), p.Events[0].Payload().(events.AgentMessage).Content[0], "committed facts are not reread or repaired")
 			if mode == "cancel" {
-				var healthy resource.Session
-				require.NoError(t, c.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "healthy"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}}, &healthy))
-				href := resource.SessionRef{SessionID: healthy.Status.SessionID}
-				var receipt runtime.InputReceipt
-				require.NoError(t, c.SendPrompt(fixture.Context(t), href, (runtime.Input{Content: []events.ContentBlock{events.Text("healthy sibling")}}).WithID(), &receipt))
+				var healthy rpcwire.SessionV7
+				require.NoError(t, fixture.SaveResult(&healthy)(c.CreateSessionV7(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "healthy"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}})))
+				href := resource.SessionRef{NativeID: healthy.Status.Agent.SessionID}
+				var receipt rpcwire.PromptReceipt
+				require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), href, (runtime.Input{Content: []events.ContentBlock{events.Text("healthy sibling")}}).WithID(), nil)))
 				require.Eventually(t, func() bool {
 					var page store.HistoryPage
-					return c.History(fixture.Context(t), href, store.HistoryQuery{}, &page) == nil && len(page.Events) > 0
+					return fixture.SaveResult(&page)(c.HistoryV7(fixture.Context(t), href, store.HistoryQuery{})) == nil && len(page.Events) > 0
 				}, 5*time.Second, time.Millisecond)
 			}
 		})
@@ -852,7 +847,7 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 func TestTicket07ClaudeNativeCompletedBeforeLocalDrainRemainsCancelable(t *testing.T) {
 	gate := ticket07NewGate(t)
 	finished := make(chan error, 1)
-	_, url, cwd, _ := ticket07HTTP(t, "", fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
+	svc, url, cwd, _ := ticket07HTTP(t, "", fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
 		s.history = func(h service.EventStore) service.EventStore {
 			return &ticket07AppendGate{EventStore: h, gate: gate}
 		}
@@ -863,7 +858,7 @@ func TestTicket07ClaudeNativeCompletedBeforeLocalDrainRemainsCancelable(t *testi
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
 	t.Cleanup(release)
-	a, ref := ticket07Load(t, url, cwd)
+	a, ref := ticket07Load(t, svc, cwd)
 	ticket07Entered(t, gate)
 	select {
 	case err := <-finished:
@@ -874,19 +869,19 @@ func TestTicket07ClaudeNativeCompletedBeforeLocalDrainRemainsCancelable(t *testi
 	c := fixture.NewRPCClient(t, url, "")
 	var r resource.Session
 	require.Eventually(t, func() bool {
-		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.NativeCompleted
+		return fixture.SaveResult(&r)(svc.GetSession(ref)) == nil && r.Status.HistoryLoad.NativeCompleted
 	}, 5*time.Second, time.Millisecond)
 	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
-	var receipt runtime.InputReceipt
-	require.Error(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("not yet locally settled")}}).WithID(), &receipt))
+	var receipt rpcwire.PromptReceipt
+	require.Error(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: fixture.ClaudeLoadID}, (runtime.Input{Content: []events.ContentBlock{events.Text("not yet locally settled")}}).WithID(), nil)))
 	var status resource.HistoryLoadStatus
-	require.NoError(t, c.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID, &status))
+	require.NoError(t, fixture.SaveResult(&status)(svc.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID)))
 	release()
-	r = ticket07Status(t, url, ref, "canceled")
+	r = ticket07Status(t, svc, ref, "canceled")
 	require.Eventually(t, func() bool {
-		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.CleanupCompleted
+		return fixture.SaveResult(&r)(svc.GetSession(ref)) == nil && r.Status.HistoryLoad.CleanupCompleted
 	}, 5*time.Second, time.Millisecond)
-	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
+	page := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 2)
 	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 }
@@ -897,7 +892,7 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 			gate := t.TempDir()
 			cleanup := ticket07NewGate(t)
 			finished := make(chan error, 1)
-			_, url, cwd, evidence := ticket07HTTP(t, mode, fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
+			svc, url, cwd, evidence := ticket07HTTP(t, mode, fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
 				s.env["LOAD_GATE"] = gate
 				s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
 					return ticket07Factory{CoreFactory: f, finished: finished, cleanupGate: cleanup}
@@ -905,11 +900,11 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 			})
 			release := sync.OnceFunc(func() { close(cleanup.release) })
 			t.Cleanup(release)
-			a, ref := ticket07Load(t, url, cwd)
+			a, ref := ticket07Load(t, svc, cwd)
 			require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(gate, "ready")); return err == nil }, 5*time.Second, time.Millisecond)
 			c := fixture.NewRPCClient(t, url, "")
 			var status resource.HistoryLoadStatus
-			require.NoError(t, c.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID, &status))
+			require.NoError(t, fixture.SaveResult(&status)(svc.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID)))
 			select {
 			case err := <-finished:
 				require.ErrorIs(t, err, runtime.ErrResourcesReleased)
@@ -917,7 +912,7 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 				t.Fatal("cancel did not settle original startup read")
 			}
 			ticket07Entered(t, cleanup)
-			r := ticket07Status(t, url, ref, "canceled")
+			r := ticket07Status(t, svc, ref, "canceled")
 			require.False(t, r.Status.HistoryLoad.CleanupCompleted, "Service still awaits the cleanup acknowledgement")
 			require.False(t, r.Status.HistoryLoad.NativeVerified)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
@@ -927,21 +922,21 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 			}, 5*time.Second, time.Millisecond)
 			release()
 			require.Eventually(t, func() bool {
-				return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad != nil && r.Status.HistoryLoad.CleanupCompleted
+				return fixture.SaveResult(&r)(svc.GetSession(ref)) == nil && r.Status.HistoryLoad != nil && r.Status.HistoryLoad.CleanupCompleted
 			}, 5*time.Second, time.Millisecond)
 			require.Equal(t, a.LoadID, r.Status.HistoryLoad.LoadID)
 			require.Equal(t, "canceled", r.Status.HistoryLoad.Phase)
 			require.False(t, r.Status.HistoryLoad.NativeVerified)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
-			var receipt runtime.InputReceipt
-			require.Error(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("not verified")}}).WithID(), &receipt))
+			var receipt rpcwire.PromptReceipt
+			require.Error(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: fixture.ClaudeLoadID}, (runtime.Input{Content: []events.ContentBlock{events.Text("not verified")}}).WithID(), nil)))
 		})
 	}
 }
 
 func TestTicket07ClaudeOverload205CancellationSettlesAndPeerSurvives(t *testing.T) {
 	gate := ticket07NewGate(t)
-	_, url, cwd, _ := ticket07HTTP(t, "", ticket07Many(205), func(s *ticket07Setup) {
+	svc, url, cwd, _ := ticket07HTTP(t, "", ticket07Many(205), func(s *ticket07Setup) {
 		s.history = func(h service.EventStore) service.EventStore {
 			return &ticket07AppendGate{EventStore: h, gate: gate, record: "row-000"}
 		}
@@ -949,34 +944,41 @@ func TestTicket07ClaudeOverload205CancellationSettlesAndPeerSurvives(t *testing.
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
 	t.Cleanup(release)
-	a, ref := ticket07Load(t, url, cwd)
+	a, ref := ticket07Load(t, svc, cwd)
 	ticket07Entered(t, gate)
-	r := ticket07Status(t, url, ref, "failed")
+	r := ticket07Status(t, svc, ref, "failed")
 	require.Equal(t, "session_delivery_overloaded", r.Status.HistoryLoad.Error.Reason)
 	require.False(t, r.Status.HistoryLoad.CleanupCompleted)
 	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 	c := fixture.NewRPCClient(t, url, "")
 	var status resource.HistoryLoadStatus
 	cancelStarted := time.Now()
-	require.NoError(t, c.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID, &status), "cancel must not wait for the blocked append")
+	require.NoError(t, fixture.SaveResult(&status)(svc.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID)), "cancel must not wait for the blocked append")
 	t.Logf("cancel returned with blocked append in %s; cleanup confirmed=%t", time.Since(cancelStarted), status.CleanupCompleted)
 	drainStarted := time.Now()
 	release()
 	require.Eventually(t, func() bool {
-		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.CleanupCompleted
+		return fixture.SaveResult(&r)(svc.GetSession(ref)) == nil && r.Status.HistoryLoad.CleanupCompleted
 	}, 20*time.Second, 10*time.Millisecond, "original overload responsibility must settle after releasing the public sink")
 	require.Equal(t, "session_delivery_overloaded", r.Status.HistoryLoad.Error.Reason)
-	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
+	page := awaitLegacyHistory(t, svc, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.NotEmpty(t, page.Events)
 	require.LessOrEqual(t, len(page.Events), 205)
 	t.Logf("cleanup confirmed after release in %s; retained facts=%d/205; overload remains explicit failure", time.Since(drainStarted), len(page.Events))
-	var healthy resource.Session
-	require.NoError(t, c.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "healthy"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}}, &healthy))
-	var receipt runtime.InputReceipt
-	href := resource.SessionRef{SessionID: healthy.Status.SessionID}
-	require.NoError(t, c.SendPrompt(fixture.Context(t), href, (runtime.Input{Content: []events.ContentBlock{events.Text("healthy after overloaded replay")}}).WithID(), &receipt))
+	var healthy rpcwire.SessionV7
+	require.NoError(t, fixture.SaveResult(&healthy)(c.CreateSessionV7(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "healthy"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}})))
+	var receipt rpcwire.PromptReceipt
+	href := resource.SessionRef{NativeID: healthy.Status.Agent.SessionID}
+	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), href, (runtime.Input{Content: []events.ContentBlock{events.Text("healthy after overloaded replay")}}).WithID(), nil)))
 	require.Eventually(t, func() bool {
 		var p store.HistoryPage
-		return c.History(fixture.Context(t), href, store.HistoryQuery{}, &p) == nil && len(p.Events) > 0
+		return fixture.SaveResult(&p)(c.HistoryV7(fixture.Context(t), href, store.HistoryQuery{})) == nil && len(p.Events) > 0
 	}, 5*time.Second, time.Millisecond)
+}
+
+func awaitLegacyHistory(t *testing.T, svc *service.Service, ref resource.SessionRef, query store.HistoryQuery, eventID string) store.HistoryPage {
+	t.Helper()
+	return fixture.AwaitHistory(t, eventID, func(page *store.HistoryPage) error {
+		return fixture.SaveResult(page)(svc.ListHistoryEvents(ref, query))
+	})
 }

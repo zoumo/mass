@@ -6,6 +6,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
@@ -17,14 +18,15 @@ func (s *entrypointSuite) TestCodexNativeUserContent() {
 	var user events.SessionEvent
 	var answerID string
 	for scan.Scan() {
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		s.Require().NotEqual("session.error", e.Type(), "native text must not terminate observation")
 		switch p := e.Payload().(type) {
 		case agent.DialogueUser:
 			s.Require().Empty(user.EventID, "started is not a second complete user fact")
 			s.Equal("user-1", p.NativeItemID)
-			s.Equal(opened.Status.NativeID, p.Root)
+			s.Equal(opened.Status.Agent.SessionID, p.Root)
 			s.Equal(fixture.ScopedItemID(p.Root, p.Key), e.ItemID)
 			s.Equal([]events.ContentBlock{events.Text("hello")}, p.Content)
 			user = e

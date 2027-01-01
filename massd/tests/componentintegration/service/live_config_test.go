@@ -16,6 +16,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -227,11 +228,15 @@ func TestLiveSessionConfigurationPublicReceiptsAndErrors(t *testing.T) {
 			if failure == nil {
 				require.Equal(t, runtime.ConfigPersistenceCommitted, result.updated.Receipt.Persistence)
 			}
-			rpcDone := make(chan configDispatchResult, 1)
+			type rpcConfigResult struct {
+				updated rpcwire.ConfigUpdatedV7
+				err     error
+			}
+			rpcDone := make(chan rpcConfigResult, 1)
 			go func() {
-				var got resource.ConfigUpdated
-				err := c.SetSessionConfig(t.Context(), resource.SessionRef{Namespace: "one", Name: "configured"}, change, &got)
-				rpcDone <- configDispatchResult{updated: got, err: err}
+				var got rpcwire.ConfigUpdatedV7
+				err := c.SetSessionConfigV7(t.Context(), rpcwire.SessionRefV7{Namespace: "one", Name: "configured"}, change, &got)
+				rpcDone <- rpcConfigResult{updated: got, err: err}
 			}()
 			request = configRequest(t, d)
 			request.done <- configDispatchResult{receipt: receipt, err: failure}
@@ -245,7 +250,7 @@ func TestLiveSessionConfigurationPublicReceiptsAndErrors(t *testing.T) {
 			} else {
 				require.NoError(t, res.err)
 				require.Equal(t, change, res.updated.Receipt.Change)
-				require.Equal(t, tc.acceptance, res.updated.Receipt.Acceptance)
+				require.Equal(t, rpcwire.NewDispatchEvidence(tc.acceptance), res.updated.Receipt.Evidence)
 				require.Equal(t, runtime.ConfigPersistenceUnchanged, res.updated.Receipt.Persistence)
 				require.Equal(t, change.Value, res.updated.Session.Spec.Config.Effort)
 			}

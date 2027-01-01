@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
@@ -48,21 +49,25 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 	})
 	s.start("codex", scenario, s.st.Events)
 	ref := s.open("unsupported")
+	opened, err := s.svc.GetSession(ref)
+	s.Require().NoError(err)
+	wireRef := resource.SessionRef{NativeID: opened.Status.NativeID}
 	handler, err := transport.New(s.svc, withTestWriteTimeout(transport.Options{}))
 	s.Require().NoError(err)
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	c := fixture.NewRPCClient(s.T(), server.URL, "")
-	observer, err := c.Subscribe(fixture.Context(s.T()), ref)
+	observer, err := c.Subscribe(fixture.Context(s.T()), wireRef)
 	s.Require().NoError(err)
 	defer observer.Close()
-	s.Require().NoError(c.SendPrompt(fixture.Context(s.T()), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
+	s.Require().NoError(fixture.DiscardResult(c.SendPromptV7(fixture.Context(s.T()), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
 	var diagnostics []events.SessionEvent
 	var answerID, partialID string
 	for {
 		e, err := observer.Next(fixture.Context(s.T()))
 		s.Require().NoError(err)
-		s.Equal(ref.SessionID, e.SessionID)
+		s.Equal(opened.Metadata.Namespace+"/"+opened.Metadata.Name, e.SessionID)
+		s.Equal(wireRef.NativeID, e.Agent.SessionID)
 		switch problem := e.Payload().(type) {
 		case events.NativeEventPayload:
 			if problem.Reason == agent.NativeEventUnsupported {
@@ -96,9 +101,9 @@ settled:
 	s.Require().Len(diagnostics, len(wantDiagnostics))
 	s.Require().NotEmpty(answerID)
 	s.Require().Eventually(func() bool {
-		var current resource.Session
-		return c.GetSession(fixture.Context(s.T()), ref, &current) == nil &&
-			current.Status.SessionID == ref.SessionID && current.Status.State == events.Idle
+		var current rpcwire.SessionV7
+		return fixture.SaveResult(&current)(c.GetSessionV7(fixture.Context(s.T()), wireRef)) == nil &&
+			current.Status.Agent.SessionID == wireRef.NativeID && current.Status.State == events.Idle
 	}, time.Second, time.Millisecond)
 
 	var diagnosticSpans []sdktrace.ReadOnlySpan
@@ -142,7 +147,7 @@ settled:
 		s.Empty(diagnosticSpans[i].Events())
 	}
 
-	history := awaitRPCHistory(s.T(), c, ref, store.HistoryQuery{}, answerID)
+	history := awaitRPCHistory(s.T(), c, wireRef, store.HistoryQuery{}, answerID)
 	s.Require().Len(history.Events, 2)
 	s.Require().NotEmpty(partialID)
 	s.Equal(partialID, history.Events[0].EventID)

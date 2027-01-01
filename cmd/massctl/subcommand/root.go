@@ -44,7 +44,6 @@ type options struct {
 	writeTimeout      time.Duration
 	subscriptionQueue int
 	client            *client.Client
-	v7                bool
 }
 
 // Run executes one command. It writes results to stdout and diagnostics to stderr.
@@ -209,7 +208,7 @@ func requestError(err error, op string) error {
 	}
 	code, reason, message := "unavailable", "request_failed", "Request failed"
 	switch op {
-	case "runtime.get", "runtime.list", "session.get", "session.list", "session.history", "watch":
+	case "runtime.get", "runtime.list", "runtime.list-models", "session.get", "session.list", "session.history", "watch":
 	default:
 		code, reason, message = "outcome_unknown", "response_unconfirmed", "No verifiable response; operation may have executed"
 	}

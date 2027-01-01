@@ -6,6 +6,7 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
@@ -42,25 +43,25 @@ func (s *entrypointSuite) TestSessionToolsAcrossDaemonRestart() {
 	s.Require().NoError(json.Unmarshal(raw, &response))
 	s.JSONEq(`{"elicitation":false,"restrictLocal":false}`, string(response.Status.EffectiveTools))
 
-	var created resource.Session
+	var created rpcwire.SessionV7
 	s.Require().NoError(json.Unmarshal(raw, &created))
-	ref := resource.SessionRef{SessionID: created.Status.SessionID}
-	s.Require().NotEmpty(ref.SessionID)
+	ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
+	s.Require().NotEmpty(ref.NativeID)
 	s.Equal(&runtime.ToolOptions{Elicitation: new(false)}, created.Spec.Tools)
 	s.Require().NotNil(created.Status.Capabilities)
 	s.False(created.Status.Capabilities.Supports(agent.CapabilityToolElicitation))
 
-	var closed resource.Session
-	s.Require().NoError(c.CloseSession(ctx, ref, &closed))
+	var closed rpcwire.SessionV7
+	s.Require().NoError(fixture.SaveResult(&closed)(c.CloseSessionV7(ctx, ref, nil)))
 	s.Nil(closed.Status.Capabilities)
 	s.Nil(closed.Status.EffectiveTools)
 	s.stopForHistory()
 	s.startDaemon("")
 
 	c = fixture.NewRPCClient(t, s.url, "")
-	var saved resource.Session
-	s.Require().NoError(c.GetSession(ctx, ref, &saved))
-	s.Equal(created.Metadata.UID, saved.Metadata.UID)
+	var saved rpcwire.SessionV7
+	s.Require().NoError(fixture.SaveResult(&saved)(c.GetSessionV7(ctx, ref)))
+	s.Equal(created.Metadata.CreatedAt, saved.Metadata.CreatedAt)
 	s.Equal(created.Spec, saved.Spec)
 	var savedRuntime resource.Runtime
 	s.Require().NoError(c.GetRuntime(ctx, "agent", &savedRuntime))
@@ -68,9 +69,9 @@ func (s *entrypointSuite) TestSessionToolsAcrossDaemonRestart() {
 
 	savedRuntime.Spec.Tools.RestrictLocal = new(true)
 	s.Require().NoError(c.UpdateRuntime(ctx, "agent", savedRuntime.Spec, nil))
-	var resumed resource.Session
-	s.Require().NoError(c.ResumeSession(ctx, ref, &resumed))
-	s.Equal(ref.SessionID, resumed.Status.SessionID)
+	var resumed rpcwire.SessionV7
+	s.Require().NoError(fixture.SaveResult(&resumed)(c.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})))
+	s.Equal(ref.NativeID, resumed.Status.Agent.SessionID)
 	s.Equal(created.Spec, resumed.Spec)
-	s.Equal(&agent.EffectiveTools{RestrictLocal: true}, resumed.Status.EffectiveTools)
+	s.Equal(&rpcwire.SessionToolsV7{RestrictLocal: true}, resumed.Status.EffectiveTools)
 }

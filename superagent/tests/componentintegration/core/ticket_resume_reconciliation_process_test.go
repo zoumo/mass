@@ -119,7 +119,7 @@ func (api *ticketResumeBoundary) SendPromptV7(ctx context.Context, ref resource.
 
 func ticketResumeFixture(t *testing.T, api transport.API) *corefixture.Fixture {
 	t.Helper()
-	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-ticket-resume", FixtureV7Methods: true})
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-ticket-resume"})
 	require.NoError(t, err)
 	server := httptest.NewServer(rpc)
 	t.Cleanup(func() { rpc.Shutdown(); server.Close() })

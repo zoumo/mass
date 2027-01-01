@@ -283,7 +283,7 @@ func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
 				API: boundary.Svc, entered: make(chan struct{}), release: make(chan struct{}),
 				done: ctx.Done(), changeIdentity: scenario.changeIdentity,
 			}
-			transportServer, err := transport.New(gate, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "preview-startup-boundary"})
+			transportServer, err := transport.New(gate, transport.Options{WriteTimeout: time.Second, ServerVersion: "preview-startup-boundary"})
 			require.NoError(t, err)
 			server := httptest.NewServer(transportServer)
 			t.Cleanup(func() {
@@ -515,7 +515,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	gate := &sessionChatStartupGate{
 		API: boundary.Svc, entered: make(chan struct{}), release: make(chan struct{}), done: ctx.Done(),
 	}
-	transportServer, err := transport.New(gate, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "chat-startup-boundary"})
+	transportServer, err := transport.New(gate, transport.Options{WriteTimeout: time.Second, ServerVersion: "chat-startup-boundary"})
 	require.NoError(t, err)
 	server := httptest.NewServer(transportServer)
 	t.Cleanup(func() {
@@ -770,7 +770,7 @@ func (gate *sessionChatStartupGate) GetSession(ref resource.SessionRef) (resourc
 func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
 	historyAPI := &sessionHistoryFaultAPI{API: boundary.Svc}
-	transportServer, err := transport.New(historyAPI, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "controlled-history-boundary"})
+	transportServer, err := transport.New(historyAPI, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-history-boundary"})
 	require.NoError(t, err)
 	server := httptest.NewServer(transportServer)
 	t.Cleanup(func() {

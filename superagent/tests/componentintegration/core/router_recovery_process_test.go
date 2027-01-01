@@ -19,9 +19,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -79,7 +81,7 @@ func TestUnknownRouterPromptMissingRecoveryMaterial(t *testing.T) {
 			t.Parallel()
 			boundary := corefixture.NewRouteBoundaryWithRuntime(t, scenario.runtimeType)
 			api := &routerMissingRecoveryMaterial{API: boundary.Svc, changeNativeID: scenario.changeNativeID}
-			rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "router-missing-recovery-material"})
+			rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "router-missing-recovery-material"})
 			require.NoError(t, err)
 			upstream := httptest.NewServer(rpc)
 			t.Cleanup(func() { rpc.Shutdown(); upstream.Close() })
@@ -329,10 +331,10 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	binding := corefixture.WaitBinding(t, process, "router", "", "pending")
 	require.Eventually(t, holdReads.Load, 10*time.Second, 50*time.Millisecond)
 	ref := resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}
-	var original resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), ref, &original))
+	var original rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&original)(mass.GetSessionV7(t.Context(), ref)))
 	require.Empty(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+binding.ID).SessionID)
-	require.NoFileExists(t, filepath.Join(project, original.Status.NativeID+".jsonl"))
+	require.NoFileExists(t, filepath.Join(project, original.Status.Agent.SessionID+".jsonl"))
 	stopRouterRuntime(t, mass, binding)
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-first-ready"))
 	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
@@ -340,11 +342,11 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	replacement := corefixture.WaitBinding(t, process, "router", "", "ready")
 	require.Equal(t, binding.Generation+1, replacement.Generation)
 	require.Equal(t, binding.ID, replacement.PreviousSessionBindingID)
-	require.NotEqual(t, original.Status.NativeID, replacement.SessionID)
+	require.NotEqual(t, original.Status.Agent.SessionID, replacement.SessionID)
 	retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+binding.ID)
 	require.Equal(t, "revoked", retired.State)
 	require.Equal(t, original.Metadata.Namespace+"/"+original.Metadata.Name, retired.Namespace+"/"+retired.Name)
-	require.Equal(t, original.Status.NativeID, retired.SessionID)
+	require.Equal(t, original.Status.Agent.SessionID, retired.SessionID)
 	require.NotNil(t, retired.Close)
 	require.Equal(t, resource.SessionReasonRecoveryMissing, retired.Close.Method)
 	require.Eventually(t, func() bool {
@@ -383,12 +385,12 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 			stopRouterRuntime(t, mass, original)
 			require.NoError(t, os.Rename(transcript, transcript+".saved"))
 			ref := resource.SessionRef{Namespace: original.Namespace, Name: original.Name}
-			var stale resource.Session
+			var stale rpcwire.SessionV7
 			var missing *runtime.OperationError
-			require.ErrorAs(t, mass.ResumeSession(t.Context(), ref, nil), &missing)
+			require.ErrorAs(t, rpcfixture.DiscardResult(mass.ResumeSessionV7(t.Context(), ref, resource.SessionResumeV7{})), &missing)
 			require.Equal(t, "conflict", missing.Code)
 			require.Equal(t, resource.SessionReasonRecoveryMissing, missing.Reason)
-			require.NoError(t, mass.GetSession(t.Context(), ref, &stale))
+			require.NoError(t, rpcfixture.SaveResult(&stale)(mass.GetSessionV7(t.Context(), ref)))
 			require.Equal(t, resource.SessionReasonRecoveryMissing, stale.Status.Reason)
 			require.False(t, stale.Spec.DisableNativeEvents)
 			raw, err := os.ReadFile(fixture.Config)
@@ -419,8 +421,8 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 
 			holdResume.Store(false)
 			ready := corefixture.WaitBinding(t, process, "router", "", "ready")
-			var active resource.Session
-			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{Namespace: ready.Namespace, Name: ready.Name}, &active))
+			var active rpcwire.SessionV7
+			require.NoError(t, rpcfixture.SaveResult(&active)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: ready.Namespace, Name: ready.Name})))
 			require.Equal(t, !scenario.restore, active.Spec.DisableNativeEvents)
 			if scenario.restore {
 				require.Equal(t, original.ID, ready.ID)
@@ -435,8 +437,8 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 				retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
 				require.Equal(t, "revoked", retired.State)
 				require.NotNil(t, retired.Close)
-				var released resource.Session
-				require.NoError(t, mass.GetSession(t.Context(), ref, &released))
+				var released rpcwire.SessionV7
+				require.NoError(t, rpcfixture.SaveResult(&released)(mass.GetSessionV7(t.Context(), ref)))
 				require.Equal(t, original.Namespace+"/"+original.Name, released.Metadata.Namespace+"/"+released.Metadata.Name)
 				require.Equal(t, "offline", string(released.Status.State))
 				require.Equal(t, resource.SessionReasonRecoveryMissing, released.Status.Reason)
@@ -642,8 +644,8 @@ func stopRouterRuntime(t *testing.T, mass *client.Client, binding sessionpkg.Ses
 	var stopped resource.Runtime
 	require.NoError(t, mass.StopRuntime(t.Context(), binding.RuntimeRef, &stopped))
 	require.Equal(t, "stopped", stopped.Status.State)
-	var session resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
 	require.Equal(t, "offline", string(session.Status.State))
 	require.Equal(t, resource.SessionReasonOwnerReleased, session.Status.Reason)
 }
@@ -760,10 +762,10 @@ func TestRouterNativeArchiveResumesOnInput(t *testing.T) {
 	process := fixture.Start()
 	original := corefixture.WaitBinding(t, process, "router", "", "ready")
 	ref := resource.SessionRef{Namespace: original.Namespace, Name: original.Name}
-	var session resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), ref, &session))
-	nativeID := session.Status.NativeID
-	require.NoError(t, mass.CloseSession(t.Context(), ref, nil))
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(mass.GetSessionV7(t.Context(), ref)))
+	nativeID := session.Status.Agent.SessionID
+	require.NoError(t, rpcfixture.DiscardResult(mass.CloseSessionV7(t.Context(), ref, nil)))
 	peer.archived.Store(nativeID, true)
 
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("native-archive"))

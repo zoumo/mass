@@ -83,20 +83,18 @@ func (fault *handoffCloseReadFault) GetSession(ref resource.SessionRef) (resourc
 	return fault.MetaStore.GetSession(ref)
 }
 
-func TestSessionHandoffRejectsExitBetweenReturnPrecheckAndCommit(t *testing.T) {
+func TestSessionHandoffRejectsLostOpeningAtCommit(t *testing.T) {
 	driver := &exitFixtureDriver{}
 	svc, run, old, native := exitFixture(t, driver)
 	run.runtimeName, run.runtimeUID, run.generation = old.session.Spec.RuntimeRef, "source-runtime", 1
 	target := switchExitFixture(t, svc, old)
 	ref := resource.SessionRef{SessionID: target.Status.SessionID}
-	options := resource.SessionHandoff{Target: resource.SessionHandoffTarget{RuntimeRef: run.runtimeName}}
-	native.SessionID = old.session.Status.NativeID
+	options := resource.SessionHandoffTarget{RuntimeRef: run.runtimeName}
+	op := &opening{address: runtime.Address{Namespace: target.Metadata.Namespace, SessionName: target.Metadata.Name}, abandoned: true}
 	svc.mu.Lock()
-	eligibleBeforeExit := canReactivateHandoffLane(old, native.SessionID)
-	old.processExited = true
-	_, _, err := svc.commitHandoff(ref, target, options, run, old, nil, native, old.session.Spec.SessionSpec, events.Idle, resource.HandoffHistory{}, 0, false)
+	run.pending = map[string]*opening{addressKey(op.address): op}
+	_, _, err := svc.commitHandoff(ref, target, options, run, old, op, native, old.session.Spec.SessionSpec, events.Idle, resource.HandoffHistory{})
 	svc.mu.Unlock()
-	require.True(t, eligibleBeforeExit)
 	require.ErrorContains(t, err, "handoff_target_conflict")
 	current, err := svc.meta.GetSession(ref)
 	require.NoError(t, err)
@@ -115,10 +113,7 @@ func TestSessionHandoffRejectsGenerationChangeWhileQueued(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.HandoffSession(t.Context(), ref, resource.SessionHandoff{
-			Target: resource.SessionHandoffTarget{RuntimeRef: "next"},
-			Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("do not send after route change")}},
-		})
+		_, err := svc.HandoffSessionV7(t.Context(), resource.SessionRef{NativeID: old.session.Status.NativeID}, resource.SessionHandoffTarget{RuntimeRef: "next"})
 		done <- err
 	}()
 	require.Eventually(t, func() bool {
@@ -274,11 +269,10 @@ func TestSessionHandoffInputAfterNativeConfigWriteFailure(t *testing.T) {
 	_, found, err := svc.findInput(current, input.InputID)
 	require.NoError(t, err)
 	require.False(t, found)
-	retry, err := svc.HandoffSession(ctx, ref, resource.SessionHandoff{
-		Target: resource.SessionHandoffTarget{RuntimeRef: target.Spec.RuntimeRef, Model: "chosen-model"}, Prompt: &input,
-	})
-	require.ErrorContains(t, err, "handoff_target_is_current")
-	require.Nil(t, retry.PromptReceipt)
+	known, found, err := svc.knownInitialInput(current, &input)
+	require.NoError(t, err)
+	require.False(t, found)
+	require.Empty(t, known.InputID)
 	require.Empty(t, peer.outbound)
 	t.Log("native competing-model accepted; store remains chosen-model at the same generation; no handoff input or retry dispatched")
 

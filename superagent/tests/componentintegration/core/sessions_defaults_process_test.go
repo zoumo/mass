@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
@@ -64,17 +65,12 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 
 func assertDefaultSession(t *testing.T, massd *client.Client, binding sessionpkg.SessionBinding, runtimeName, workspace string) {
 	t.Helper()
-	var session struct {
-		Spec struct {
-			RuntimeRef string          `json:"runtimeRef"`
-			Cwd        string          `json:"cwd"`
-			Config     json.RawMessage `json:"config"`
-		} `json:"spec"`
-	}
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
-	require.Equal(t, runtimeName, session.Spec.RuntimeRef)
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
+	require.Equal(t, runtimeName, session.Spec.RuntimeRef.Name)
 	require.Equal(t, workspace, session.Spec.Cwd)
-	require.JSONEq(t, `{"permissionPreset":"fullAccess"}`, string(session.Spec.Config))
+	require.NotNil(t, session.Spec.Config)
+	require.Equal(t, "fullAccess", string(session.Spec.Config.PermissionPreset))
 }
 
 func TestRouterWorkspacePreparation(t *testing.T) {

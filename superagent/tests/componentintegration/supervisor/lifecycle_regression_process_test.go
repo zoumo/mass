@@ -387,9 +387,9 @@ func TestSupervisorRestartLeavesLegacyDataUntouched(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		require.NoError(t, rpc.Initialize(ctx, nil, nil))
-		var runtimes []resource.Runtime
+		var runtimes resource.RuntimePage
 		require.NoError(t, rpc.ListRuntimes(ctx, resource.RuntimeQuery{}, &runtimes))
-		for _, observed := range runtimes {
+		for _, observed := range runtimes.Items {
 			require.NotEqual(t, runtimeName, observed.Metadata.Name, "legacy runtime merged into shared MASS")
 		}
 	}

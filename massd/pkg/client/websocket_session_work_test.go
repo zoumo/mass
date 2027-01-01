@@ -14,11 +14,13 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
@@ -236,7 +238,7 @@ func newTypedWorkFixture(t *testing.T) *typedWorkFixture {
 	return &typedWorkFixture{
 		server: httpServer,
 		driver: driver,
-		ref:    resource.SessionRef{SessionID: created.Status.SessionID},
+		ref:    resource.SessionRef{NativeID: created.Status.NativeID},
 	}
 }
 
@@ -256,45 +258,48 @@ func TestClientCancelPreservesFailureEvidence(t *testing.T) {
 	fixture.driver.cancelErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "disconnected", Message: "Connection lost"}
 	fixture.driver.mu.Unlock()
 	wsClient := newInitializedWorkClient(t, fixture)
-	receipt := runtime.CancelReceipt{Result: "controlAcknowledged", Acceptance: runtime.Acceptance{NativeAccepted: runtime.Bool(true)}}
-	require.Error(t, wsClient.Cancel(t.Context(), fixture.ref, &receipt))
-	require.Equal(t, observed, receipt)
+	receipt := rpcwire.CancelReceipt{Result: "controlAcknowledged", Evidence: rpcwire.DispatchEvidence{Accepted: rpcwire.EvidenceYes}}
+	err := wsClient.CancelV7(t.Context(), rpcfixture.RefV7(fixture.ref), &receipt)
+	var failure *client.ReceiptError
+	require.ErrorAs(t, err, &failure)
+	require.Empty(t, receipt)
+	require.Equal(t, &rpcwire.CancelReceipt{Evidence: rpcwire.NewDispatchEvidence(observed.Acceptance)}, failure.Receipt)
 }
 
 func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 	fixture := newTypedWorkFixture(t)
 	fixture.driver.setPrompt(runtime.InputReceipt{
 		Submission: "typed-input",
+		Result:     agent.InputApplied,
 		Acceptance: runtime.Acceptance{NativeAccepted: runtime.Bool(false)},
 	}, nil)
-	fixture.driver.setAnswer(runtime.Acceptance{NativeRecorded: runtime.Bool(true)})
+	fixture.driver.setAnswer(runtime.Acceptance{NativeRecorded: runtime.Bool(true), NativeAccepted: runtime.Bool(true)})
 	fixture.driver.setCancel(runtime.CancelReceipt{Result: "noActiveWork"})
 	wsClient := newInitializedWorkClient(t, fixture)
 
-	var prompt runtime.InputReceipt
-	require.NoError(t, wsClient.SendPrompt(t.Context(), fixture.ref, runtime.Input{
+	var prompt rpcwire.PromptReceipt
+	require.NoError(t, rpcfixture.SaveResult(&prompt)(wsClient.SendPromptV7(t.Context(), fixture.ref, runtime.Input{
 		InputID: "client-work-input", Content: []events.ContentBlock{events.Text("hello")},
-	}, &prompt))
+	}, nil)))
 	require.Equal(t, "typed-input", prompt.Submission)
-	require.Nil(t, prompt.Acceptance.Sent)
-	require.Equal(t, runtime.Bool(false), prompt.Acceptance.NativeAccepted)
-	require.Nil(t, prompt.Acceptance.NativeRecorded)
+	require.Equal(t, rpcwire.EvidenceUnknown, prompt.Evidence.Sent)
+	require.Equal(t, rpcwire.EvidenceNo, prompt.Evidence.Accepted)
 	encoded, err := json.Marshal(prompt)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"inputId":"client-work-input","submission":"typed-input","result":"","acceptance":{"nativeAccepted":false}}`, string(encoded))
+	require.JSONEq(t, `{"promptId":"client-work-input","submission":"typed-input","evidence":{"sent":"unknown","accepted":"no"}}`, string(encoded))
 	inputs := fixture.driver.promptInputState()
 	require.Len(t, inputs, 1)
 	require.NotNil(t, inputs[0].Content[0].Text)
 	require.Equal(t, "hello", inputs[0].Content[0].Text.Text)
-	require.Equal(t, prompt.InputID, inputs[0].InputID)
+	require.Equal(t, prompt.PromptID, inputs[0].InputID)
 	require.Equal(t, agent.UserInputPurposeUser, inputs[0].Purpose)
 
-	var nullReceipt runtime.InteractionReceipt
+	var nullReceipt rpcwire.AnswerReceipt
 	nameRef := resource.SessionRef{Namespace: "demo", Name: "typed-work"}
-	require.NoError(t, wsClient.Answer(t.Context(), nameRef, "interaction-null", nil, &nullReceipt))
+	require.NoError(t, wsClient.AnswerV7(t.Context(), rpcfixture.RefV7(nameRef), "interaction-null", nil, &nullReceipt))
 	require.Equal(t, "interaction-null", nullReceipt.Interaction)
-	require.Nil(t, nullReceipt.Evidence.Sent)
-	require.Equal(t, runtime.Bool(true), nullReceipt.Evidence.NativeRecorded)
+	require.Equal(t, rpcwire.EvidenceUnknown, nullReceipt.Evidence.Sent)
+	require.Equal(t, rpcwire.EvidenceYes, nullReceipt.Evidence.Accepted)
 
 	answer := map[string]any{
 		"value": json.Number("9007199254740993"),
@@ -302,8 +307,8 @@ func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 			"items": []any{nil, json.Number("9007199254740993")},
 		},
 	}
-	var openReceipt runtime.InteractionReceipt
-	require.NoError(t, wsClient.Answer(t.Context(), fixture.ref, "interaction-open", answer, &openReceipt))
+	var openReceipt rpcwire.AnswerReceipt
+	require.NoError(t, wsClient.AnswerV7(t.Context(), rpcfixture.RefV7(fixture.ref), "interaction-open", answer, &openReceipt))
 	_, answers, _, values := fixture.driver.state()
 	require.Equal(t, 2, answers)
 	require.Nil(t, values[0])
@@ -317,8 +322,8 @@ func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 	require.Nil(t, items[0])
 	require.Equal(t, json.Number("9007199254740993"), items[1])
 
-	var canceled runtime.CancelReceipt
-	require.NoError(t, wsClient.Cancel(t.Context(), fixture.ref, &canceled))
+	var canceled rpcwire.CancelReceipt
+	require.NoError(t, wsClient.CancelV7(t.Context(), rpcfixture.RefV7(fixture.ref), &canceled))
 	require.Equal(t, "noActiveWork", canceled.Result)
 	prompts, answers, cancels, _ := fixture.driver.state()
 	require.Equal(t, 1, prompts)
@@ -336,9 +341,9 @@ func TestClientSessionWorkPreservesUnknownOutcome(t *testing.T) {
 	fixture.driver.setPrompt(runtime.InputReceipt{}, public)
 	wsClient := newInitializedWorkClient(t, fixture)
 
-	err := wsClient.SendPrompt(t.Context(), fixture.ref, (runtime.Input{
+	err := rpcfixture.DiscardResult(wsClient.SendPromptV7(t.Context(), fixture.ref, (runtime.Input{
 		Content: []events.ContentBlock{events.Text("uncertain")},
-	}).WithID(), nil)
+	}).WithID(), nil))
 	var got *runtime.OperationError
 	require.ErrorAs(t, err, &got)
 	require.Equal(t, public, got)
@@ -357,9 +362,9 @@ func TestClientLocalTimeoutLeavesPromptOwnedByService(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- wsClient.SendPrompt(ctx, fixture.ref, (runtime.Input{
+		done <- rpcfixture.DiscardResult(wsClient.SendPromptV7(ctx, fixture.ref, (runtime.Input{
 			Content: []events.ContentBlock{events.Text("timeout")},
-		}).WithID(), nil)
+		}).WithID(), nil))
 	}()
 	select {
 	case <-entered:
@@ -391,9 +396,6 @@ func TestClientConnectionCloseLeavesPromptOwnedByService(t *testing.T) {
 	fixture.driver.setPrompt(runtime.InputReceipt{Submission: "closed-input", Result: agent.InputApplied}, nil)
 	wsClient := newInitializedWorkClient(t, fixture)
 	unprepared := runtime.Input{Content: []events.ContentBlock{events.Text("disconnect")}}
-	require.Error(t, wsClient.SendPrompt(t.Context(), fixture.ref, unprepared, nil))
-	prompts, _, _, _ := fixture.driver.state()
-	require.Zero(t, prompts)
 	input := unprepared.WithID()
 	require.NotEmpty(t, input.InputID)
 	fixture.driver.setPromptBlock()
@@ -401,7 +403,7 @@ func TestClientConnectionCloseLeavesPromptOwnedByService(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- wsClient.SendPrompt(context.Background(), fixture.ref, input, nil)
+		done <- rpcfixture.DiscardResult(wsClient.SendPromptV7(context.Background(), fixture.ref, input, nil))
 	}()
 	select {
 	case <-entered:
@@ -425,13 +427,13 @@ func TestClientConnectionCloseLeavesPromptOwnedByService(t *testing.T) {
 		t.Fatal("connection close canceled admitted Service work")
 	}
 	reconnected := newInitializedWorkClient(t, fixture)
-	var receipt runtime.InputReceipt
+	var receipt rpcwire.PromptReceipt
 	require.Eventually(t, func() bool {
-		return reconnected.SendPrompt(t.Context(), fixture.ref, input, &receipt) == nil
+		return rpcfixture.SaveResult(&receipt)(reconnected.SendPromptV7(t.Context(), fixture.ref, input, nil)) == nil
 	}, time.Second, 10*time.Millisecond)
-	require.Equal(t, input.InputID, receipt.InputID)
+	require.Equal(t, input.InputID, receipt.PromptID)
 	require.Equal(t, "closed-input", receipt.Submission)
-	prompts, _, _, _ = fixture.driver.state()
+	prompts, _, _, _ := fixture.driver.state()
 	require.Equal(t, 1, prompts)
 }
 

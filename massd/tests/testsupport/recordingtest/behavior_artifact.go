@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 	"github.com/zoumo/agent-sdk-go/replay"
+
+	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 type behaviorExport struct {
@@ -487,7 +489,19 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	}
 	legacyCodexOpen := plan.Provider == "codex" && index.SDKVersion != h.sdkVersion
 	legacyCodexResume := false
+	var importConfig runtime.Config
+	var verifyImport func(string)
 	for _, phase := range phases {
+		if phase == "load" {
+			if plan.Provider == "codex" {
+				importConfig, verifyImport = codexReadOnlyReplay(t, filepath.Join(root, phase), plan.Project, index.Facts.SessionID)
+			} else {
+				var launcher string
+				launcher, verifyImport = claudeReadOnlyReplay(t, sessions[phase])
+				programs[phase] = launcher
+			}
+			continue
+		}
 		programs[phase] = h.behaviorMockLauncher(index.Plan, plan.Project, filepath.Join(root, phase), sessions[phase], permissionReceipt)
 		if plan.Provider == "codex" {
 			mode := []string{"--workspace-only"}
@@ -516,6 +530,7 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		}
 	})
 	driver.permissionReceipt = permissionReceipt
+	driver.importConfig = importConfig
 	driver.legacyCodexResume = legacyCodexResume
 	if plan.Provider == "claude" && index.SDKVersion != h.sdkVersion {
 		driver.claudeProfile = claudeCapturedInit
@@ -533,6 +548,10 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	}
 	require.Equal(t, expected, observed)
 	for _, phase := range phases {
+		if phase == "load" && verifyImport != nil {
+			verifyImport(filepath.Join(sessions[phase], "read-only-receipt.json"))
+			continue
+		}
 		require.NoError(t, verifyExecution(sessions[phase], filepath.Join(root, phase)), "strict replay phase %s", phase)
 		if legacyCodexOpen && phase == "open" {
 			if plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume" {
@@ -547,14 +566,18 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		require.True(t, filepath.IsAbs(evidence), "set MASS_BEHAVIOR_REPLAY_EVIDENCE to a new absolute directory")
 		require.NoError(t, os.Mkdir(evidence, 0o700))
 		for _, phase := range phases {
-			copyBehaviorFile(t, executionReceiptPath(t, sessions[phase]), filepath.Join(evidence, phase+"-receipt.json"))
+			receipt := filepath.Join(sessions[phase], "read-only-receipt.json")
+			if phase != "load" || verifyImport == nil {
+				receipt = executionReceiptPath(t, sessions[phase])
+			}
+			copyBehaviorFile(t, receipt, filepath.Join(evidence, phase+"-receipt.json"))
 		}
 		copyBehaviorFile(t, filepath.Join(scratch, "original", "cleanup.json"), filepath.Join(evidence, "original-cleanup.json"))
 		if plan.Case == "history.read-main-messages" {
 			copyBehaviorFile(t, filepath.Join(scratch, "import", "cleanup.json"), filepath.Join(evidence, "import-cleanup.json"))
 		}
 	}
-	t.Logf("strict behavior replay %s/%s verified product facts and %d complete native connections with EOF and cleanup", selection.Provider, selection.BehaviorRef, len(phases))
+	t.Logf("behavior replay %s/%s verified product facts and %d complete offline native exchanges with EOF and cleanup", selection.Provider, selection.BehaviorRef, len(phases))
 }
 
 func legacyCodexResumeMetadata(t *testing.T, material, session, nativeID string) string {
@@ -685,6 +708,19 @@ func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, ses
 	command := "#!/bin/sh\nexec " + strings.Join(args, " ") + " \"$@\"\n"
 	require.NoError(t, os.WriteFile(program, []byte(command), 0o700))
 	return program
+}
+
+func claudeReadOnlyReplay(t *testing.T, session string) (string, func(string)) {
+	t.Helper()
+	launcher := filepath.Join(session, "no-native-attachment")
+	attempted := filepath.Join(session, "native-attachment-attempted")
+	script := "#!/bin/sh\n: > " + quote(attempted) + "\nexit 1\n"
+	require.NoError(t, os.WriteFile(launcher, []byte(script), 0o700))
+	return launcher, func(receipt string) {
+		t.Helper()
+		require.NoFileExists(t, attempted)
+		writeJSON(t, receipt, map[string]any{"source": "captured-local-transcript", "nativeLaunched": false})
+	}
 }
 
 func readNativeProtocol(t *testing.T, material string, check func(string, json.RawMessage)) {

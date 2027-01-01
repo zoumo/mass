@@ -16,6 +16,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
@@ -52,23 +53,23 @@ func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
 					"connect": map[string]any{"url": "ws://" + address},
 				}},
 			}, nil))
-			var session resource.Session
-			require.NoError(t, c.CreateSession(ctx, resource.Session{
+			var session rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&session)(c.CreateSessionV7(ctx, resource.Session{
 				Metadata: resource.Metadata{Namespace: "default", Name: "native-live"},
 				Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{
 					Cwd: cwd, DisableNativeEvents: mode.disabled,
 				}},
-			}, &session))
-			ref := resource.SessionRef{SessionID: session.Status.SessionID}
+			})))
+			ref := resource.SessionRef{NativeID: session.Status.Agent.SessionID}
 			wantIDs := observeNativePrompt(t, ctx, c, ref, mode.disabled)
 			awaitRPCHistory(t, c, ref, store.HistoryQuery{Types: []string{"agent.message"}}, wantIDs[len(wantIDs)-1])
 			closeFirst()
 
 			c, closeSecond := nativeLiveClient(t, storeRoot)
-			require.NoError(t, c.GetSession(ctx, ref, &session))
+			require.NoError(t, fixture.SaveResult(&session)(c.GetSessionV7(ctx, ref)))
 			require.Equal(t, mode.disabled, session.Spec.DisableNativeEvents)
 			assertNativeFreeHistory(t, ctx, c, ref, wantIDs)
-			require.NoError(t, c.ResumeSession(ctx, ref, &session))
+			require.NoError(t, fixture.SaveResult(&session)(c.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})))
 			require.Equal(t, mode.disabled, session.Spec.DisableNativeEvents)
 			wantIDs = append(wantIDs, observeNativePrompt(t, ctx, c, ref, mode.disabled)...)
 			awaitRPCHistory(t, c, ref, store.HistoryQuery{Types: []string{"agent.message"}}, wantIDs[len(wantIDs)-1])
@@ -143,7 +144,7 @@ func observeNativePrompt(t *testing.T, ctx context.Context, c *client.Client, re
 	second, err := c.Subscribe(ctx, ref)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, second.Close()) }()
-	require.NoError(t, c.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
+	require.NoError(t, fixture.DiscardResult(c.SendPromptV7(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
 	ids := readNativePrompt(t, ctx, first, ref, disabled)
 	require.Equal(t, ids, readNativePrompt(t, ctx, second, ref, disabled))
 	return ids
@@ -155,7 +156,7 @@ func readNativePrompt(t *testing.T, ctx context.Context, sub *client.Subscriptio
 	for {
 		e, err := sub.Next(ctx)
 		require.NoError(t, err)
-		require.Equal(t, ref.SessionID, e.SessionID)
+		require.Equal(t, ref.NativeID, e.Agent.SessionID)
 		if disabled {
 			require.Nil(t, e.Native)
 			require.NotEqual(t, string(agent.EventSessionNativeEvent), e.Type())
@@ -192,7 +193,7 @@ func readNativePrompt(t *testing.T, ctx context.Context, sub *client.Subscriptio
 func assertNativeFreeHistory(t *testing.T, ctx context.Context, c *client.Client, ref resource.SessionRef, want []string) {
 	t.Helper()
 	var page store.HistoryPage
-	require.NoError(t, c.History(ctx, ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page))
+	require.NoError(t, fixture.SaveResult(&page)(c.HistoryV7(ctx, ref, store.HistoryQuery{Types: []string{"agent.message"}})))
 	require.Len(t, page.Events, len(want))
 	for i, event := range page.Events {
 		require.Equal(t, want[i], event.EventID)

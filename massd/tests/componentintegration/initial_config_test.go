@@ -17,6 +17,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -45,7 +46,7 @@ func initialReject(t *testing.T, url, cwd string) {
 				config := `{"` + field + `":` + value + `}`
 				method := "session/create"
 				params := fmt.Sprintf(`{"input":{"metadata":{"namespace":"one","name":"configured"},"spec":{"runtimeRef":"agent","cwd":%q,"config":%s}}}`, cwd, config)
-				if action == "load" {
+				if action == "import" {
 					method = "session/load"
 					params = fmt.Sprintf(`{"input":{"metadata":{"namespace":"one","name":"configured"},"runtimeRef":"agent","cwd":%q,"sessionId":"invalid-native","config":%s}}`, cwd, config)
 				}
@@ -61,7 +62,7 @@ func initialReject(t *testing.T, url, cwd string) {
 func initialCLI(t *testing.T, url, action, cwd, id string, config *runtime.InitialSessionConfig, out any) {
 	t.Helper()
 	args := []string{"--url", fixture.RPCEndpoint(url), "-o", "json", "session", action, "configured", "-n", "one", "--runtime", "agent", "--cwd", cwd}
-	if action == "load" {
+	if action == "import" {
 		args = append(args, "--session-id", id)
 	}
 	if config != nil {
@@ -116,13 +117,13 @@ func TestInitialSessionConfigurationCodexCreateResume(t *testing.T) {
 			server := httptest.NewServer(handler)
 			defer server.Close()
 			initialReject(t, server.URL, cwd)
-			var created resource.SessionCreated
+			var created rpcwire.SessionV7
 			initialCLI(t, server.URL, "create", cwd, "", tc.config, &created)
 			require.Equal(t, tc.config, created.Spec.Config)
-			ref := resource.SessionRef{SessionID: created.Status.SessionID}
+			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 			finishInput(t, svc, ref, "hello")
 			c := fixture.NewRPCClient(t, server.URL, "")
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 			// Inspect durable bytes and decode independently of Service's resource cache.
 			files := 0
 			require.NoError(t, filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
@@ -145,13 +146,13 @@ func TestInitialSessionConfigurationCodexCreateResume(t *testing.T) {
 			}))
 			require.Positive(t, files, "durable Session must be readable")
 			setRuntimeManualReview(t, c)
-			var resumed resource.Session
-			require.NoError(t, c.ResumeSession(fixture.Context(t), ref, &resumed))
-			require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
-			require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+			var resumed rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&resumed)(c.ResumeSessionV7(fixture.Context(t), ref, resource.SessionResumeV7{})))
+			require.Equal(t, created.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
+			require.Equal(t, created.Metadata.CreatedAt, resumed.Metadata.CreatedAt)
 			require.Equal(t, created.Spec, resumed.Spec)
 			finishInput(t, svc, ref, "continue")
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 		})
 	}
 }
@@ -205,35 +206,35 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			current.Spec.Tools = &runtime.ToolOptions{DisableSubagents: runtime.Bool(true)}
 			require.NoError(t, c.UpdateRuntime(fixture.Context(t), "agent", current.Spec, nil))
 			initialReject(t, url, cwd)
-			var created resource.SessionCreated
+			var created rpcwire.SessionV7
 			initialCLI(t, url, "create", cwd, "", tc.config, &created)
 			require.Equal(t, tc.config, created.Spec.Config)
 			// Supply the SDK preflight's native-format metadata for the assigned identity.
 			raw, err := os.ReadFile(setup.path)
 			require.NoError(t, err)
-			id := created.Status.NativeID
+			id := created.Status.Agent.SessionID
 			nativePath := filepath.Join(filepath.Dir(setup.path), id+".jsonl")
 			require.NoError(t, os.WriteFile(nativePath, bytes.ReplaceAll(raw, []byte(fixture.ClaudeLoadID), []byte(id)), 0o600))
-			ref := resource.SessionRef{SessionID: created.Status.SessionID}
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 			setRuntimeManualReview(t, c)
-			var resumed resource.Session
-			require.NoError(t, c.ResumeSession(fixture.Context(t), ref, &resumed))
-			require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
-			require.Equal(t, id, resumed.Status.NativeID)
-			require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+			var resumed rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&resumed)(c.ResumeSessionV7(fixture.Context(t), ref, resource.SessionResumeV7{})))
+			require.Equal(t, created.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
+			require.Equal(t, id, resumed.Status.Agent.SessionID)
+			require.Equal(t, created.Metadata.CreatedAt, resumed.Metadata.CreatedAt)
 			require.Equal(t, created.Spec, resumed.Spec)
 			ctx := fixture.Context(t)
 			subscription, err := c.Subscribe(ctx, ref)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, subscription.Close()) })
-			var receipt runtime.InputReceipt
-			require.NoError(t, c.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}).WithID(), &receipt))
-			require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
+			var receipt rpcwire.PromptReceipt
+			require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}).WithID(), nil)))
+			require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 			for sawReply, idle := false, false; !idle; {
 				event, err := subscription.Next(ctx)
 				require.NoError(t, err)
-				require.Equal(t, ref.SessionID, event.SessionID)
+				require.Equal(t, created.Metadata.Namespace+"/"+created.Metadata.Name, event.SessionID)
 				switch payload := event.Payload().(type) {
 				case events.AgentMessage:
 					metadata, _ := event.Meta["claude"].(map[string]any)
@@ -246,36 +247,35 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 				}
 			}
 			initialClaudeArgs(t, evidence, tc.config, 2, true)
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 		})
 	}
 }
 
-func initialLoadComplete(t *testing.T, c *client.Client, id, nativeID string, config *runtime.InitialSessionConfig) {
+func initialLoadComplete(t *testing.T, c *client.Client, loaded rpcwire.SessionV7, config *runtime.InitialSessionConfig) {
 	t.Helper()
-	ref := resource.SessionRef{SessionID: id}
-	var loaded resource.Session
-	require.Eventually(t, func() bool {
-		return c.GetSession(fixture.Context(t), ref, &loaded) == nil && (loaded.Status.HistoryLoad.Phase == "completed" || loaded.Status.HistoryLoad.Phase == "failed")
-	}, 5*time.Second, time.Millisecond)
-	require.Equal(t, "completed", loaded.Status.HistoryLoad.Phase, "%+v", loaded.Status.HistoryLoad)
+	ref := resource.SessionRef{NativeID: loaded.Status.Agent.SessionID}
+	require.EqualValues(t, "offline", loaded.Status.State)
 	require.Equal(t, config, loaded.Spec.Config)
-	require.Equal(t, id, loaded.Status.SessionID)
-	require.Equal(t, nativeID, loaded.Status.NativeID)
-	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), &receipt))
+	resumed, err := c.ResumeSessionV7(fixture.Context(t), ref, resource.SessionResumeV7{})
+	require.NoError(t, err)
+	require.Equal(t, loaded.Spec, resumed.Spec)
+	require.Equal(t, loaded.Status.Agent, resumed.Status.Agent)
+	receipt, err := c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), nil)
+	require.NoError(t, err)
+	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 	require.Eventually(t, func() bool {
-		var history store.HistoryPage
-		if c.History(fixture.Context(t), ref, store.HistoryQuery{}, &history) != nil {
+		history, err := c.HistoryV7(fixture.Context(t), ref, store.HistoryQuery{})
+		if err != nil {
 			return false
 		}
-		for _, e := range history.Events {
-			if e.Replay == nil && e.Type() == "agent.message" {
+		for _, event := range history.Events {
+			if event.Meta["nativeImport"] == nil && event.Type() == "agent.message" {
 				return true
 			}
 		}
 		return false
-	}, time.Second, time.Millisecond)
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 func TestInitialSessionConfigurationLoadNative(t *testing.T) {
@@ -301,10 +301,10 @@ func TestInitialSessionConfigurationLoadNative(t *testing.T) {
 				c := fixture.NewRPCClient(t, url, "")
 				setRuntimeManualReview(t, c)
 				initialReject(t, url, cwd)
-				var accepted resource.SessionLoadAccepted
-				initialCLI(t, url, "load", cwd, id, tc.config, &accepted)
-				require.Equal(t, tc.config, accepted.Session.Spec.Config)
-				initialLoadComplete(t, c, accepted.Session.Status.SessionID, id, tc.config)
+				var imported rpcwire.SessionV7
+				initialCLI(t, url, "import", cwd, id, tc.config, &imported)
+				require.Equal(t, id, imported.Status.Agent.SessionID)
+				initialLoadComplete(t, c, imported, tc.config)
 				if kind == "claude" {
 					initialClaudeArgs(t, evidence, tc.config, 1, false)
 				} else {
@@ -329,7 +329,7 @@ func TestInitialSessionConfigurationLoadNative(t *testing.T) {
 					}
 					require.Equal(t, 1, found)
 				}
-				require.NoError(t, c.CloseSession(fixture.Context(t), resource.SessionRef{SessionID: accepted.Session.Status.SessionID}, nil))
+				require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), resource.SessionRef{NativeID: imported.Status.Agent.SessionID}, nil)))
 			})
 		}
 	}

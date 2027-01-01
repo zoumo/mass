@@ -48,7 +48,7 @@ func main() {
 		}
 	}
 	thread := func() any {
-		return map[string]any{"id": "native-thread", "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": os.Getenv("LOAD_CWD"), "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
+		return map[string]any{"id": "native-thread", "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": os.Getenv("LOAD_CWD"), "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}, "historyMode": "paginated", "path": filepath.Join(home, threadID)}
 	}
 	n, resumes := 0, 0
 	scan := bufio.NewScanner(os.Stdin)

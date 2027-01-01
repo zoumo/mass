@@ -7,7 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -53,7 +55,7 @@ func TestTemplateSnapshotSurvivesRestart(t *testing.T) {
 	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("start-old-template", old.Ticket))
 	ready := verifyTemplateTicket(t, process, massd, peer, work, corefixture.TicketModel)
 	require.Equal(t, frozen.TemplateSnapshot, ready.TemplateSnapshot)
-	var observed resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: ready.Namespace, Name: ready.Name}, &observed))
+	var observed rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&observed)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: ready.Namespace, Name: ready.Name})))
 	require.False(t, observed.Spec.DisableNativeEvents)
 }

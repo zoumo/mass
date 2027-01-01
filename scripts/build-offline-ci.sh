@@ -40,7 +40,7 @@ build_core_fixture() {
 build superagent -race -trimpath ./cmd/superagent
 build_core_fixture superagent-instrumented -trimpath ./cmd/superagent
 build testdws -race ./superagent/triggers/tests/testdata/dws-fixture
-build massd-race -race -ldflags '-X main.fixtureV7Methods=enabled' ./cmd/massd
+build massd-race -race ./cmd/massd
 build live-config-peer-race -race ./massd/tests/testdata/integration/live-config-peer
 build claude-mcp-peer ./superagent/tests/testdata/claude-mcp-peer
 build mass-replay-peer ./massd/tests/testsupport/recordingtest/cmd/replaypeer

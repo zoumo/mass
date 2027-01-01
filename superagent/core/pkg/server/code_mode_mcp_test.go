@@ -41,7 +41,7 @@ func (a *codeModeTestSessionAPI) GetSession(ref resource.SessionRef) (resource.S
 
 func startCodeModeTestSessionEndpoint(t *testing.T, api *codeModeTestSessionAPI) string {
 	t.Helper()
-	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "code-mode-test"})
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "code-mode-test"})
 	require.NoError(t, err)
 	srv := httptest.NewServer(rpc)
 	t.Cleanup(func() {

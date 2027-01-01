@@ -14,8 +14,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
@@ -73,58 +75,47 @@ func ticket08Loaded(t *testing.T, kind, mode string) (*entrypointSuite, resource
 	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(env)}}}}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.start", workflowParams{Name: "agent"}, nil)
-	cmd := exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "-o", "json", "session", "load", "imported", "-n", "demo", "--runtime", "agent", "--cwd", cwd, "--session-id", id)
+	cmd := exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "-o", "json", "session", "import", "imported", "-n", "demo", "--runtime", "agent", "--cwd", cwd, "--session-id", id)
 	out, err := cmd.CombinedOutput()
 	s.Require().NoError(err, string(out))
-	var accepted resource.SessionLoadAccepted
-	s.Require().NoError(json.Unmarshal(out, &accepted))
-	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-	s.Require().Equal(id, accepted.Session.Status.NativeID)
-	s.Require().NotEqual(id, ref.SessionID)
-	s.Require().NotEmpty(accepted.LoadID)
-	s.Eventually(func() bool {
-		var v resource.Session
-		s.call("session.get", workflowParams{Session: ref}, &v)
-		return v.Status.HistoryLoad.Phase == "completed" && v.Status.HistoryLoad.DeliveryCompleted
-	}, 5*time.Second, time.Millisecond)
-	var loaded resource.Session
-	s.call("session.get", workflowParams{Session: ref}, &loaded)
-	s.Require().True(loaded.Status.HistoryLoad.NativeVerified)
-	s.Require().True(loaded.Status.HistoryLoad.NativeResumed)
-	s.Require().True(loaded.Status.HistoryLoad.NativeCompleted)
-	s.Require().False(loaded.Status.HistoryLoad.CleanupCompleted)
-	if kind == "codex" {
-		s.Equal(events.Idle, loaded.Status.State)
-	} else {
-		s.Contains([]events.SessionState{events.Unknown, events.Idle}, loaded.Status.State, "only a native observation can establish idle after load")
-	}
-	page := s.historyAt(ref, loaded.Status.HistoryLoad.LastCommittedEventID)
+	var imported rpcwire.SessionV7
+	s.Require().NoError(json.Unmarshal(out, &imported))
+	ref := resource.SessionRef{Namespace: imported.Metadata.Namespace, Name: imported.Metadata.Name}
+	s.Require().EqualValues("offline", imported.Status.State)
+	s.Require().Equal(id, imported.Status.Agent.SessionID)
+	s.Require().NotContains(string(out), "loadId")
+	s.Require().NotContains(string(out), "historyLoad")
+	page := s.history(ref)
 	s.Require().Len(page.Events, 2)
-	for _, e := range page.Events {
-		s.Require().NotNil(e.Replay)
-		s.Equal(accepted.LoadID, e.Replay.LoadID)
+	for _, event := range page.Events {
+		s.Require().NotNil(event.Agent)
+		s.Equal(id, event.Agent.SessionID)
+		s.Contains(event.Meta, "nativeImport")
+		s.Nil(event.Replay)
 	}
 	return s, ref, evidence
 }
 
 func ticket08ApprovalContinuation(t *testing.T, kind string) {
 	s, ref, evidence := ticket08Loaded(t, kind, "")
+	s.call("session.resume", workflowParams{Session: ref}, nil)
 	_, scan := s.observer(ref)
-	var receipts []runtime.InputReceipt
+	var receipts []rpcwire.PromptReceipt
 	var live []events.SessionEvent
 	for _, text := range []string{"first", "second"} {
-		var receipt runtime.InputReceipt
+		var receipt rpcwire.PromptReceipt
 		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
-		s.Equal(runtime.Bool(true), receipt.Acceptance.Sent)
+		s.Equal(rpcwire.EvidenceYes, receipt.Evidence.Sent)
 		if kind == "claude" {
-			s.Nil(receipt.Acceptance.NativeAccepted)
+			s.Equal(rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 		}
 		receipts = append(receipts, receipt)
 		answered, received, idle := false, false, false
 		for {
 			s.Require().True(scan.Scan())
-			var e events.SessionEvent
-			s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+			var observed rpcwire.ObservedEvent
+			s.Require().NoError(json.Unmarshal(scan.Bytes(), &observed))
+			e := observed.SessionEvent
 			s.Nil(e.Replay)
 			if _, ok := e.Payload().(events.SessionError); ok {
 				s.Require().Equal("claude", kind)
@@ -145,9 +136,9 @@ func ticket08ApprovalContinuation(t *testing.T, kind string) {
 			if request, ok := e.Payload().(events.InteractionRequested); ok {
 				s.False(answered)
 				s.Contains(request.Request.ToolCallID, "tool-live-")
-				var answer runtime.InteractionReceipt
+				var answer rpcwire.AnswerReceipt
 				s.call("session.answer", workflowParams{Session: ref, Interaction: string(request.Interaction), Answer: map[string]any{"outcome": "selected", "optionId": "allow-once"}}, &answer)
-				s.Equal(runtime.Bool(true), answer.Evidence.Sent)
+				s.Equal(rpcwire.EvidenceYes, answer.Evidence.Sent)
 				answered = true
 			}
 			if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
@@ -178,8 +169,13 @@ func ticket08ApprovalContinuation(t *testing.T, kind string) {
 	s.NotEqual(receipts[0].Submission, receipts[1].Submission)
 	s.Require().Len(live, 2)
 	page := s.historyAt(ref, live[len(live)-1].EventID)
-	s.Require().Len(page.Events, 4, "two saved and two live facts, no duplicate history import")
-	for i, e := range page.Events[2:] {
+	s.Require().Len(page.Events, 5, "two saved, one recovery gap, and two live facts")
+	gapReason := "delivery_boundary_unverified"
+	if kind == "codex" {
+		gapReason = "missing_initial_turns_page"
+	}
+	s.Equal(events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: gapReason}, page.Events[2].Payload())
+	for i, e := range page.Events[3:] {
 		s.Nil(e.Replay)
 		s.Equal(live[i].EventID, e.EventID)
 		s.Equal(live[i].ItemID, e.ItemID)
@@ -191,15 +187,17 @@ func ticket08ApprovalContinuation(t *testing.T, kind string) {
 
 func TestTicket08ClaudeLoadUnlinkedResultUsesNativeState(t *testing.T) {
 	s, ref, evidence := ticket08Loaded(t, "claude", "unlinked")
+	s.call("session.resume", workflowParams{Session: ref}, nil)
 	_, scan := s.observer(ref)
-	var receipt runtime.InputReceipt
+	var receipt rpcwire.PromptReceipt
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("unlinked after approval")}}}, &receipt)
 	answered, unknownMessage := false, false
 	var unknown events.SessionEvent
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var observed rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &observed))
+		e := observed.SessionEvent
 		s.Nil(e.Replay)
 		if request, ok := e.Payload().(events.InteractionRequested); ok {
 			s.call("session.answer", workflowParams{Session: ref, Interaction: string(request.Interaction), Answer: map[string]any{"outcome": "selected", "optionId": "allow-once"}}, nil)
@@ -227,23 +225,25 @@ func TestTicket08ClaudeLoadUnlinkedResultUsesNativeState(t *testing.T) {
 	}
 	s.True(answered)
 	s.True(unknownMessage)
-	var current resource.Session
+	var current rpcwire.SessionV7
 	s.Require().Eventually(func() bool {
 		s.call("session.get", workflowParams{Session: ref}, &current)
 		return current.Status.State == events.Running
 	}, 5*time.Second, time.Millisecond, "only the native state observation establishes running")
 	page := s.historyAt(ref, unknown.EventID)
-	s.Require().Len(page.Events, 3)
-	s.Equal(unknown.EventID, page.Events[2].EventID)
-	s.Nil(page.Events[2].Replay)
-	meta, _ := page.Events[2].Meta["claude"].(map[string]any)
+	s.Require().Len(page.Events, 4)
+	s.Equal(events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "delivery_boundary_unverified"}, page.Events[2].Payload())
+	s.Equal(unknown.EventID, page.Events[3].EventID)
+	s.Nil(page.Events[3].Replay)
+	meta, _ := page.Events[3].Meta["claude"].(map[string]any)
 	s.NotContains(meta, "attribution")
 	s.NotContains(meta, "submission")
 	s.call("session.cancel", workflowParams{Session: ref}, nil)
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var observed rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &observed))
+		e := observed.SessionEvent
 		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			s.Equal("idle", e.Meta["claude"].(map[string]any)["nativeState"])
 			break
@@ -251,12 +251,12 @@ func TestTicket08ClaudeLoadUnlinkedResultUsesNativeState(t *testing.T) {
 	}
 	s.call("session.close", workflowParams{Session: ref}, nil)
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
-	ticket08Released(t, s, ref, "claude", evidence, []runtime.InputReceipt{receipt})
+	ticket08Released(t, s, ref, "claude", evidence, []rpcwire.PromptReceipt{receipt})
 }
 
-func ticket08Released(t *testing.T, s *entrypointSuite, ref resource.SessionRef, kind, evidence string, receipts []runtime.InputReceipt) {
+func ticket08Released(t *testing.T, s *entrypointSuite, ref resource.SessionRef, kind, evidence string, receipts []rpcwire.PromptReceipt) {
 	t.Helper()
-	var current resource.Session
+	var current rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &current)
 	require.Equal(t, events.SessionState("offline"), current.Status.State)
 	b, err := os.ReadFile(evidence)

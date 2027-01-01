@@ -51,7 +51,7 @@ func (api roleSessionAPI) register(b sessionpkg.SessionBinding) {
 
 func roleSessionEndpoint(t *testing.T, api roleSessionAPI) string {
 	t.Helper()
-	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "role-session"})
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "role-session"})
 	require.NoError(t, err)
 	server := httptest.NewServer(rpc)
 	t.Cleanup(func() {

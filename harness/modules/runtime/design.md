@@ -132,7 +132,7 @@ Service 在每个 RuntimeSession.open 前分别接收[会话事件流](events.md
 
 ## 恢复并异步回放
 
-显式 loadSession 按 [异步 load](../service/load.md)先恢复同一个原生会话，再沿本次 Session 流异步回放全部保留主历史。Service 在接纳时合并当前 Runtime 的 tools 和 mcpServers 默认值与本次显式覆盖，并使用历史 load 提供的初始权限配置。Runtime 使用解析后的 RuntimeSessionSpec 建立恢复连接。成功保留恢复的执行连接，本地结算后可直接继续输入；普通 resume 仍不回放。历史带 replay 来源，不能由旧状态恢复工作或审批。接纳、恢复、上游穷尽和本地提交/分发完成分开表达；失败/取消还须释放本次恢复资源，未知保留责任。
+[同步导入](../service/import.md)使用 Runtime 提供的只读原生历史查询，不附着 Session 或投递实时回放。普通恢复独立读取可证明的补读事实；不把导入完成当作实时交付边界。
 
 恢复时由 Runtime 应用[主 Session 初始配置](session-config.md#初始配置与恢复)。
 

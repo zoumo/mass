@@ -61,14 +61,14 @@ For a consistent backup, stop the writer and copy the directory with its layout 
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
-For the v4-to-v6 release, follow the [fresh-directory cutover](../docs/upgrading.md#cut-over-from-mass-json-rpc-v4-to-v6).
+For v7, follow the [coordinated upgrade and rollback procedure](../docs/upgrading.md#cut-over-from-mass-json-rpc-v6-to-v7).
 
 For the current RuntimeCore, `launch`/`connect` configuration, `envPolicy` removal, and WAL schema upgrade, follow [Cut over to RuntimeCore, launch and connect config, and current WAL](../docs/upgrading.md#cut-over-to-runtimecore-launch-and-connect-config-and-current-wal).
 See [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools) and [earlier `massd` upgrades](../docs/upgrading.md#massd-upgrades) for the `archived` Session check, the SQLite format upgrade, and the WebSocket route change.
 
 ## Operate a Session
 
-Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover operations. Use `bin/massctl session get review -n demo` to read a Session by name, or `bin/massctl session get "$SESSION_ID"` to read it by its MASS ID (`status.sessionId`), not its native ID.
+Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover operations. Use `bin/massctl session get review -n demo` to read a Session by name, or `bin/massctl session get "$SESSION_ID"` to read it by its current native ID (`status.agent.sessionId`); no internal MASS UID is exposed.
 
 Install and sign in to the native Agent CLI in the daemon environment. Use an absolute `--cwd` on the Agent host. To observe a newly created Session, start `massctl session watch` and wait for `subscription.ready` on stderr before sending input. Use `session history` to read committed events and `--after` to continue with the returned cursor. Closing a watch or ending an RPC wait leaves admitted work running.
 
@@ -118,23 +118,25 @@ See [Session defaults](../harness/modules/runtime/session-defaults.md) for how t
 
 MCP file references use paths on the daemon host. The native SDK reads them when it opens or restores a Session. Give only trusted callers permission to submit Runtime and Session configuration. Literal HTTP header values are stored in the spec and readable by authorized clients. Review the [MCP header decision](../harness/adr/0002-mcp-http-header-values.md) when choosing how to supply credentials.
 
-### Retained history load
+### Import retained native history
 
 Start the Runtime and choose a new MASS Session name. Supply the original native Session ID and its absolute working directory. For Claude, the effective `CLAUDE_CONFIG_DIR` selects the native store. If it is empty or unset, Claude uses `.claude` under the Runtime's effective `HOME`. For Codex, configure `CODEX_HOME` on the Runtime if the app-server needs a nondefault native store. See [Runtime source selection](../harness/modules/runtime/design.md#配置与恢复).
 
 ```sh
-bin/massctl -o json session load imported -n demo --runtime agent \
+bin/massctl -o json session import imported -n demo --runtime agent \
   --cwd /absolute/owned/project --session-id ORIGINAL_NATIVE_ID
-bin/massctl -o json session get imported -n demo
+bin/massctl -o json session history imported -n demo
+bin/massctl -o json session resume imported -n demo
+bin/massctl -o json session prompt imported -n demo --text "Continue"
 ```
 
-Poll `session get` for `historyLoad`. Wait for `historyLoad.completed=true` and `historyLoad.deliveryCompleted=true` before sending input. Read the imported events with `session history`. Successful load retains the original restored connection. Use `session cancel-load --load-id` with the original receipt's ID to cancel an unfinished load. See the [load contract](../harness/modules/service/load.md) for the meaning of native completion, delivery, and cleanup evidence.
+Import returns only after the history is queryable and the Session is offline. It does not open an attachment or send input. Resume explicitly, then send a separate prompt. If the import response is lost, check by name and native ID before doing anything else. See the [import contract](../harness/modules/service/import.md).
 
 ## Export telemetry
 
 Standalone `massd` uses the shared OTLP environment variables documented in [Enable Core telemetry](../superagent/docs/operations/telemetry.md#enable-core-telemetry) (see the [local telemetry guide](../superagent/docs/operations/telemetry.md) for Collector setup and query examples). Configure the native Agent CLI's environment separately if it exports its own telemetry.
 
-In proxy deployments, preserve the `Mass-Trace-Context` Upgrade response header so the Go client can forward request trace context. In the trace backend, filter on `service.name=massd` and the RPC span name; for `session/load`, inspect the child `mass.session.load` span for background settlement.
+In proxy deployments, preserve the `Mass-Trace-Context` Upgrade response header so the Go client can forward request trace context. In the trace backend, filter on `service.name=massd` and the RPC span name; for a synchronous import, use the `session/import` request span.
 
 ## Verify the implementation
 

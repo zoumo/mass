@@ -226,7 +226,7 @@ func TestTicketCreateHandoffPreservesUnconfirmedWriter(t *testing.T) {
 			}
 			release := sync.OnceFunc(func() { close(gate.release) })
 			defer release()
-			rpc, err := transport.New(gate, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "ticket-create-response"})
+			rpc, err := transport.New(gate, transport.Options{WriteTimeout: time.Second, ServerVersion: "ticket-create-response"})
 			require.NoError(t, err)
 			httpServer := httptest.NewServer(rpc)
 			t.Cleanup(func() { rpc.Shutdown(); httpServer.Close() })

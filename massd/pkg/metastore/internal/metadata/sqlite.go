@@ -28,8 +28,10 @@ const (
 	authorityMarker         = ".metadata-sqlite.json"
 )
 
-const sessionRuntimeNameIndexDDL = `CREATE INDEX IF NOT EXISTS session_runtime_name ON session(runtime_ref, namespace, name);`
-const sessionNativeIDIndexDDL = `CREATE UNIQUE INDEX session_native_id ON session(session_id) WHERE session_id IS NOT NULL`
+const (
+	sessionRuntimeNameIndexDDL = `CREATE INDEX IF NOT EXISTS session_runtime_name ON session(runtime_ref, namespace, name);`
+	sessionNativeIDIndexDDL    = `CREATE UNIQUE INDEX session_native_id ON session(session_id) WHERE session_id IS NOT NULL`
+)
 
 //go:embed migrations/005_authority.sql
 var authorityDDL string

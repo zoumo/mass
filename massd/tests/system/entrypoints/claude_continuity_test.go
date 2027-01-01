@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -27,10 +28,10 @@ func (s *entrypointSuite) openClaudeContinuity() (resource.SessionRef, string) {
 	work, err := filepath.EvalSymlinks(s.T().TempDir())
 	s.Require().NoError(err)
 	create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "continuous"}, Spec: resource.SessionSpec{RuntimeRef: "continuous", SessionSpec: runtime.SessionSpec{Cwd: work}}}
-	var opened resource.Session
+	var opened rpcwire.SessionV7
 	s.call("session.create", workflowParams{Create: &create}, &opened)
-	fixture.PrepareClaudeSavedSession(s.T(), config, work, opened.Status.NativeID)
-	return resource.SessionRef{SessionID: opened.Status.SessionID}, evidence
+	fixture.PrepareClaudeSavedSession(s.T(), config, work, opened.Status.Agent.SessionID)
+	return resource.SessionRef{NativeID: opened.Status.Agent.SessionID}, evidence
 }
 
 func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
@@ -46,19 +47,19 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 	s.Require().ErrorAs(err, &public)
 	s.Equal("resource_exhausted", public.Code, "SDK classifies an oversized frame before dispatch")
 	_, scan := s.observer(ref)
-	var receipts []runtime.InputReceipt
+	var receipts []rpcwire.PromptReceipt
 	var lastPersistedID string
 	for _, text := range []string{"first", "second"} {
-		var receipt runtime.InputReceipt
+		var receipt rpcwire.PromptReceipt
 		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
-		s.Equal(runtime.Bool(true), receipt.Acceptance.Sent)
-		s.Nil(receipt.Acceptance.NativeAccepted)
-		s.Nil(receipt.Acceptance.NativeRecorded)
+		s.Equal(rpcwire.EvidenceYes, receipt.Evidence.Sent)
+		s.Equal(rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 		receipts = append(receipts, receipt)
 		for {
 			s.Require().True(scan.Scan())
-			var e events.SessionEvent
-			s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+			var eEnvelope rpcwire.ObservedEvent
+			s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+			e := eEnvelope.SessionEvent
 			if e.Type() == "agent.message" {
 				lastPersistedID = e.EventID
 			}
@@ -71,7 +72,9 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 	page := s.historyContaining(ref, lastPersistedID, "agent.message")
 	s.Require().Len(page.Events, 2)
 	for i, e := range page.Events {
-		s.Equal(ref.SessionID, e.SessionID)
+		s.Equal("demo/continuous", e.SessionID)
+		s.Require().NotNil(e.Agent)
+		s.Equal(ref.NativeID, e.Agent.SessionID)
 		s.NotContains(e.Meta["claude"].(map[string]any), "submission")
 		s.Equal(events.Text([]string{"first", "second"}[i]), e.Payload().(events.AgentMessage).Content[0])
 	}
@@ -95,12 +98,13 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 	var beforeCancel []events.SessionState
 	canceled := false
 	for _, text := range []string{"first", "second", "hold", "fourth"} {
-		var receipt runtime.InputReceipt
+		var receipt rpcwire.PromptReceipt
 		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
 		for {
 			s.Require().True(scan.Scan())
-			var e events.SessionEvent
-			s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+			var eEnvelope rpcwire.ObservedEvent
+			s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+			e := eEnvelope.SessionEvent
 			if e.Type() == "agent.message" {
 				lastPersistedID = e.EventID
 			}
@@ -117,14 +121,14 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 				client := fixture.NewRPCClient(s.T(), s.url, "")
 				ctx := fixture.Context(s.T())
 				s.Require().Eventually(func() bool {
-					var projected resource.Session
-					return client.GetSession(ctx, ref, &projected) == nil && projected.Status.State == events.RequiresAction
+					var projected rpcwire.SessionV7
+					return fixture.SaveResult(&projected)(client.GetSessionV7(ctx, ref)) == nil && projected.Status.State == events.RequiresAction
 				}, 2*time.Second, 10*time.Millisecond, "live request must reach the session projection")
-				var current resource.Session
+				var current rpcwire.SessionV7
 				s.call("session.get", workflowParams{Session: ref}, &current)
 				s.Require().Equal(events.RequiresAction, current.Status.State, "old/child results cannot settle current input")
 
-				var cancel runtime.CancelReceipt
+				var cancel rpcwire.CancelReceipt
 				s.call("session.cancel", workflowParams{Session: ref}, &cancel)
 				s.Require().Equal("controlAcknowledged", cancel.Result)
 				canceled = true
@@ -161,21 +165,23 @@ func (s *entrypointSuite) claudeResultUsesNativeState(prompt string) {
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(prompt)}}}, nil)
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if payload, ok := e.Payload().(events.AgentMessage); ok && payload.MessageID == "message-1:0" {
 			break
 		}
 	}
 	// A result without an explicit native state does not create a terminal state.
-	var current resource.Session
+	var current rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &current)
 	s.Equal(events.Running, current.Status.State)
 	s.call("session.cancel", workflowParams{Session: ref}, nil)
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
@@ -183,8 +189,9 @@ func (s *entrypointSuite) claudeResultUsesNativeState(prompt string) {
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("after-native-idle")}}}, nil)
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
@@ -196,23 +203,26 @@ func (s *entrypointSuite) TestClaudeResumedFirstInputUsesSDKAuthority() {
 	ref, _ := s.openClaudeContinuity()
 	s.call("session.close", workflowParams{Session: ref}, nil)
 	_, scan := s.observer(ref)
-	s.call("session.resume", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("resume-unlinked")}}}, nil)
+	s.call("session.resume", workflowParams{Session: ref}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("resume-unlinked")}}}, nil)
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if e.Type() == "session.interaction_requested" {
 			break // Observe authority before canceling the active native request.
 		}
 	}
 	// Live request authority is SDK-owned; lack of a caller UUID is not a MASS veto.
-	var canceled runtime.CancelReceipt
+	var canceled rpcwire.CancelReceipt
 	s.call("session.cancel", workflowParams{Session: ref}, &canceled)
 	s.Require().Equal("controlAcknowledged", canceled.Result, "cancel must reach the resumed active native work")
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
@@ -227,8 +237,9 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 	var child, root events.SessionEvent
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if payload, ok := e.Payload().(events.AgentMessage); ok && payload.MessageID == "child-tool:confirmed-child:0" {
 			child = e
 		}
@@ -256,14 +267,15 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 	s.Equal(child.EventID, page.Events[1].EventID)
 	s.Equal(child.Meta, page.Events[1].Meta)
 	s.Nil(page.Events[1].Native)
-	var current resource.Session
+	var current rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &current)
 	s.Equal(events.Running, current.Status.State)
 	s.call("session.cancel", workflowParams{Session: ref}, nil)
 	for {
 		s.Require().True(scan.Scan())
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}

@@ -76,10 +76,7 @@ func (c *rpcConnection) prepareSessionV7List(raw *json.RawMessage) (rpcCall, boo
 		for index, item := range page.Items {
 			items[index] = rpcwire.NewSessionV7(item)
 		}
-		return struct {
-			Items []rpcwire.SessionV7 `json:"items"`
-			Next  string              `json:"next,omitempty"`
-		}{items, page.Next}, nil
+		return rpcwire.SessionPageV7{Items: items, Next: page.Next}, nil
 	}, true, nil
 }
 
@@ -123,42 +120,15 @@ func (c *rpcConnection) prepareSessionV7History(raw *json.RawMessage) (rpcCall, 
 		if err != nil {
 			return nil, err
 		}
-		items := make([]eventV7, len(page.Events))
+		items := make([]rpcwire.ObservedEvent, len(page.Events))
 		for index, event := range page.Events {
-			items[index] = eventV7{event}
+			items[index] = rpcwire.ObservedEvent{SessionEvent: event}
 		}
 		return struct {
-			Events        []eventV7 `json:"events"`
-			Next          string    `json:"next,omitempty"`
-			SyncedEventID *string   `json:"syncedEventId"`
-			ResumeAfter   string    `json:"resumeAfter,omitempty"`
+			Events        []rpcwire.ObservedEvent `json:"events"`
+			Next          string                  `json:"next,omitempty"`
+			SyncedEventID *string                 `json:"syncedEventId"`
+			ResumeAfter   string                  `json:"resumeAfter,omitempty"`
 		}{items, page.Next, page.SyncedEventID, page.ResumeAfter}, nil
 	}, true, nil
-}
-
-type eventV7 struct{ events.SessionEvent }
-
-func (event eventV7) MarshalJSON() ([]byte, error) {
-	if err := rpcwire.ValidateLossless(event.Payload()); err != nil {
-		return nil, err
-	}
-	encoded, err := event.SessionEvent.MarshalJSON()
-	if err != nil {
-		return nil, err
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		return nil, err
-	}
-	delete(fields, "sessionId")
-	if event.Agent != nil {
-		fields["agent"], err = json.Marshal(rpcwire.SessionAgentV7{
-			RuntimeRef: rpcwire.RuntimeRef{Name: event.Agent.RuntimeName},
-			SessionID:  event.Agent.SessionID,
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	return json.Marshal(fields)
 }

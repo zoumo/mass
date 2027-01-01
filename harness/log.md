@@ -6,6 +6,7 @@
 
 ## 2027-01-01
 
+- [TypeSpec v0.3.65](typespec/README.md)：MASS 应用 [JSON-RPC](bindings/jsonrpc.md) 切换至 v7，只提供 26 个请求和 2 个通知；无旧版参数分流。原生历史使用同步导入；SQLite 旧身份格式通过显式离线迁移。
 - [TypeSpec v0.3.64](typespec/README.md)：删除输入证据查询。Core 和 Web [独立恢复与派发](bindings/jsonrpc.md#v7-独立-prompt)，保留可用的原 Prompt ID，校验稳定名称和原生目标；不将缺失或未知回执判为成功。握手仍留待统一切换。
 
 - [TypeSpec v0.3.63](typespec/README.md)：[v7 同步导入](bindings/jsonrpc.md#v7-同步导入)先占用名称及原生 ID，只读核对来源，历史可查询后发布离线 Session；失败按未完成 UID 回收。显式恢复按原生记录和事件去除重叠；不改变 v6 握手或持久格式。
@@ -48,7 +49,7 @@
 
 ## 2026-12-26
 
-- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 v4 可选扩展 `runtime/listModels`（见[现行合同](bindings/jsonrpc.md#v6-可选扩展)），不改变当时的 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
+- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 v4 可选扩展 `runtime/listModels`（见[模型目录](bindings/jsonrpc.md#v7-runtime-绑定)），不改变当时的 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
 
 ## 2026-12-25
 

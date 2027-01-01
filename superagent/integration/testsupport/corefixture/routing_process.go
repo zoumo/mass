@@ -331,7 +331,7 @@ func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Co
 		_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: runtimeType, Config: runtime.Config{}}})
 		require.NoError(t, err)
 	}
-	api, err := transport.New(svc, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-route-boundary", FixtureV7Methods: true})
+	api, err := transport.New(svc, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-route-boundary"})
 	require.NoError(t, err)
 	upstream := httptest.NewServer(api)
 	f.Svc = svc

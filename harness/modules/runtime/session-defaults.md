@@ -16,7 +16,7 @@ generated:
 
 Runtime spec 顶层的 `tools`、`mcpServers` 和 `permissionPreset` 是该 Runtime 下 Session 的默认配置。它们不属于 `RuntimeConfig`。准确结构见 [Runtime 模型](models.tsp)和 [Service 模型](../service/models.tsp)。
 
-Session spec 与历史 load 输入都可以携带 `tools` 和 `mcpServers` 显式覆盖。Service 在 createSession、resumeSession 和 loadSession 选择或启动所属 Runtime 后读取当前持久 Runtime spec，将这两个字段与 Session 显式值合并，再把完整的 RuntimeSessionSpec 交给 Runtime。工具和 MCP 合并结果只用于本次原生操作。
+Session spec 可以携带 `tools` 和 `mcpServers` 显式覆盖。Service 在 createSession 和 resumeSession 选择或启动所属 Runtime 后读取当前持久 Runtime spec，将这两个字段与 Session 显式值合并，再把完整的 RuntimeSessionSpec 交给 Runtime。工具和 MCP 合并结果只用于本次原生操作。
 
 ## permissionPreset
 
@@ -72,7 +72,7 @@ Runtime 写入时校验 provider-neutral 的结构、transport 字段组合和�
 
 Runtime 更新采用完整替换。直接通过 RuntimeService/JSON-RPC 更新时，省略 `tools` 或 `mcpServers` 会清除对应默认值；CLI 的部分更新流程先读取当前 spec，未提供对应 flag 时保留旧值，显式 `null` 清除。Runtime 自己的 `mcpServers: []` 是已声明的空默认列表，不提供默认 server；Runtime 省略 `mcpServers` 则不额外声明默认项。Session 自己的空列表只表示没有覆盖项，仍继承 Runtime 默认项。
 
-修改 `tools` 或 `mcpServers` 不需要重启 Runtime。下一次 createSession、resumeSession 或 loadSession 读取最新持久 spec 并应用，已经打开且仍有效的 Session 不被热更新。Session 未显式覆盖的值也不会在打开时复制进 Session spec，因此后续 Runtime 更新仍可在下一次打开操作中生效。
+修改 `tools` 或 `mcpServers` 不需要重启 Runtime。下一次 createSession 或 resumeSession 读取最新持久 spec 并应用，已经打开且仍有效的 Session 不被热更新。Session 未显式覆盖的值也不会在打开时复制进 Session spec，因此后续 Runtime 更新仍可在下一次打开操作中生效。
 
 Runtime 的 `config` 仍按运行绑定快照影响 Runtime 构造和启动；Session 默认值是独立于该快照的每次操作输入。修改默认值不改变当前 Runtime 的类型配置、`appliedGeneration` 或既有 Session 的当前运行绑定。
 

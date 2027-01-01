@@ -3,6 +3,7 @@ package entrypoints_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
@@ -36,19 +38,19 @@ func openConfigDaemonSession(t *testing.T, c *client.Client, peer *fixture.Confi
 	t.Helper()
 	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: peer.Kind, Config: runtime.Config{"launch": map[string]any{"executable": peer.Executable, "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir()})}}}}
 	require.NoError(t, c.CreateRuntime(fixture.Context(t), r, nil))
-	var created resource.Session
-	require.NoError(t, c.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "context"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: peer.CWD}}}, &created))
-	ref := resource.SessionRef{SessionID: created.Status.SessionID}
+	var created rpcwire.SessionV7
+	require.NoError(t, fixture.SaveResult(&created)(c.CreateSessionV7(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "context"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: peer.CWD}}})))
+	ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 	require.Eventually(t, func() bool {
-		var v resource.Session
-		err := c.GetSession(fixture.Context(t), ref, &v)
+		var v rpcwire.SessionV7
+		err := fixture.SaveResult(&v)(c.GetSessionV7(fixture.Context(t), ref))
 		return err == nil && v.Status.State == events.Idle
 	}, time.Second, time.Millisecond)
 	return ref
 }
 
 type injectResult struct {
-	receipt runtime.InjectReceipt
+	receipt rpcwire.InjectReceipt
 	err     error
 }
 
@@ -56,8 +58,11 @@ func injectAsync(t *testing.T, c *client.Client, ref resource.SessionRef) <-chan
 	t.Helper()
 	done := make(chan injectResult, 1)
 	go func() {
-		var r runtime.InjectReceipt
-		err := c.Inject(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("context only")}}, &r)
+		var r rpcwire.InjectReceipt
+		err := c.InjectV7(fixture.Context(t), fixture.RefV7(ref), []events.ContentBlock{events.Text("context only")}, &r)
+		if receipt, ok := errors.AsType[*client.ReceiptError](err); ok {
+			r = *receipt.Receipt.(*rpcwire.InjectReceipt)
+		}
 		done <- injectResult{r, err}
 	}()
 	return done
@@ -103,7 +108,7 @@ func TestInjectNativeDaemonSuccess(t *testing.T) {
 					done = injectAsync(t, c, ref)
 				}
 				call := peer.Next(t)
-				expected := runtime.Acceptance{Sent: runtime.Bool(true)}
+				expected := rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}
 				if kind == "codex" {
 					require.Equal(t, "thread/inject_items", call.Method)
 					require.Equal(t, peer.ID, call.Params["threadId"])
@@ -111,7 +116,7 @@ func TestInjectNativeDaemonSuccess(t *testing.T) {
 					require.Len(t, items, 1)
 					require.Equal(t, map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": "context only"}}}, items[0])
 					call.Respond(map[string]any{})
-					expected.NativeAccepted = runtime.Bool(true)
+					expected.Accepted = rpcwire.EvidenceYes
 				} else {
 					require.Equal(t, "user", call.Method)
 					require.Equal(t, false, call.Params["shouldQuery"])
@@ -121,27 +126,27 @@ func TestInjectNativeDaemonSuccess(t *testing.T) {
 				}
 				if cli {
 					require.NoError(t, <-cliDone, stderr.String())
-					var receipt runtime.InjectReceipt
+					var receipt rpcwire.InjectReceipt
 					require.NoError(t, json.Unmarshal(stdout.Bytes(), &receipt))
-					require.Equal(t, expected, receipt.Acceptance)
+					require.Equal(t, expected, receipt.Evidence)
 					require.NotContains(t, stdout.String(), "submission")
 				} else {
 					result := injectResultOf(t, done)
 					require.NoError(t, result.err)
-					require.Equal(t, expected, result.receipt.Acceptance)
+					require.Equal(t, expected, result.receipt.Evidence)
 				}
 			}
 			// No work identity was created, and no turn was implicitly requested.
-			var canceled runtime.CancelReceipt
-			require.NoError(t, c.Cancel(fixture.Context(t), ref, &canceled))
+			var canceled rpcwire.CancelReceipt
+			require.NoError(t, c.CancelV7(fixture.Context(t), fixture.RefV7(ref), &canceled))
 			require.Equal(t, "noActiveWork", canceled.Result)
-			var current resource.Session
-			require.NoError(t, c.GetSession(fixture.Context(t), ref, &current))
+			var current rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&current)(c.GetSessionV7(fixture.Context(t), ref)))
 			require.Equal(t, events.Idle, current.Status.State)
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 			r := injectResultOf(t, injectAsync(t, c, ref))
 			injectProblem(t, r.err, "conflict")
-			require.Equal(t, runtime.Bool(false), r.receipt.Acceptance.Sent)
+			require.Equal(t, rpcwire.EvidenceNo, r.receipt.Evidence.Sent)
 			trace := strings.Join(peer.Trace(), "\n")
 			require.NotContains(t, trace, `"method":"turn/start"`)
 			require.NotContains(t, trace, `"method":"turn/steer"`)
@@ -162,12 +167,12 @@ func TestStructuredInputThroughNativeDaemon(t *testing.T) {
 			c, _, peer, ref := injectDaemon(t, kind)
 			injected := make(chan injectResult, 1)
 			go func() {
-				var receipt runtime.InjectReceipt
-				err := c.Inject(fixture.Context(t), ref, input, &receipt)
+				var receipt rpcwire.InjectReceipt
+				err := c.InjectV7(fixture.Context(t), fixture.RefV7(ref), input.Content, &receipt)
 				injected <- injectResult{receipt, err}
 			}()
 			call := peer.Next(t)
-			expected := runtime.Acceptance{Sent: runtime.Bool(true)}
+			expected := rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceUnknown}
 			claudeContent := []any{
 				map[string]any{"type": "text", "text": "before"},
 				map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": image}},
@@ -183,7 +188,7 @@ func TestStructuredInputThroughNativeDaemon(t *testing.T) {
 					},
 				}}, call.Params["items"])
 				call.Respond(map[string]any{})
-				expected.NativeAccepted = runtime.Bool(true)
+				expected.Accepted = rpcwire.EvidenceYes
 			} else {
 				require.Equal(t, "user", call.Method)
 				require.Equal(t, false, call.Params["shouldQuery"])
@@ -191,15 +196,15 @@ func TestStructuredInputThroughNativeDaemon(t *testing.T) {
 			}
 			result := injectResultOf(t, injected)
 			require.NoError(t, result.err)
-			require.Equal(t, expected, result.receipt.Acceptance)
-			var canceled runtime.CancelReceipt
-			require.NoError(t, c.Cancel(fixture.Context(t), ref, &canceled))
+			require.Equal(t, expected, result.receipt.Evidence)
+			var canceled rpcwire.CancelReceipt
+			require.NoError(t, c.CancelV7(fixture.Context(t), fixture.RefV7(ref), &canceled))
 			require.Equal(t, "noActiveWork", canceled.Result)
 
 			prompted := make(chan error, 1)
 			go func() {
-				var receipt runtime.InputReceipt
-				prompted <- c.SendPrompt(fixture.Context(t), ref, input.WithID(), &receipt)
+				var receipt rpcwire.PromptReceipt
+				prompted <- fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), ref, input.WithID(), nil))
 			}()
 			call = peer.Next(t)
 			if kind == "codex" {
@@ -216,7 +221,7 @@ func TestStructuredInputThroughNativeDaemon(t *testing.T) {
 				require.Equal(t, claudeContent, call.Params["message"].(map[string]any)["content"])
 			}
 			require.NoError(t, <-prompted)
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 			require.Empty(t, peer.Calls)
 		})
 	}
@@ -227,7 +232,7 @@ func TestInjectNativeDaemonRejectionAndUnsupported(t *testing.T) {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			c, url, peer, ref := injectDaemon(t, "codex")
 			var stdout, stderr bytes.Buffer
-			cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "session", "inject", ref.SessionID, "--text", "context only")
+			cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "session", "inject", ref.NativeID, "--text", "context only")
 			cmd.Stdout = &stdout
 			cmd.Stderr = &stderr
 			done := make(chan error, 1)
@@ -239,10 +244,10 @@ func TestInjectNativeDaemonRejectionAndUnsupported(t *testing.T) {
 				call.RejectCode(code)
 			}
 			require.Error(t, <-done)
-			var receipt runtime.InjectReceipt
+			var receipt rpcwire.InjectReceipt
 			require.NoError(t, json.Unmarshal(stdout.Bytes(), &receipt))
-			require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
-			require.Equal(t, runtime.Bool(false), receipt.Acceptance.NativeAccepted)
+			require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
+			require.Equal(t, rpcwire.EvidenceNo, receipt.Evidence.Accepted)
 			var p runtime.OperationError
 			require.NoError(t, json.Unmarshal(stderr.Bytes(), &p))
 			want := "native_rejected"
@@ -255,15 +260,15 @@ func TestInjectNativeDaemonRejectionAndUnsupported(t *testing.T) {
 			next := injectAsync(t, c, ref)
 			peer.Next(t).Respond(map[string]any{})
 			require.NoError(t, injectResultOf(t, next).err)
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 		})
 	}
 	t.Run("claude_old_version", func(t *testing.T) {
 		c, _, peer, ref := injectDaemon(t, "claude", "2.0.0")
 		result := injectResultOf(t, injectAsync(t, c, ref))
 		injectProblem(t, result.err, "unsupported")
-		require.Equal(t, runtime.Bool(false), result.receipt.Acceptance.Sent)
-		require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+		require.Equal(t, rpcwire.EvidenceNo, result.receipt.Evidence.Sent)
+		require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 		require.Empty(t, peer.Calls)
 	})
 }
@@ -275,20 +280,20 @@ func TestInjectNativeDaemonConcurrencyAndClosing(t *testing.T) {
 	second := injectResultOf(t, injectAsync(t, c, ref))
 	p := injectProblem(t, second.err, "conflict")
 	require.Equal(t, "input_in_flight", p.Reason)
-	require.Equal(t, runtime.Bool(false), second.receipt.Acceptance.Sent)
-	var prompt runtime.InputReceipt
-	err := c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("must not steer")}}).WithID(), &prompt)
+	require.Equal(t, rpcwire.EvidenceNo, second.receipt.Evidence.Sent)
+	var prompt rpcwire.PromptReceipt
+	err := fixture.SaveResult(&prompt)(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("must not steer")}}).WithID(), nil))
 	injectProblem(t, err, "conflict")
 	closeDone := make(chan error, 1)
-	go func() { closeDone <- c.CloseSession(fixture.Context(t), ref, nil) }()
+	go func() { closeDone <- fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)) }()
 	require.Eventually(t, func() bool {
-		var r resource.Session
-		err := c.GetSession(fixture.Context(t), ref, &r)
+		var r rpcwire.SessionV7
+		err := fixture.SaveResult(&r)(c.GetSessionV7(fixture.Context(t), ref))
 		return err == nil && r.Status.State == events.SessionState("closing")
 	}, time.Second, time.Millisecond)
 	r := injectResultOf(t, injectAsync(t, c, ref))
 	injectProblem(t, r.err, "conflict")
-	require.Equal(t, runtime.Bool(false), r.receipt.Acceptance.Sent)
+	require.Equal(t, rpcwire.EvidenceNo, r.receipt.Evidence.Sent)
 	select {
 	case err := <-closeDone:
 		t.Fatalf("close settled before input: %v", err)
@@ -310,8 +315,8 @@ func TestInjectNativeDaemonUnknown(t *testing.T) {
 	call.Disconnect()
 	result := injectResultOf(t, first)
 	injectProblem(t, result.err, "outcome_unknown")
-	require.Equal(t, runtime.Bool(true), result.receipt.Acceptance.Sent)
-	require.Nil(t, result.receipt.Acceptance.NativeAccepted)
+	require.Equal(t, rpcwire.EvidenceYes, result.receipt.Evidence.Sent)
+	require.Equal(t, rpcwire.EvidenceUnknown, result.receipt.Evidence.Accepted)
 	next := injectResultOf(t, injectAsync(t, c, ref))
 	require.Error(t, next.err)
 	require.Empty(t, peer.Calls, "unknown input must not be retried")
@@ -322,17 +327,17 @@ func TestInjectNativeDaemonPromptExcludesInject(t *testing.T) {
 	c, _, peer, ref := injectDaemon(t, "codex")
 	done := make(chan error, 1)
 	go func() {
-		var r runtime.InputReceipt
-		done <- c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("work")}}).WithID(), &r)
+		var r rpcwire.PromptReceipt
+		done <- fixture.SaveResult(&r)(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("work")}}).WithID(), nil))
 	}()
 	call := peer.Next(t)
 	require.Equal(t, "turn/start", call.Method)
 	injected := injectResultOf(t, injectAsync(t, c, ref))
 	p := injectProblem(t, injected.err, "conflict")
 	require.Equal(t, "input_in_flight", p.Reason)
-	require.Equal(t, runtime.Bool(false), injected.receipt.Acceptance.Sent)
+	require.Equal(t, rpcwire.EvidenceNo, injected.receipt.Evidence.Sent)
 	call.Respond(map[string]any{"turn": map[string]any{"id": "turn-work", "status": "inProgress", "items": []any{}}})
 	require.NoError(t, <-done)
-	require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+	require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 	require.Empty(t, peer.Calls)
 }

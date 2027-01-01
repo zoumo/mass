@@ -24,7 +24,7 @@ sources:
 
 ## 初始配置与恢复
 
-RuntimeSessionSpec 及 SessionSpec 可提供 `config: {model?, effort?, permissionPreset?}`，SessionLoad 提供同形字段。
+RuntimeSessionSpec 及 SessionSpec 可提供 `config: {model?, effort?, permissionPreset?}`；导入保存同一配置，等恢复时应用。
 仅接受对象和字符串；省略、空对象及字段空字符串按 SDK 省略，null、非字符串、NUL、
 非法 UTF-8 或不能编码的值在任何原生副作用前拒绝。model 和 effort 原样传入
 SDK Open/Resume 的 Config。非空权限预设仅接受 `manualReview`、`autoReview` 和 `fullAccess`，

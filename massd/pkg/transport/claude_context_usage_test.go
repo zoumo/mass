@@ -69,29 +69,28 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "create", "session/create", fmt.Sprintf(`{
-		"input":{"metadata":{"namespace":"demo","name":"claude"},"spec":{"runtimeRef":"agent","cwd":%q}}
+		"metadata":{"namespace":"demo","name":"claude"},"spec":{"runtimeRef":{"name":"agent"},"cwd":%q}
 	}`, peer.CWD))
 	created := readRPC(t, conn)
 	require.Nil(t, created.Error)
-	var session resource.Session
+	var session rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(created.Result, &session))
-	sessionID := session.Status.SessionID
-	nativeID := session.Status.NativeID
-	require.NotEqual(t, sessionID, nativeID)
-	require.NotEmpty(t, sessionID)
-	subscribeRPC(t, conn, "subscribe", sessionID)
+	nativeID := session.Status.Agent.SessionID
+	require.NotEmpty(t, nativeID)
+	require.NotContains(t, string(created.Result), `"nativeId"`)
+	subscribeRPC(t, conn, "subscribe", nativeID)
 	getter := dialRPC(t, server, rpcHeaders(""))
 	sendText(t, getter, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, getter).Error)
 	statusRequests := 0
-	readStatus := func() resource.SessionStatus {
+	readStatus := func() rpcwire.SessionStatusV7 {
 		statusRequests++
 		requestID := fmt.Sprintf("get-%d", statusRequests)
-		sendCall(t, getter, requestID, "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+		sendCall(t, getter, requestID, "session/get", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, nativeID))
 		frame := readRPC(t, getter)
 		require.Equal(t, fmt.Sprintf("%q", requestID), string(frame.ID))
 		require.Nil(t, frame.Error)
-		var current resource.Session
+		var current rpcwire.SessionV7
 		require.NoError(t, json.Unmarshal(frame.Result, &current))
 		return current.Status
 	}
@@ -107,7 +106,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.NotNil(t, usage.Context)
 	require.Equal(t, new(int64(120)), usage.Context.UsedTokens)
 	require.Eventually(t, func() bool {
-		current, err := svc.GetSession(resource.SessionRef{SessionID: sessionID})
+		current, err := svc.GetSession(resource.SessionRef{NativeID: nativeID})
 		return err == nil && current.Status.ContextUsage != nil
 	}, 3*time.Second, 10*time.Millisecond)
 	snapshot := readSnapshot()
@@ -116,9 +115,8 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Equal(t, usage.Context.ObservedAt, snapshot.ObservedAt)
 
 	sendCall(t, getter, "prompt", "session/prompt", fmt.Sprintf(`{
-		"session":{"sessionId":%q},"input":{"content":[{"type":"text","text":"count"}]}
-	}`, sessionID))
-	require.Nil(t, readRPC(t, getter).Error)
+		"sessionRef":{"sessionId":%q},"content":[{"type":"text","text":"count"}]
+	}`, nativeID))
 	prompt := peer.Next(t)
 	require.Equal(t, "user", prompt.Method)
 	prompt.Emit(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": nativeID, "state": "running"})
@@ -134,13 +132,15 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 		"usage": map[string]any{"input_tokens": 7, "output_tokens": 2, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 0},
 	})
 	prompt.Emit(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": nativeID, "state": "idle"})
+	response := readRPC(t, getter)
+	require.Nil(t, response.Error)
 	turn := readClaudeUsage(t, conn)
 	require.NotNil(t, turn.Turn)
 	require.EqualValues(t, 10, turn.Turn.TotalTokens)
 	require.Nil(t, turn.Totals)
 	require.Nil(t, turn.Context)
 	require.Eventually(t, func() bool {
-		current, err := svc.GetSession(resource.SessionRef{SessionID: sessionID})
+		current, err := svc.GetSession(resource.SessionRef{NativeID: nativeID})
 		return err == nil && current.Status.TokenUsage != nil && current.Status.TokenUsage.TotalTokens == 10
 	}, 3*time.Second, 10*time.Millisecond)
 	require.Equal(t, int64(10), readStatus().TokenUsage.TotalTokens)
@@ -160,7 +160,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Nil(t, totals.Context)
 	require.Nil(t, totals.Turn)
 	require.Eventually(t, func() bool {
-		current, err := svc.GetSession(resource.SessionRef{SessionID: sessionID})
+		current, err := svc.GetSession(resource.SessionRef{NativeID: nativeID})
 		return err == nil && current.Status.TokenUsage != nil && current.Status.TokenUsage.TotalTokens == 13
 	}, 3*time.Second, 10*time.Millisecond)
 	require.Equal(t, &resource.TokenUsage{TotalTokens: 13, CacheReadTokens: new(int64(1)), CacheWriteTokens: new(int64(0))}, readStatus().TokenUsage)
@@ -169,13 +169,13 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Equal(t, beforeGet, peer.Trace(), "session/get must not query Claude")
 
 	require.Eventually(t, func() bool {
-		page, err := svc.ListHistoryEvents(resource.SessionRef{SessionID: sessionID}, store.HistoryQuery{})
+		page, err := svc.ListHistoryEvents(resource.SessionRef{NativeID: nativeID}, store.HistoryQuery{})
 		return err == nil && len(page.Events) != 0
 	}, 3*time.Second, 10*time.Millisecond)
-	sendCall(t, getter, "history", "session/history", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+	sendCall(t, getter, "history", "session/history", fmt.Sprintf(`{"sessionRef":{"sessionId":%q}}`, nativeID))
 	history := readRPC(t, getter)
 	require.Nil(t, history.Error)
-	var page store.HistoryPage
+	var page struct{ Events []rpcwire.ObservedEvent }
 	require.NoError(t, json.Unmarshal(history.Result, &page))
 	require.Len(t, page.Events, 2)
 	question, ok := page.Events[0].Payload().(agent.DialogueUser)

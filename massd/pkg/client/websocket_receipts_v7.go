@@ -29,7 +29,8 @@ func validateSessionRefV7(ref rpcwire.SessionRefV7) error {
 	if ref.SessionID != "" && resource.ValidateSessionID(ref.SessionID) != nil {
 		return invalid()
 	}
-	return validateSessionRef(resource.SessionRef{Namespace: ref.Namespace, Name: ref.Name, SessionID: ref.SessionID})
+	_, err := encodeSessionRefV7(resource.SessionRef{Namespace: ref.Namespace, Name: ref.Name, NativeID: ref.SessionID})
+	return err
 }
 
 func (c *Client) InjectV7(ctx context.Context, ref rpcwire.SessionRefV7, content []events.ContentBlock, out any) error {

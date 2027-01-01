@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -67,6 +68,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			opened, err := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "linked"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}})
 			require.NoError(t, err)
 			ref := resource.SessionRef{SessionID: opened.Status.SessionID}
+			wireRef := resource.SessionRef{NativeID: opened.Status.NativeID}
 			committedTail := func() string {
 				t.Helper()
 				_, committed, err := st.Events.CommittedBounds(ref.SessionID, "")
@@ -95,20 +97,20 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			observationCtx, cancelObservation := context.WithTimeout(t.Context(), 17*10*time.Second)
 			t.Cleanup(cancelObservation)
 			stopOpeningDeadline := context.AfterFunc(fixture.Context(t), cancelObservation)
-			observer, err := c.Subscribe(observationCtx, ref)
+			observer, err := c.Subscribe(observationCtx, wireRef)
 			stopOpeningDeadline()
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, observer.Close()) })
 			var live []events.SessionEvent
 			types := []string{"agent.message", "agent.thinking"}
 			forwardingGaps := 0
-			sendWith := func(text string, proven bool, submit func(*runtime.InputReceipt) error) {
+			sendWith := func(text string, proven bool, submit func(*rpcwire.PromptReceipt) error) {
 				t.Helper()
 				workCtx := fixture.Context(t)
 				// Keep each send-to-idle observation bounded even on a quiet subscription.
 				stopWorkDeadline := context.AfterFunc(workCtx, cancelObservation)
 				defer stopWorkDeadline()
-				var receipt runtime.InputReceipt
+				var receipt rpcwire.PromptReceipt
 				require.NoError(t, submit(&receipt))
 				require.NotEmpty(t, receipt.Submission)
 				seen := 0
@@ -180,8 +182,10 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				}
 			}
 			send := func(text string, proven bool) {
-				sendWith(text, proven, func(receipt *runtime.InputReceipt) error {
-					return c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text(text)}}).WithID(), receipt)
+				sendWith(text, proven, func(receipt *rpcwire.PromptReceipt) error {
+					result, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text(text)}}).WithID(), nil)
+					*receipt = result
+					return err
 				})
 			}
 			send("warmup", false)
@@ -234,28 +238,25 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			}
 			if mode == "proof" {
 				send("linkage-proof", true)
-				require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+				require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), wireRef, nil)))
 				// Same native ID on a new owned process cannot inherit old proof.
-				sendWith("linkage-no-start", false, func(receipt *runtime.InputReceipt) error {
-					var resumed resource.SessionTransition
-					if err := c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("linkage-no-start")}}).WithID())}, &resumed); err != nil {
+				sendWith("linkage-no-start", false, func(receipt *rpcwire.PromptReceipt) error {
+					if _, err := c.ResumeSessionV7(fixture.Context(t), wireRef, resource.SessionResumeV7{}); err != nil {
 						return err
 					}
-					if failure := resumed.PromptError; failure != nil {
-						return failure
-					}
-					*receipt = *resumed.PromptReceipt
-					return nil
+					result, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("linkage-no-start")}}).WithID(), nil)
+					*receipt = result
+					return err
 				})
 			}
 			require.NotEmpty(t, live)
 			lastID := live[len(live)-1].EventID
 			var history []events.SessionEvent
-			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
+			require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), wireRef, nil)))
 			tail := committedTail()
 			query := store.HistoryQuery{Types: types, Limit: 7}
 			var page store.HistoryPage
-			require.NoError(t, c.History(fixture.Context(t), ref, query, &page))
+			require.NoError(t, fixture.SaveResult(&page)(c.HistoryV7(fixture.Context(t), wireRef, query)))
 			for {
 				require.Equal(t, &tail, page.SyncedEventID)
 				history = append(history, page.Events...)
@@ -267,7 +268,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				require.NotEqual(t, query.After, page.Next)
 				query.After = page.Next
 				page = store.HistoryPage{}
-				require.NoError(t, c.History(fixture.Context(t), ref, query, &page))
+				require.NoError(t, fixture.SaveResult(&page)(c.HistoryV7(fixture.Context(t), wireRef, query)))
 			}
 			require.Len(t, history, len(live))
 			require.Equal(t, lastID, history[len(history)-1].EventID)

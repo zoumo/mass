@@ -89,16 +89,23 @@ func readFile(cmd *cobra.Command, path string) ([]byte, error) {
 
 func (o *options) runtimeCommands() *cobra.Command {
 	root := group("runtime", "Manage Runtime resources")
-	for _, action := range []string{"create", "get", "list", "update", "start", "stop", "delete"} {
+	for _, action := range []string{"create", "get", "list", "update", "start", "stop", "delete", "list-models"} {
 		cmd := &cobra.Command{Use: action + " NAME", Short: action + " Runtime", Args: cobra.ExactArgs(1)}
 		cmd.Example = "  massctl runtime " + action + " agent"
 		var input configInput
 		var sessionDefaults sessionOptionsInput
-		var kind, permissionPreset string
+		var kind, permissionPreset, after string
+		var limit int
+		var refresh bool
+		if action == "list-models" {
+			cmd.Flags().BoolVar(&refresh, "refresh", false, "Refresh the native model catalog")
+		}
 		if action == "list" {
 			cmd.Example = "  massctl runtime list"
 			cmd.Use = "list"
 			cmd.Args = cobra.NoArgs
+			cmd.Flags().StringVar(&after, "after", "", "Opaque next-page cursor")
+			cmd.Flags().IntVar(&limit, "limit", 0, "Page size (positive)")
 		}
 		if action == "create" || action == "update" {
 			input.flags(cmd)
@@ -120,10 +127,6 @@ func (o *options) runtimeCommands() *cobra.Command {
 			_ = cmd.MarkFlagRequired("type")
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			runtimes := o.client.Runtime()
-			if o.v7 {
-				runtimes = o.client.RuntimeV7()
-			}
 			name := ""
 			var call func(context.Context, any) error
 			if len(args) > 0 {
@@ -149,7 +152,7 @@ func (o *options) runtimeCommands() *cobra.Command {
 					Type: kind, Config: config, Tools: defaults.Tools, MCPServers: defaults.MCPServers,
 					PermissionPreset: agent.PermissionPreset(permissionPreset),
 				}}
-				call = func(ctx context.Context, out any) error { return runtimes.CreateRuntime(ctx, v, out) }
+				call = func(ctx context.Context, out any) error { return o.client.CreateRuntime(ctx, v, out) }
 			case "update":
 				if cmd.Flags().Changed("type") && kind == "" {
 					return invalid("Runtime type is required")
@@ -171,7 +174,7 @@ func (o *options) runtimeCommands() *cobra.Command {
 					return err
 				}
 				var current resource.Runtime
-				if err := o.request(cmd, "runtime.get", func(ctx context.Context, out any) error { return runtimes.GetRuntime(ctx, name, out) }, &current); err != nil {
+				if err := o.request(cmd, "runtime.get", func(ctx context.Context, out any) error { return o.client.GetRuntime(ctx, name, out) }, &current); err != nil {
 					return err
 				}
 				if !input.provided(cmd) {
@@ -200,19 +203,26 @@ func (o *options) runtimeCommands() *cobra.Command {
 				if cmd.Flags().Changed("permission-preset") {
 					spec.PermissionPreset = agent.PermissionPreset(permissionPreset)
 				}
-				call = func(ctx context.Context, out any) error { return runtimes.UpdateRuntime(ctx, name, spec, out) }
+				call = func(ctx context.Context, out any) error { return o.client.UpdateRuntime(ctx, name, spec, out) }
 			case "get":
-				call = func(ctx context.Context, out any) error { return runtimes.GetRuntime(ctx, name, out) }
+				call = func(ctx context.Context, out any) error { return o.client.GetRuntime(ctx, name, out) }
 			case "list":
+				if cmd.Flags().Changed("limit") && limit < 1 {
+					return invalid("Limit must be positive")
+				}
 				call = func(ctx context.Context, out any) error {
-					return runtimes.ListRuntimes(ctx, resource.RuntimeQuery{}, out)
+					return o.client.ListRuntimePage(ctx, resource.RuntimeQuery{}, resource.PageRequest{After: after, Limit: limit}, out)
+				}
+			case "list-models":
+				call = func(ctx context.Context, out any) error {
+					return o.client.ListRuntimeModels(ctx, name, refresh, out)
 				}
 			case "start":
-				call = func(ctx context.Context, out any) error { return runtimes.StartRuntime(ctx, name, out) }
+				call = func(ctx context.Context, out any) error { return o.client.StartRuntime(ctx, name, out) }
 			case "stop":
-				call = func(ctx context.Context, out any) error { return runtimes.StopRuntime(ctx, name, out) }
+				call = func(ctx context.Context, out any) error { return o.client.StopRuntime(ctx, name, out) }
 			case "delete":
-				call = func(ctx context.Context, _ any) error { return runtimes.DeleteRuntime(ctx, name) }
+				call = func(ctx context.Context, _ any) error { return o.client.DeleteRuntime(ctx, name) }
 			}
 			return o.result(cmd, "runtime."+action, name, call)
 		}

@@ -26,6 +26,44 @@ start the new shared daemon on the old `~/.massd/data`.
 Older embedded or standalone data is not imported by shared discovery.
 Any transfer from a different data layout is an external operation.
 
+## Cut over from MASS JSON-RPC v6 to v7
+
+Upgrade massd, massctl, Go clients, and Core together. Connections require
+protocolVersion `7`; a v6 client is rejected before it can dispatch work.
+Do not retry incompatible calls on another endpoint or translate an old
+MASS UID into a native ID.
+
+1. Pause intake. Reconcile outstanding writes and finish or settle any v6
+   asynchronous loads with the old installation. Stop all writers, retain both
+   old binaries and use consistent copies of the MASS and Core data roots
+   (including SQLite sidecars and WALs); retain the configuration and native
+   stores separately. Perform the first trial on that isolated copy.
+2. For SQLite authority format 5, run the v7 binary explicitly:
+   `massd migrate-metastore --data /absolute/path/to/copy`. The migration
+   backfills only the saved native ID into the new indexed column. Duplicate
+   native IDs abort the transaction. Do not edit rows or markers to get past
+   a conflict. File metadata stays at format 4. See the
+   [storage contract](../harness/bindings/storage.md#元数据提交与读取).
+3. Start massd against the copy. Supported WALs retain their stable event
+   identities; reject unsupported old layouts without replacing them. Discard
+   old public history cursors and fetch a new page. An incomplete v6 load keeps
+   its original identity and evidence, is not reported as a successful import
+   and cannot be resumed or handed off as a completed Session. Keep the
+   earlier backup for those cases. v7 discards only its own pending import
+   reservations.
+4. Check the Session by namespace/name and current native ID, the retained
+   history, and Core's saved binding. A binding without independently confirmed
+   native identity is not writable. Do not rewrite it to use an old UID.
+   Check the connected versions before reopening intake.
+5. Roll back by stopping v7 and restoring the verified pre-upgrade copies
+   with their matching old binaries. Do not run v6 against a migrated database
+   or merge the two WAL directories. Reconcile any native or external side
+   effects performed after the backup before reopening intake.
+
+`session import` replaces v6 load. It returns an offline Session; use
+`session resume` and a separate prompt to continue. See the
+[v7 contract](../harness/bindings/jsonrpc.md#方法与寻址).
+
 ## Cut over from MASS JSON-RPC v4 to v6
 
 This release changes both the wire protocol and the MASS storage identity.
@@ -70,7 +108,7 @@ never against the newer writer's root.
 4. The old MASS Sessions, their event history, and input receipts remain in
    the old directory; they do not carry over. If you need retained native
    history in the new instance, use
-   [`session load`](../massd/README.md#retained-history-load) with a new MASS
+   `session load` (on v6) with a new MASS
    Session name, the matching Runtime, and the native store and working
    directory that can read the original native session. The ID supplied to
    `load --session-id` is the **native** ID (`status.nativeId` in v6).
@@ -92,7 +130,7 @@ without a client generation; resume keeps `systemPrompt` and
 `credentialRotation` as top-level options. Read the nested `session` snapshot
 and inspect `promptError`, `promptReceipt`, and `warnings` separately. Do not
 retry automatically or fall back to the old request shape. See the
-[Go client retry guidance](../massd/pkg/client/README.md#switch-the-current-session-target).
+[v7 cutover procedure](#cut-over-from-mass-json-rpc-v6-to-v7) when leaving v6.
 Custom Runtime factories must implement `ValidateInitialInput` before startup.
 
 ## Upgrade MASS JSON-RPC from v3 to v4
