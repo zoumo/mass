@@ -34,6 +34,7 @@ func TestDeliveryAccountingAfterDequeue(t *testing.T) {
 			source := events.NewSource()
 			session := resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent"},
 				Status:   resource.SessionStatus{SessionID: "00000000-0000-4000-8000-000000000001", NativeID: "thread-original"},
 			}
 			binding.sessionID = session.Status.SessionID
