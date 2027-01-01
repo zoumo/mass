@@ -593,6 +593,7 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	router := startRoleMCP(t, f, routerBinding)
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-cua"))
+	defer logClaudeFixtureRouteFailure(t, f.Data, native, source.EventID)
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages",
 		corefixture.NewRoute("claude-cua", workspace, source))

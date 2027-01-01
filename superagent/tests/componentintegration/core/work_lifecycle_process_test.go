@@ -615,6 +615,7 @@ func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 	p := f.Start()
 	original := corefixture.WaitBinding(t, p, "router", "", "ready")
 	handled := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-router-already-handled"))
+	defer logClaudeFixtureRouteFailure(t, f.Data, native, handled.EventID)
 	sent := corefixture.WaitRouteStatus(t, p, handled.EventID, "sent")
 	request := routing.RouteRequest{
 		OperationID: "claude-router-already-handled", Reason: "Already handled",
@@ -685,6 +686,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	router := startRoleMCP(t, f, routerBinding)
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-reuse"))
+	defer logClaudeFixtureRouteFailure(t, f.Data, native, source.EventID)
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", corefixture.NewRoute("claude-reuse", workspace, source))
 	issueBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
