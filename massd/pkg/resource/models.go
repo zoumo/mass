@@ -148,16 +148,6 @@ func (s SessionStatus) MarshalJSON() ([]byte, error) {
 	return json.Marshal(wire)
 }
 
-type SessionLoad struct {
-	Config              *runtime.InitialSessionConfig `json:"config,omitempty"`
-	Metadata            Metadata                      `json:"metadata"`
-	RuntimeRef          string                        `json:"runtimeRef"`
-	Cwd                 string                        `json:"cwd"`
-	SessionID           string                        `json:"sessionId"`
-	DisableNativeEvents bool                          `json:"disableNativeEvents,omitempty"`
-	Tools               *runtime.ToolOptions          `json:"tools,omitempty"`
-	MCPServers          *[]runtime.MCPServer          `json:"mcpServers,omitempty"`
-}
 type HistoryLoadStatus struct {
 	LoadID               string                  `json:"loadId"`
 	Phase                string                  `json:"phase" enum:"accepted,replaying,native_completed,completed,failed,canceled"`
@@ -168,10 +158,6 @@ type HistoryLoadStatus struct {
 	CleanupCompleted     bool                    `json:"cleanupCompleted"`
 	LastCommittedEventID string                  `json:"lastCommittedEventId,omitempty"`
 	Error                *runtime.OperationError `json:"error,omitempty"`
-}
-type SessionLoadAccepted struct {
-	Session Session `json:"session"`
-	LoadID  string  `json:"loadId"`
 }
 type Session struct {
 	Metadata Metadata        `json:"metadata"`

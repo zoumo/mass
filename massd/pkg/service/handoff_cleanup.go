@@ -88,7 +88,7 @@ func (s *Service) settleHandoffSource(ctx context.Context, source handoffSource,
 		stopped = sealed && err == nil && (receipt.Result == "noActiveWork" || receipt.Result == "controlAcknowledged")
 	}
 
-	err := old.binding.release(ctx, false)
+	err := old.binding.release(ctx)
 	if err != nil && !errors.Is(err, runtime.ErrResourcesReleased) {
 		return "unconfirmed"
 	}

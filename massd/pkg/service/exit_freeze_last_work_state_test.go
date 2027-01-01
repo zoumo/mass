@@ -97,10 +97,6 @@ func (d *exitFreezeDriver) emitState(ctx context.Context, t *testing.T, s resour
 	return ev
 }
 
-func (*exitFreezeDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return errors.New("unsupported")
-}
-func (*exitFreezeDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (*exitFreezeDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{}, nil
 }

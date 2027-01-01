@@ -45,14 +45,12 @@ type closeDriver struct {
 	closeOnce     sync.Once
 	emitOpenIdle  bool
 
-	prompts   atomic.Int32
-	answers   atomic.Int32
-	closes    atomic.Int32
-	cancels   atomic.Int32
-	resumes   atomic.Int32
-	loads     atomic.Int32
-	loadExits atomic.Int32
-	stops     atomic.Int32
+	prompts atomic.Int32
+	answers atomic.Int32
+	closes  atomic.Int32
+	cancels atomic.Int32
+	resumes atomic.Int32
+	stops   atomic.Int32
 }
 
 func (d *closeDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
@@ -133,16 +131,6 @@ func (d *closeDriver) emitIdle(ctx context.Context, address runtime.Address, id 
 		return err
 	}
 	return d.pipe.Send(ctx, event)
-}
-
-func (d *closeDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	d.loads.Add(1)
-	return nil
-}
-
-func (d *closeDriver) CancelHistoryLoad(context.Context, string, string) error {
-	d.loadExits.Add(1)
-	return nil
 }
 
 func (d *closeDriver) SendPrompt(ctx context.Context, _ string, _ runtime.Input) (runtime.InputReceipt, error) {
@@ -317,18 +305,6 @@ func (m *gatedMeta) GetSession(ref resource.SessionRef) (resource.Session, error
 		<-m.release
 	}
 	return m.MetaStore.GetSession(ref)
-}
-
-type failHistoryCleanupMeta struct {
-	metastore.MetaStore
-	remaining atomic.Int32
-}
-
-func (m *failHistoryCleanupMeta) UpdateSession(r resource.Session) (resource.Session, error) {
-	if r.Status.HistoryLoad != nil && r.Status.HistoryLoad.CleanupCompleted && m.remaining.Add(-1) >= 0 {
-		return resource.Session{}, errors.New("injected history cleanup status failure")
-	}
-	return m.MetaStore.UpdateSession(r)
 }
 
 func newCloseFixtureWithState(t *testing.T, state events.SessionState) *closeFixture {
@@ -743,64 +719,6 @@ func TestCloseWaitsForResumeHandleThenClosesIt(t *testing.T) {
 	require.Equal(t, events.SessionState("offline"), current.Status.State)
 	require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
 	require.EqualValues(t, 2, f.driver.closes.Load())
-}
-
-func TestCloseDuringHistoryLoadReleasesLoadWithoutSecondNativeTarget(t *testing.T) {
-	f := newCloseFixture(t)
-	accepted, err := f.svc.LoadSession(context.Background(), resource.SessionLoad{
-		Metadata:   resource.Metadata{Namespace: "one", Name: "loaded"},
-		RuntimeRef: "agent",
-		Cwd:        "/remote",
-		SessionID:  "loaded",
-	})
-	require.NoError(t, err)
-	require.Equal(t, events.SessionState("opening"), accepted.Session.Status.State)
-	require.Eventually(t, func() bool {
-		return f.driver.loads.Load() == 1
-	}, time.Second, time.Millisecond)
-
-	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-	closed, err := f.svc.CloseSession(context.Background(), ref)
-	require.NoError(t, err)
-	require.Equal(t, events.SessionState("offline"), closed.Status.State)
-	require.EqualValues(t, 1, f.driver.loadExits.Load())
-	require.Zero(t, f.driver.closes.Load())
-
-	again, err := f.svc.CloseSession(context.Background(), ref)
-	require.NoError(t, err)
-	require.Equal(t, events.SessionState("offline"), again.Status.State)
-	require.EqualValues(t, 1, f.driver.loadExits.Load())
-}
-
-func TestCloseRetriesHistoryCleanupStatusWithoutSDKTarget(t *testing.T) {
-	statusFailures := &failHistoryCleanupMeta{}
-	statusFailures.remaining.Store(2)
-	f := newCloseFixtureWithMeta(t, func(meta metastore.MetaStore) metastore.MetaStore {
-		statusFailures.MetaStore = meta
-		return statusFailures
-	})
-	accepted, err := f.svc.LoadSession(context.Background(), resource.SessionLoad{
-		Metadata:   resource.Metadata{Namespace: "one", Name: "loaded"},
-		RuntimeRef: "agent",
-		Cwd:        "/remote",
-		SessionID:  "loaded",
-	})
-	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-
-	_, err = f.svc.CloseSession(context.Background(), ref)
-	require.Error(t, err)
-	require.Equal(t, events.SessionState("closing"), mustSession(t, f.svc, ref).Status.State)
-	require.EqualValues(t, 1, f.driver.loadExits.Load())
-	require.Zero(t, f.driver.closes.Load())
-
-	closed, err := f.svc.CloseSession(context.Background(), ref)
-	require.NoError(t, err)
-	require.Equal(t, events.SessionState("offline"), closed.Status.State)
-	require.NotNil(t, closed.Status.HistoryLoad)
-	require.True(t, closed.Status.HistoryLoad.CleanupCompleted)
-	require.EqualValues(t, 1, f.driver.loadExits.Load())
-	require.Zero(t, f.driver.closes.Load())
 }
 
 func (d *closeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {

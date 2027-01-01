@@ -97,7 +97,7 @@ Service 在持久写入前校验 Runtime spec 的 Session 默认值。完整归�
 
 1. createRuntime 通过 MetaStore 保存配置，由 MetaStore 初始化 generation 为 1；尚未启动时没有 appliedGeneration。
 2. createSession 和 resumeSession 在业务校验通过后自动启动所属 Runtime；listRuntimeModels 也按需启动目标 Runtime。它们与显式 startRuntime 共用按 Runtime 名称串行协调的启动流程，原子捕获 type/config/generation，调用 RuntimeRegistry.create(type, name, config) 构造 Core，由 Service 登记本次运行绑定，再调用 Core.start。Session 默认值不进入本次类型配置快照。成功后记录所捕获的 appliedGeneration 和实际能力。
-3. 启动中更新只改变期望 spec。已运行时再次 start 返回当前资源，不热更新、不创建第二个 Core；新 Session 复用旧运行的类型配置快照，但 create/resume/load 仍读取最新持久 Runtime spec 中的 Session 默认值。
+3. 启动中更新只改变期望 spec。已运行时再次 start 返回当前资源，不热更新、不创建第二个 Core；新 Session 复用旧运行的类型配置快照，但 create/resume 仍读取最新持久 Runtime spec 中的 Session 默认值。
 4. 应用新配置必须先完成停止，再启动。停止中仍可保存新 spec；清理使用原 Core、原类型和原配置。
 5. 确认停止后清除当前 appliedGeneration 与能力；结果未知时保留最后确认事实和原操作责任。
 
@@ -142,7 +142,7 @@ Service 在开放业务接口前，通过 MetaStore 完成状态校正；不由 
 | 其他未识别的持久状态 | `unknown`，通过 reason 说明旧运行未确认 |
 | 原本为 offline 且无未结算责任 | offline |
 | 保存为 opening、idle、running、requires_action 或 closing，但跨重启缺少释放或结算证明 | unknown，通过 reason 说明旧运行未确认 |
-| 原本为 unknown 或有未结算操作/load | unknown，继续保留原责任，不把重启当作结算证据 |
+| 原本为 unknown、有未结算操作或有旧版未完成加载记录 | unknown，继续保留原责任，不把重启当作结算证据 |
 
 保留未结算责任不等于要求一直停留到原生结果可知；用户显式 close 后按其清理规则接管并终结 MASS 内部责任，但不会把原生结果未知伪造成成功。
 
@@ -166,7 +166,7 @@ Core 管理原生连接，Service 持有每次附着的 Session 和事件来源�
 
 完整停止流程由 Service 内部的同一停止操作拥有，RuntimeService 和 SessionService 是同一 Module 的两组公共能力。调用者只调用 stopRuntime；组装层只注入依赖，不传递 barrier、排空证明或驱动分阶段停止。以下行为及完成条件是合同，不固定内部对象之间的调用结构：
 
-1. 原子封闭该实例的新激活、模型发现、创建、恢复、load、输入和交互回答，覆盖尚无 sessionId 的在途创建。
+1. 原子封闭该实例的新激活、模型发现、创建、恢复、导入、输入和交互回答，覆盖尚无 sessionId 的在途创建。
 2. SessionService 处理全部会话及在途操作，包含导入预留；依次封闭写入，关闭已有的 RuntimeSession，提交已接纳事实并结算内部使用责任。
 3. 会话、模型发现及其他原操作排空确定完成后调用原 Core.stop；停止期间持续接收最终事件，并再次确认 Service 的历史提交和实时发布待办均已结算。Core 有未结算执行时仍拒绝停止，不能绕过安全检查。
 4. 只有实际运行资源释放和最终事件结算都得到确认，才由 Service 移除原运行绑定、更新 Runtime 状态并公开停止成功。同名串行协调持续到移除完成，旧清理不能误删新绑定。
@@ -177,7 +177,7 @@ barrier、排空证明或其他协调手段可作为 Service 的 internal seam�
 
 单 Session 异常不能通过停止健康共享运行掩盖；其他 Runtime 独立。远程 Core.stop 只释放本实例拥有的连接与任务，不能宣称停止了远端共享服务。
 
-Codex 共享 app-server 意外退出时，Service 核对通知所属的 Core 和当前运行，随即启动上述停止流程。零个 Session 时也能观察退出。在途创建、恢复与加载由原操作结算；已有回执与已提交事件保留，未确认身份的创建不会产生 Session。已绑定 Session 完成释放后写入 `offline/session_owner_released`，原先离线的 Session 保留原记录。部分写入失败时，该运行保持 `stopping`，后续显式停止沿用原责任继续清理。
+Codex 共享 app-server 意外退出时，Service 核对通知所属的 Core 和当前运行，随即启动上述停止流程。零个 Session 时也能观察退出。在途创建、恢复与导入由原操作结算；已有回执与已提交事件保留，未确认身份的创建不会产生 Session。已绑定 Session 完成释放后写入 `offline/session_owner_released`，原先离线的 Session 保留原记录。部分写入失败时，该运行保持 `stopping`，后续显式停止沿用原责任继续清理。
 
 全部释放后，单独 start 只启动 Runtime。显式恢复使用原身份和生效选项重建指定 Session；多个 Session 并发恢复时共享同一次 Runtime 启动。旧输入与交互均不会自动重放。
 
@@ -204,7 +204,7 @@ OperationError 共享 code、reason、message 三个字段。code=outcome_unknow
 - 通过隔离 PATH 和假 CLI 验证：首次扫描完成才就绪，空 PATH 仍可就绪；周期扫描只补新发现的缺项，保留同名资源的身份、spec、权限和 generation。扫描不重叠，关闭取消并等待收尾，显式仅声明模式没有探测或计时。
 - 运行中更新不替换 Core；停止使用原 Core 并保留未确定责任。
 - 通过受控的原生协议对端验证：冷态模型发现只启动一个 Runtime，不创建 Session；普通重复与并发查询共用 SDK 快照或在途探测，刷新失败保留上次成功值；三态与操作错误互不替代。运行中更新仍查原 Core，停止等已接纳查询退出，重启隔离旧目录并释放原运行资源。
-- Runtime 更新 tools/mcpServers 不需要重启；下一次 create/resume/load 使用新默认值，已打开 Session 不变。
+- Runtime 更新 tools/mcpServers 不需要重启；下一次 create/resume 使用新默认值，已打开 Session 不变。
 - 新建 Session 保存应用的权限预设，恢复使用保存的初始配置。Session spec 省略每次打开时合并的 Runtime 默认 tools 和 mcpServers。
 - Session 按 runtimeRef 名称定位 Runtime，不比较 Runtime uid；恢复由 SDK 按持久身份与当前配置接管同一原生会话，不重放业务动作。
 - 通过 RuntimeService 单独停止实例，仍执行完整排空与释放协调。

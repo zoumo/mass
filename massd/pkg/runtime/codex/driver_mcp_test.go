@@ -285,7 +285,7 @@ func codexPeerWireProbe(phase string, params map[string]any) error {
 	})
 }
 
-func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
+func TestCodexDriverMCPForwardingOpenAndResume(t *testing.T) {
 	files := t.TempDir()
 	authFile, extraFile := filepath.Join(files, "auth.env"), filepath.Join(files, "extra.env")
 	configured := []runtime.MCPServer{
@@ -304,7 +304,6 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 			driver, cwd, trace := newCodexMCPDriverTestPeer(t)
 			const openAuth = "Bearer fixture-open-${UNDEFINED}"
 			const resumeAuth = "Bearer fixture-resume"
-			const loadAuth = "Bearer fixture-load"
 			rotate := func(value string) {
 				t.Helper()
 				next := filepath.Join(files, "next.env")
@@ -333,10 +332,6 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 			require.Equal(t, restrictLocal, resumed.EffectiveTools.RestrictLocal)
 			require.NoError(t, driver.Current.Close(t.Context()))
 
-			rotate(loadAuth)
-			_, err = driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec, LoadID: "mcp-load"})
-			require.NoError(t, err)
-			require.NoError(t, driver.Current.Close(t.Context()))
 			require.NoError(t, driver.Stop(t.Context()))
 			launch, err := os.ReadFile(trace + ".args")
 			require.NoError(t, err)
@@ -348,7 +343,7 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 			data, err := os.ReadFile(trace)
 			require.NoError(t, err)
 			methods := []string{}
-			fileValues := []string{openAuth, resumeAuth, loadAuth}
+			fileValues := []string{openAuth, resumeAuth}
 			for line := range bytes.SplitSeq(data, []byte{'\n'}) {
 				var record struct {
 					Method string
@@ -381,7 +376,7 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 					"mcp_servers.file":          map[string]any{"url": "http://127.0.0.1/mcp", "http_headers": map[string]any{"Authorization": fileValues[len(methods)-1], "X-Mode": "from-file"}},
 				}, record.Params["config"], "SDK emits only declared per-server overrides; native ambient fields remain provider-owned")
 			}
-			require.Equal(t, []string{"thread/start", "thread/resume", "thread/resume"}, methods)
+			require.Equal(t, []string{"thread/start", "thread/resume"}, methods)
 		})
 	}
 }
@@ -519,7 +514,7 @@ func TestCodexDriverMCPWireCallUsesInjectedConfig(t *testing.T) {
 	}
 }
 
-func TestCodexDriverDisableSubagentsOnOpenResumeAndLoad(t *testing.T) {
+func TestCodexDriverDisableSubagentsOnOpenAndResume(t *testing.T) {
 	driver, cwd, trace := newCodexMCPDriverTestPeer(t)
 	address := runtime.Address{Namespace: "one", SessionName: "tools"}
 	spec := runtime.SessionSpec{Cwd: cwd, Tools: &runtime.ToolOptions{DisableSubagents: runtime.Bool(true)}}
@@ -536,10 +531,6 @@ func TestCodexDriverDisableSubagentsOnOpenResumeAndLoad(t *testing.T) {
 	require.Equal(t, opened.Capabilities, resumed.Capabilities)
 	require.NoError(t, driver.Current.Close(t.Context()))
 
-	const loadID = "disable-subagents-load"
-	_, err = driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec, LoadID: loadID})
-	require.NoError(t, err)
-	require.NoError(t, driver.Current.Close(t.Context()))
 	require.NoError(t, driver.Stop(t.Context()))
 
 	data, err := os.ReadFile(trace)
@@ -558,7 +549,7 @@ func TestCodexDriverDisableSubagentsOnOpenResumeAndLoad(t *testing.T) {
 		require.Equal(t, false, record.Params.Config["features.multi_agent_v2.enabled"], record.Method)
 		methods = append(methods, record.Method)
 	}
-	require.Equal(t, []string{"thread/start", "thread/resume", "thread/resume"}, methods)
+	require.Equal(t, []string{"thread/start", "thread/resume"}, methods)
 }
 
 func TestCodexToolCapabilityFollowsHandshakeAndExplicitRequest(t *testing.T) {
@@ -595,7 +586,7 @@ func TestCodexToolCapabilityFollowsHandshakeAndExplicitRequest(t *testing.T) {
 	}
 }
 
-func TestCodexDriverRejectsInvalidMCPBeforeNativeOpenResumeAndLoad(t *testing.T) {
+func TestCodexDriverRejectsInvalidMCPBeforeNativeOpenAndResume(t *testing.T) {
 	address := runtime.Address{Namespace: "one", SessionName: "mcp"}
 	for name, server := range map[string]runtime.MCPServer{
 		"unsupported SSE": {Name: "remote", Type: runtime.MCPTransportSSE, URL: "https://example.invalid/mcp"},
@@ -609,8 +600,7 @@ func TestCodexDriverRejectsInvalidMCPBeforeNativeOpenResumeAndLoad(t *testing.T)
 			resumed, resumeErr := driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: "native-thread", Spec: spec})
 			require.Empty(t, opened.SessionID)
 			require.Empty(t, resumed.SessionID)
-			_, loadErr := driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: "native-thread", Spec: spec, LoadID: "invalid-mcp-load"})
-			for _, err := range []error{openErr, resumeErr, loadErr} {
+			for _, err := range []error{openErr, resumeErr} {
 				if server.Type == runtime.MCPTransportSSE {
 					var public *runtime.OperationError
 					require.ErrorAs(t, err, &public)

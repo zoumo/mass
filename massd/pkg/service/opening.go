@@ -92,7 +92,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	released = op.released
 	s.mu.Unlock()
 	if !released {
-		if err := op.binding.release(ctx, false); err != nil {
+		if err := op.binding.release(ctx); err != nil {
 			return resource.Session{}, err
 		}
 		s.mu.Lock()
@@ -289,7 +289,7 @@ func (s *Service) releaseOpening(ctx context.Context, op *opening) error {
 		op.cancelClose = nil
 		s.mu.Unlock()
 	}()
-	return op.binding.release(owner, false)
+	return op.binding.release(owner)
 }
 
 func (o *opening) hasFailedResumeBinding() bool {

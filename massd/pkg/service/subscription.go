@@ -152,7 +152,6 @@ func (sub *ChatSubscription) activeLaneLocked() (*lane, error) {
 	failed := active != nil && active.err != nil
 	if active == nil || active.parked || run.stopping || run.processExited ||
 		active.closing || active.releasing || active.processExited || active.nativeClosed || failed ||
-		(active.load != nil && !active.load.complete.Load()) ||
 		service.sessionCloseAcceptedLocked(id) {
 		return nil, nil
 	}

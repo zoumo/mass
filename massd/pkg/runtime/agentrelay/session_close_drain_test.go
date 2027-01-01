@@ -13,10 +13,9 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func TestCloseAndCancelHistoryLoadRetainNativeCloseInitiatedEvidence(t *testing.T) {
+func TestCloseRetainsNativeCloseInitiatedEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		load bool
 		wait func(context.Context) (context.Context, func())
 	}{
 		{
@@ -27,22 +26,6 @@ func TestCloseAndCancelHistoryLoadRetainNativeCloseInitiatedEvidence(t *testing.
 		},
 		{
 			name: "close-flush-canceled",
-			wait: func(parent context.Context) (context.Context, func()) {
-				ctx, cancel := context.WithCancel(parent)
-				cancel()
-				return ctx, func() {}
-			},
-		},
-		{
-			name: "cancel-load-flush-timeout",
-			load: true,
-			wait: func(parent context.Context) (context.Context, func()) {
-				return context.WithTimeout(parent, 20*time.Millisecond)
-			},
-		},
-		{
-			name: "cancel-load-flush-canceled",
-			load: true,
 			wait: func(parent context.Context) (context.Context, func()) {
 				ctx, cancel := context.WithCancel(parent)
 				cancel()
@@ -77,25 +60,18 @@ func TestCloseAndCancelHistoryLoadRetainNativeCloseInitiatedEvidence(t *testing.
 			<-target.relay.Done()
 
 			// Enqueue and deliver one item without acknowledging its routing via a second Next.
-			route := events.StreamRoute{
-				Namespace: "one", SessionName: "test", SessionID: "native", Source: target.source,
-			}
-			require.NoError(t, pipe.SendLoadControl(t.Context(), events.LoadControl{
-				StreamRoute: route,
-				LoadID:      "load-1",
-				Phase:       "failed",
-			}))
+			fact, err := events.NewEvent(events.EventBase{
+				EventID: "9f4d48e0-8c33-4f2c-bfac-343b6d2a2cd3", Namespace: "one", SessionName: "test", SessionID: "native", Time: time.Now(),
+			}, events.SessionError{Reason: "fixture", Message: "held event"}, target.source)
+			require.NoError(t, err)
+			require.NoError(t, pipe.Send(t.Context(), fact))
 			_, err = pipe.Next(t.Context())
 			require.NoError(t, err)
 			require.False(t, target.NativeCloseInitiated())
 
 			attemptCtx, cancel := tc.wait(t.Context())
 			defer cancel()
-			if tc.load {
-				err = target.CancelHistoryLoad(attemptCtx)
-			} else {
-				err = target.Close(attemptCtx)
-			}
+			err = target.Close(attemptCtx)
 			require.ErrorIs(t, err, attemptCtx.Err())
 			require.NotErrorIs(t, err, runtime.ErrResourcesReleased)
 			require.True(t, target.NativeCloseInitiated())
@@ -107,11 +83,7 @@ func TestCloseAndCancelHistoryLoadRetainNativeCloseInitiatedEvidence(t *testing.
 			_, err = pipe.Next(ackCtx)
 			require.ErrorIs(t, err, context.Canceled)
 
-			if tc.load {
-				require.NoError(t, target.CancelHistoryLoad(t.Context()))
-			} else {
-				require.NoError(t, target.Close(t.Context()))
-			}
+			require.NoError(t, target.Close(t.Context()))
 			require.Equal(t, 1, native.closes)
 			require.False(t, target.owned)
 			require.NoError(t, core.Stop(t.Context()))
@@ -128,8 +100,6 @@ func TestPreCloseFailuresDoNotReportNativeCloseInitiated(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		require.ErrorIs(t, session.Close(ctx), context.Canceled)
-		require.False(t, session.NativeCloseInitiated())
-		require.ErrorIs(t, session.CancelHistoryLoad(ctx), context.Canceled)
 		require.False(t, session.NativeCloseInitiated())
 	})
 

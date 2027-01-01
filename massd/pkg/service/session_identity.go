@@ -12,17 +12,6 @@ import (
 
 func mapSessionIdentity(item events.StreamItem, session resource.Session) events.StreamItem {
 	id := session.Status.SessionID
-	if item.Control != nil {
-		control := *item.Control
-		control.SessionID = id
-		if control.ResumedSession != nil {
-			resumed := *control.ResumedSession
-			resumed.SessionID = id
-			control.ResumedSession = &resumed
-		}
-		item.Control = &control
-		return item
-	}
 	event := &item.Event
 	event.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: event.SessionID}
 	if event.ItemID != "" {

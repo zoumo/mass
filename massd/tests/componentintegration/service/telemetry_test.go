@@ -2,6 +2,7 @@ package componentintegration_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -80,55 +81,33 @@ func (f *serviceTelemetryFixture) metric(t *testing.T, name string) metricdata.A
 	return nil
 }
 
-func TestHistoryLoadTelemetrySettlesOnce(t *testing.T) {
-	for _, phase := range []string{"completed", "failed", "canceled"} {
-		t.Run(phase, func(t *testing.T) {
-			f := newServiceTelemetryFixture(t)
-			st, err := massdtest.OpenFileStores(t.TempDir(), false)
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, st.Close()) })
-			svc, driver := ticket06FaultService(t, st.Meta, st.Events, f.configure)
-			ctx := ticket06FaultContext(t)
-			acceptedCtx, parent := f.traces.Tracer("test").Start(ctx, "session.load")
-			receipt, err := svc.LoadSession(acceptedCtx, resource.SessionLoad{
-				Metadata:   resource.Metadata{Namespace: "one", Name: "imported"},
-				RuntimeRef: "agent", Cwd: "/remote", SessionID: "native-import",
-			})
-			require.NoError(t, err)
-			parent.End()
-			require.Empty(t, f.spans("mass.session.load"), "acceptance must leave load span open")
-			var binding *ticket06FaultBinding
-			select {
-			case binding = <-driver.loading:
-			case <-ctx.Done():
-				t.Fatal("driver did not receive accepted load")
+func TestImportTelemetrySettlesOnce(t *testing.T) {
+	for _, status := range []string{"success", "failed", "canceled"} {
+		t.Run(status, func(t *testing.T) {
+			telemetry := newServiceTelemetryFixture(t)
+			driver := &closeDriver{pipe: runtimefixture.NewOutputs(8)}
+			importer := func(context.Context, string, runtime.SessionSpec) (runtime.ImportHistory, error) {
+				switch status {
+				case "failed":
+					return runtime.ImportHistory{}, errors.New("private read failure")
+				case "canceled":
+					return runtime.ImportHistory{}, context.Canceled
+				}
+				return runtime.ImportHistory{}, nil
 			}
-			require.NoError(t, driver.marker(ctx, binding, "started"))
-			ref := resource.SessionRef{Namespace: binding.address.Namespace, Name: binding.address.SessionName}
-			require.Eventually(t, func() bool {
-				current, err := svc.GetSession(ref)
-				return err == nil && current.Status.HistoryLoad.NativeResumed
-			}, time.Second, time.Millisecond)
-			switch phase {
-			case "canceled":
-				_, err := svc.CancelHistoryLoad(ctx, ref, receipt.LoadID)
-				require.NoError(t, err)
-			case "failed":
-				require.NoError(t, driver.marker(ctx, binding, "failed"))
-			case "completed":
-				require.NoError(t, driver.marker(ctx, binding, "native_completed"))
-			}
-			require.Eventually(t, func() bool {
-				return len(f.spans("mass.session.load")) == 1
-			}, time.Second, time.Millisecond)
-			span := f.spans("mass.session.load")[0]
-			require.Equal(t, parent.SpanContext(), span.Parent())
-			require.True(t, span.EndTime().After(f.spans("session.load")[0].EndTime()))
-			require.Contains(t, span.Attributes(), attribute.String("outcome", phase))
-			points := f.metric(t, "mass.session.load.duration").(metricdata.Histogram[float64]).DataPoints
-			require.Len(t, points, 1)
-			require.EqualValues(t, 1, points[0].Count)
-			require.Equal(t, []attribute.KeyValue{attribute.String("outcome", phase), attribute.String("provider", "other")}, points[0].Attributes.ToSlice())
+			svc := newImportFixture(t, driver, importer, nil, telemetry.configure)
+			ctx, parent := telemetry.traces.Tracer("test").Start(t.Context(), "client")
+			defer parent.End()
+			_, err := svc.ImportSession(ctx, resource.Metadata{Namespace: "one", Name: "imported"},
+				resource.SessionSpec{RuntimeRef: "agent", Cwd: "/remote"}, "native-import")
+			require.Equal(t, status == "success", err == nil)
+			spans := telemetry.spans("mass.session.import")
+			require.Len(t, spans, 1)
+			require.Equal(t, parent.SpanContext(), spans[0].Parent())
+			require.Contains(t, spans[0].Attributes(), attribute.String("outcome", status))
+			require.Contains(t, spans[0].Attributes(), attribute.String("provider", "other"))
+			require.Empty(t, telemetry.spans("mass.session.load"))
+			require.Nil(t, telemetry.metric(t, "mass.session.load.duration"))
 		})
 	}
 }
@@ -394,26 +373,34 @@ func TestEventFailureTelemetry(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, st.Close()) })
 			var history service.EventStore = st.Events
 			if stage == "history_commit" {
-				history = &ticket06AppendFailure{EventStore: st.Events}
+				history = &oneShotAppendFailure{EventStore: st.Events}
 			}
-			svc, driver := ticket06FaultService(t, st.Meta, history, f.configure)
-			_, binding := ticket06FaultLoad(t, svc, driver)
-			ref := resource.SessionRef{Namespace: binding.address.Namespace, Name: binding.address.SessionName}
-			require.Eventually(t, func() bool {
-				current, err := svc.GetSession(ref)
-				return err == nil && current.Status.HistoryLoad.NativeResumed
-			}, time.Second, time.Millisecond)
+			driver := &closeDriver{pipe: runtimefixture.NewOutputs(8)}
+			var shutdownErr error
+			if stage == "realtime_publish" {
+				shutdownErr = errFaultPublication
+			}
+			svc := newImportFixtureWithShutdown(t, driver, nil, history, shutdownErr, f.configure)
+			linked, err := svc.CreateSession(t.Context(), resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: "live"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+			})
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: linked.Status.SessionID}
 			if stage == "session_stream" {
 				driver.pipe.End(nil)
 			} else {
 				if stage == "realtime_publish" {
 					broadcast, err := svc.EventBroadcast(ref)
 					require.NoError(t, err)
-					require.NoError(t, broadcast.AddHandler(&ticket06FailingPublication{}))
+					require.NoError(t, broadcast.AddHandler(&faultPublication{}))
 				}
-				require.NoError(t, driver.emit(t.Context(), binding, "failed", events.AgentMessage{
-					MessageID: "failed", Content: []events.ContentBlock{events.Text("private event content")},
-				}, true))
+				fact, err := events.NewEvent(events.EventBase{
+					EventID: "9f4d48e0-8c33-4f2c-bfac-343b6d2a2cd3", Namespace: "one", SessionName: "live",
+					SessionID: linked.Status.NativeID, ItemID: "failed", Time: time.Now(),
+				}, events.AgentMessage{MessageID: "failed", Content: []events.ContentBlock{events.Text("private event content")}}, driver.source)
+				require.NoError(t, err)
+				require.NoError(t, driver.pipe.Send(t.Context(), fact))
 			}
 			wantStage := attribute.NewSet(attribute.String("stage", stage))
 			require.Eventually(t, func() bool {

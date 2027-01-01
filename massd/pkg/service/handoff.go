@@ -371,7 +371,7 @@ func (s *Service) discardHandoffOpening(ctx context.Context, run *runBinding, op
 	if !released {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 		defer cancel()
-		if err := op.binding.release(cleanupCtx, false); err != nil && !errors.Is(err, runtime.ErrResourcesReleased) {
+		if err := op.binding.release(cleanupCtx); err != nil && !errors.Is(err, runtime.ErrResourcesReleased) {
 			return errors.Join(unknownOutcome("handoff_target_release_unconfirmed", "Target cleanup has not been confirmed"), err)
 		}
 	}

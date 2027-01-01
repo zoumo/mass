@@ -60,11 +60,6 @@ func (*typedWorkDriver) ResumeSession(context.Context, string, runtime.Address, 
 	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*typedWorkDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return nil
-}
-func (*typedWorkDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-
 func (d *typedWorkDriver) SendPrompt(ctx context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
 	d.mu.Lock()
 	d.promptCalls++

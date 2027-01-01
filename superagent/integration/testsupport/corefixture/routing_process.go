@@ -84,14 +84,6 @@ func (d *RouteDriver) ResumeSession(_ context.Context, id string, _ runtime.Addr
 	return runtime.SessionInfo{SessionID: id, Source: source}, nil
 }
 
-func (*RouteDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return errors.New("unexpected load")
-}
-
-func (*RouteDriver) CancelHistoryLoad(context.Context, string, string) error {
-	return errors.New("unexpected load cancel")
-}
-
 func (d *RouteDriver) SendPrompt(_ context.Context, id string, input runtime.Input) (runtime.InputReceipt, error) {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()

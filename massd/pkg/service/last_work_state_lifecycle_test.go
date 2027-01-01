@@ -160,10 +160,6 @@ func (d *lwsDriver) currentSource(id string) events.Source {
 	return d.source
 }
 
-func (d *lwsDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return errors.New("unsupported")
-}
-func (d *lwsDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (d *lwsDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }

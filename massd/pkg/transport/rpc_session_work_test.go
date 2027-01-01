@@ -74,12 +74,6 @@ func (*sessionWorkRPCDriver) ResumeSession(context.Context, string, runtime.Addr
 	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*sessionWorkRPCDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return nil
-}
-
-func (*sessionWorkRPCDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-
 func (d *sessionWorkRPCDriver) SendPrompt(ctx context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
 	d.mu.Lock()
 	d.promptCalls++

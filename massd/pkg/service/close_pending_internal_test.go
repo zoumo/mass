@@ -39,10 +39,6 @@ func (*pendingCloseDriver) ResumeSession(context.Context, string, runtime.Addres
 	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*pendingCloseDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return errors.New("unexpected load")
-}
-func (*pendingCloseDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (*pendingCloseDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{}, errors.New("unexpected prompt")
 }

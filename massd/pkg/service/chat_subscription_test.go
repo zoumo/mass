@@ -245,65 +245,6 @@ func readChatTestEvent(t *testing.T, ctx context.Context, sub *Subscription, wan
 	}
 }
 
-type chatLoadDriver struct {
-	*chatTestDriver
-	source events.Source
-}
-
-func (d *chatLoadDriver) Replay(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
-	route := events.StreamRoute{SessionID: id, Namespace: address.Namespace, SessionName: address.SessionName, Source: d.source}
-	if err := d.pipe.SendLoadControl(ctx, events.LoadControl{
-		StreamRoute: route, LoadID: loadID, Phase: "started", ResumedSession: &events.ResumedSession{SessionID: id},
-	}); err != nil {
-		return err
-	}
-	return d.pipe.SendLoadControl(ctx, events.LoadControl{
-		StreamRoute: route, LoadID: loadID, Phase: "native_completed", ResumedSession: &events.ResumedSession{SessionID: id},
-	})
-}
-
-func TestChatSubscriptionDeliversForCompletedLoad(t *testing.T) {
-	driver := &chatLoadDriver{
-		chatTestDriver: &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}},
-		source:         events.NewSource(),
-	}
-	svc, ctx := newProcessService(t, driver, nil)
-	loaded, err := svc.LoadSession(ctx, resource.SessionLoad{
-		Metadata: resource.Metadata{Namespace: "one", Name: "load-chat"}, RuntimeRef: "agent",
-		SessionID: "loaded-id", Cwd: t.TempDir(),
-	})
-	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: loaded.Session.Status.SessionID}
-	require.Eventually(t, func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		active := svc.runs["agent"].lanes[ref.SessionID]
-		return active != nil && active.load != nil && active.load.complete.Load()
-	}, 3*time.Second, time.Millisecond)
-
-	initial := chatTestRequest(t, loaded.Session, "initial", driver.source)
-	live := chatTestRequest(t, loaded.Session, "live", driver.source)
-	// Initially only one request exists. The other arrives through the Driver stream.
-	driver.setQuery(func(string, events.Source) ([]events.SessionEvent, bool, error) {
-		return chatTestNativeEvents(loaded.Session.Status.NativeID, initial), true, nil
-	})
-	sub, err := svc.SubscribeChatEvents(ref)
-	require.NoError(t, err)
-	defer sub.Close()
-	initial.Agent = &events.AgentOrigin{RuntimeName: "agent", SessionID: loaded.Session.Status.NativeID}
-	require.Equal(t, []events.SessionEvent{initial}, sub.TakeInitial())
-	delivered, err := sub.Deliver(initial)
-	require.NoError(t, err)
-	require.True(t, delivered)
-	driver.setQuery(func(string, events.Source) ([]events.SessionEvent, bool, error) {
-		return chatTestNativeEvents(loaded.Session.Status.NativeID, initial, live), true, nil
-	})
-	require.NoError(t, driver.pipe.Send(ctx, chatTestNativeEvents(loaded.Session.Status.NativeID, live)[0]))
-	delivered, err = sub.Deliver(readChatTestEvent(t, ctx, sub.Subscription, live))
-	require.NoError(t, err)
-	require.True(t, delivered)
-}
-
 func TestChatSubscriptionPassesLiveRequestsWithoutPendingDriver(t *testing.T) {
 	// Expose the base Driver interface only, without the optional query.
 	driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}}

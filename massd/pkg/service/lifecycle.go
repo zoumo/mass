@@ -500,17 +500,11 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 		}
 	}
 	for _, l := range lanes {
-		if !l.nativeClosed {
-			l.nativeClosed, err = s.closeHistoryLoad(ctx, run, l, false)
-			if err != nil {
-				return r, err
-			}
-		}
 		if err := s.sealLane(ctx, l); err != nil {
 			return r, err
 		}
 		if !l.nativeClosed {
-			err := l.binding.release(ctx, false)
+			err := l.binding.release(ctx)
 			if errors.Is(err, runtime.ErrResourcesReleased) {
 				err = nil
 			}
@@ -683,8 +677,7 @@ func (s *Service) reusableLaneLocked(r resource.Session) *lane {
 	l := run.lanes[id]
 	key := addressKey(runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name})
 	if l == nil || l.parked || l.route != r.Recovery.Route || l.binding == nil || !sameSessionIdentity(l.session.Metadata, r) || run.pending[key] != nil ||
-		l.closing || l.releasing || l.processExited || l.err != nil || l.overloaded || l.binding.releasing.Load() ||
-		l.load != nil && !l.load.complete.Load() {
+		l.closing || l.releasing || l.processExited || l.err != nil || l.overloaded || l.binding.releasing.Load() {
 		return nil
 	}
 	switch r.Status.State {
@@ -1099,7 +1092,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 }
 
 // control holds the original Runtime operation lock through a native dispatch.
-func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sessionWorkOptions) (*runBinding, *lane, error) {
+func (s *Service) controlWork(r resource.Session, opts sessionWorkOptions) (*runBinding, *lane, error) {
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
 	var original *lane
@@ -1109,19 +1102,6 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 	s.mu.Unlock()
 	if run == nil {
 		return nil, nil, sessionResumeRequired(r.Status.State)
-	}
-	if original != nil && original.load != nil && !original.load.complete.Load() {
-		load := original.load
-		status := r.Status.HistoryLoad
-		if status != nil && status.LoadID == load.id && status.DeliveryCompleted {
-			// The store can expose the completed row before the write returns
-			// to its owner. Wait for that result before checking lane admission.
-			select {
-			case <-load.completionSettled:
-			case <-ctx.Done():
-				return nil, nil, ctx.Err()
-			}
-		}
 	}
 	run.admission.RLock()
 	s.mu.Lock()
@@ -1164,9 +1144,6 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 	otherAttachment := pending != nil && pending.handoff && l != nil &&
 		pending.requested.Recovery.Route == l.route && pending.binding != l.binding
 	available := run.started && live && !l.parked && l.route == r.Recovery.Route && !l.releasing && (pending == nil || otherAttachment)
-	if l != nil && l.load != nil && !l.load.complete.Load() {
-		available = false
-	}
 	if !opts.canceling {
 		available = available && !s.closing && !run.stopping && run.admissionError() == nil && l.err == nil && !l.closing
 	}

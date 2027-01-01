@@ -39,14 +39,6 @@ func (*rpcRuntimeDriver) ResumeSession(context.Context, string, runtime.Address,
 	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*rpcRuntimeDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return errors.New("unexpected load")
-}
-
-func (*rpcRuntimeDriver) CancelHistoryLoad(context.Context, string, string) error {
-	return errors.New("unexpected cancel load")
-}
-
 func (*rpcRuntimeDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{}, errors.New("unexpected prompt")
 }

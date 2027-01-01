@@ -183,8 +183,8 @@ closeSession 可带可选 `SessionClosePrecondition.resourceVersion`。省略时
 |---|---|
 | 已经 `offline` | 直接返回成功。 |
 | 有当前 SDK Session 句柄，包括 `unknown`、仍在工作或发送输入的 Session | Runtime 将 close 交给底层 SDK。若已确认所属进程意外退出，Runtime 用 SDK 释放证据结算。释放或交付无法确认时保留关闭栅栏和 `closing`，返回脱敏原因。显式重试继续结算同一绑定。 |
-| open、resume 或 load 尚在进行且没有句柄 | 保持 `closing`，接管原操作结果。取得句柄后调用 SDK close；明确证明原操作未产生原生资源时转入 MASS 清理。原操作失败或结果仍未知且无法证明未产生资源时保持 `closing`。不得另起 open 或 resume。 |
-| 接纳时为无句柄的 `unknown`，或原操作已证明未产生原生资源 | 只完成 MASS 清理，终结可归属的未完成 open、resume 和 load 责任，保留已提交的部分事实及真实错误，禁止重放或继续输入。这是无句柄的 `unknown` 可以转为 `offline` 的条件。 |
+| open 或 resume 尚在进行且没有句柄 | 保持 `closing`，接管原操作结果。取得句柄后调用 SDK close；明确证明原操作未产生原生资源时转入 MASS 清理。原操作失败或结果仍未知且无法证明未产生资源时保持 `closing`。不得另起 open 或 resume。 |
+| 接纳时为无句柄的 `unknown`，或原操作已证明未产生原生资源 | 只完成 MASS 清理，终结可归属的未完成 open 或 resume 责任，保留已提交的部分事实及真实错误，禁止重放或继续输入。这是无句柄的 `unknown` 可以转为 `offline` 的条件。旧版未完成加载的持久证据不因此变成成功。 |
 | 已确认 SDK close 成功，或已证明无需 SDK 目标 | 继续未完成的 MASS 清理，即使句柄已释放也可重试。 |
 | 已有 native close 尝试，结果未确认且没有可调用句柄 | 返回错误并保持 `closing`。 |
 
@@ -198,7 +198,7 @@ RuntimeSession.wait 返回终态时只封闭对应绑定，沿用显式 close �
 
 ### Claude Session 进程意外退出
 
-Service 从 [Runtime](../runtime/design.md#生命周期与失败) 收到进程退出证据后，核对当前运行和 Session 事件来源，封闭该绑定的准入。清理沿用同一 Session 的关闭流程。已接纳的操作保留原有结果，未完成的历史加载保留已提交的事实和错误。Service 不推断 Turn 已终止。旧输入不重放，旧交互不能转交给新绑定。
+Service 从 [Runtime](../runtime/design.md#生命周期与失败) 收到进程退出证据后，核对当前运行和 Session 事件来源，封闭该绑定的准入。清理沿用同一 Session 的关闭流程。已接纳的操作保留原有结果，存量未完成的历史加载记录保留已提交的事实和错误。Service 不推断 Turn 已终止。旧输入不重放，旧交互不能转交给新绑定。
 
 Service 在确认 SDK 释放并完成本地交付后写入 `offline` 和 `session_owner_released`，移除旧绑定。调用方可用原 Session ID 显式 resume。释放或交付尚未确认时，已接纳的关闭保持 `closing`，允许后续显式清理推进。所属 Runtime 保持运行，同级 Session 可继续工作。意外退出不会触发自动恢复或启动。
 
@@ -357,7 +357,7 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 
 [^idle-session-close]: 负责人在 2026-11-06 确认 close/offline、空闲自动 close、按需启动和重启状态校正的终态范围。
 
-## 从原生会话加载历史
+## 从原生会话导入历史
 
 [同步导入](import.md)验证已知原生身份与历史，提交后返回离线 Session，恢复后才可继续输入。
 

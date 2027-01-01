@@ -32,7 +32,7 @@ SDK Open/Resume 的 Config。非空权限预设仅接受 `manualReview`、`autoR
 解析预设。Session 和 Runtime 都省略时，Service 将预设留空。SDK Open/Resume 使用自身默认值 `fullAccess` 处理省略的预设。
 
 Session spec 保存初始配置，包括创建时继承的 Runtime 预设。resume 重新请求保存的初始值。
-load 保存和使用本次显式值。可变配置不属于恢复身份；
+import 保存本次显式值，直到独立 resume 才向原生会话应用。可变配置不属于恢复身份；
 由 SDK 按持久 ID 和 cwd 恢复，返回的原生 ID 必须匹配。旧 spec 省略 config 保持可读，
 不迁移个人运行数据。初始配置不是当前生效值快照。
 
@@ -53,7 +53,7 @@ ACK 推断生效，不制造配置事件或完整目录。ACP 完整观察仅在
 
 Service 接纳时一次解析持久身份，固定 runBinding、Runtime、Session/source，并承担原运行在途责任。
 仅当前有效在线运行可派发，准入沿用 prompt（包括首次状态观察前已验证 live 绑定的例外）。
-offline、detached unknown、opening、closing、未完成 load 及 Runtime stop 栅栏拒绝；不隐式 start/resume。
+offline、detached unknown、opening、closing、旧版未完成加载及 Runtime stop 栅栏拒绝；不隐式 start/resume。
 active/running/requires_action 无需 idle。close/stop 封闭新更新；已接纳更新仍归原运行，
 旧响应不能改写后来运行。网络调用不持有全局锁；取消调用者 context 不证明未执行。
 
@@ -88,4 +88,4 @@ Runtime 把初始 model、effort 和权限预设交给原生打开或恢复操�
 
 ## 实时原文开关
 
-`SessionSpec.disableNativeEvents` 设为 `true` 时关闭实时原文。省略或 `false` 时透传 SDK 的全部实时原文，沿用 SDK 的类型与顺序。Service 保存该值并在加载、恢复和运行时重建时传入 SDK。该开关在建立附着时确定。[实时事件](events.md)
+`SessionSpec.disableNativeEvents` 设为 `true` 时关闭实时原文。省略或 `false` 时透传 SDK 的全部实时原文，沿用 SDK 的类型与顺序。Service 保存该值并在恢复和运行时重建时传入 SDK。该开关在建立附着时确定。[实时事件](events.md)

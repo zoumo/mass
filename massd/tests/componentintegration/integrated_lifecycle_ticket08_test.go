@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -14,7 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -91,8 +89,6 @@ func (f ticket08Factory) New(name string, c runtime.Config) (runtime.Core, error
 type ticket08Core struct {
 	runtime.Core
 	requests       chan events.InteractionRequested
-	cancelEntered  chan struct{}
-	cancelOnce     sync.Once
 	loseCleanupAck bool
 	injected       atomic.Bool
 }
@@ -100,19 +96,6 @@ type ticket08Core struct {
 type ticket08Binding struct {
 	runtime.Session
 	owner *ticket08Core
-}
-
-func (session *ticket08Binding) CancelHistoryLoad(ctx context.Context) error {
-	d := session.owner
-	if d.cancelEntered != nil {
-		d.cancelOnce.Do(func() { close(d.cancelEntered) })
-	}
-	err := session.Session.CancelHistoryLoad(ctx)
-	if err == nil && d.loseCleanupAck {
-		d.injected.Store(true)
-		return runtime.Unavailable("injected cleanup acknowledgement lost")
-	}
-	return err
 }
 
 func (d *ticket08Core) NewSession(address runtime.Address) runtime.Session {
@@ -356,73 +339,5 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			}
 			require.NoError(t, c.StopRuntime(fixture.Context(t), "agent", nil))
 		})
-	}
-}
-
-func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing.T) {
-	for _, kind := range []string{"codex", "claude"} {
-		for _, unknown := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/unknown=%t", kind, unknown), func(t *testing.T) {
-				gate := &ticket08Gate{item: "saved-last", entered: make(chan struct{}), release: make(chan struct{})}
-				entered := make(chan struct{})
-				c, _, project, svc := ticket08HTTP(t, kind, gate, func(core *ticket08Core) {
-					core.cancelEntered = entered
-					core.loseCleanupAck = unknown
-				})
-				accepted, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: "11111111-1111-4111-8111-111111111111"})
-				require.NoError(t, err)
-				ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-				ticket08Wait(t, gate.entered)
-				var before store.HistoryPage
-				require.Eventually(t, func() bool {
-					return fixture.SaveResult(&before)(svc.ListHistoryEvents(ref, store.HistoryQuery{})) == nil && len(before.Events) == 1
-				}, 5*time.Second, 10*time.Millisecond)
-				require.Len(t, before.Events, 1)
-				require.Equal(t, "saved-first", before.Events[0].Replay.NativeRecordID)
-				stopped := make(chan error, 1)
-				go func() { stopped <- c.StopRuntime(fixture.Context(t), "agent", nil) }()
-				ticket08Wait(t, entered)
-				require.Error(t, fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}}).WithID(), nil)))
-				close(gate.release)
-				select {
-				case err := <-stopped:
-					if unknown {
-						require.Error(t, err)
-					} else {
-						require.NoError(t, err)
-					}
-				case <-fixture.Context(t).Done():
-					t.Fatal("stop failed to drain")
-				}
-				session, err := svc.GetSession(ref)
-				require.NoError(t, err)
-				require.NotNil(t, session.Status.HistoryLoad)
-				status := session.Status.HistoryLoad
-				require.Equal(t, accepted.LoadID, status.LoadID)
-				require.Equal(t, "canceled", status.Phase)
-				require.False(t, status.DeliveryCompleted, "an interrupted import is never complete")
-				require.Equal(t, !unknown, status.CleanupCompleted)
-				// An unknown native release can return before the lane drains.
-				// Wait for the exact fact the gate already observed, not the
-				// metadata watermark captured by that earlier response.
-				after := fixture.AwaitHistory(t, gate.targetEventID, func(page *store.HistoryPage) error {
-					return fixture.SaveResult(page)(svc.ListHistoryEvents(ref, store.HistoryQuery{}))
-				})
-				require.Len(t, after.Events, 2)
-				require.Equal(t, before.Events[0].EventID, after.Events[0].EventID, "committed prefix cannot be replaced on stop")
-				for i, id := range []string{"saved-first", "saved-last"} {
-					require.Equal(t, id, after.Events[i].Replay.NativeRecordID)
-					require.Equal(t, accepted.LoadID, after.Events[i].Replay.LoadID)
-				}
-				var runtimeState resource.Runtime
-				require.NoError(t, c.GetRuntime(fixture.Context(t), "agent", &runtimeState))
-				if unknown {
-					require.NotEqual(t, "stopped", runtimeState.Status.State)
-					require.NotNil(t, status.Error)
-				} else {
-					require.Equal(t, "stopped", runtimeState.Status.State)
-				}
-			})
-		}
 	}
 }

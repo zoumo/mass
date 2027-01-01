@@ -104,11 +104,6 @@ func (d *sessionRPCDriver) nativeSession(spec runtime.SessionSpec) runtime.Sessi
 	}
 }
 
-func (d *sessionRPCDriver) Replay(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ string) error {
-	return nil
-}
-
-func (*sessionRPCDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (d *sessionRPCDriver) SendPrompt(_ context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

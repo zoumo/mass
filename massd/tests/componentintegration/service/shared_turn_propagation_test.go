@@ -227,11 +227,7 @@ func (c *sharedTurnInterceptCore) NewSession(addr runtime.Address) runtime.Sessi
 				s.merged.End(err)
 				return
 			}
-			if item.Control != nil {
-				_ = s.merged.SendLoadControl(context.Background(), *item.Control)
-			} else {
-				_ = s.merged.Send(context.Background(), item.Event)
-			}
+			_ = s.merged.Send(context.Background(), item.Event)
 		}
 	}()
 	c.mu.Lock()
