@@ -54,8 +54,8 @@ func (s *Service) ResolveSession(namespace, nameOrID string) (resource.SessionRe
 	if idErr != nil && !errors.Is(idErr, store.ErrNotFound) {
 		return resource.SessionRef{}, idErr
 	}
-	nameMatch := nameErr == nil
-	idMatch := idErr == nil && byID.Metadata.Namespace == namespace
+	nameMatch := nameErr == nil && !byName.Recovery.ImportPending
+	idMatch := idErr == nil && byID.Metadata.Namespace == namespace && !byID.Recovery.ImportPending
 	if nameMatch && idMatch && byName.Status.SessionID != byID.Status.SessionID {
 		return resource.SessionRef{}, store.ErrConflict
 	}

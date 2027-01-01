@@ -39,7 +39,10 @@ type Factory struct {
 
 type effortCatalogCore struct {
 	*agentrelay.Core
-	modelProbe nativeclaude.Options
+	modelProbe      nativeclaude.Options
+	importLaunchDir string
+	importConfigDir string
+	importHome      string
 }
 
 func (core *effortCatalogCore) ModelEffortUnsupported(ctx context.Context, model, effort string) bool {
@@ -110,7 +113,9 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		KeepNativeRaw:  true,
 		ClaudeReceipts: true,
 	})
-	return &effortCatalogCore{Core: core, modelProbe: nativeclaude.Options{
+	configDir, _ := environment.LookupEnv("CLAUDE_CONFIG_DIR")
+	home, _ := environment.LookupEnv("HOME")
+	return &effortCatalogCore{Core: core, importLaunchDir: o.Dir, importConfigDir: configDir, importHome: home, modelProbe: nativeclaude.Options{
 		CLIPath: launch.Executable, Args: launch.Args, WorkDir: launch.Dir, Env: launch.Env,
 	}}, nil
 }

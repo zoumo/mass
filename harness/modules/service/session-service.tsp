@@ -29,6 +29,14 @@ interface SessionService {
   @parameterVisibility(Lifecycle.Create)
   loadSession(input: SessionLoad): SessionLoadAccepted | OperationError;
 
+  /** 同步读原生历史；完成可查询提交后发布离线 Session，不建立附着。 */
+  @parameterVisibility(Lifecycle.Create)
+  importSession(
+    metadata: ObjectMetadata,
+    spec: SessionSpec,
+    sessionId: string,
+  ): Session | OperationError;
+
   /** 取消尚未本地完成的原 load 并释放本次恢复资源；最终清理查询状态。
    * 已 completed 拒绝，不误取消后续正常输入或其他客户端工作。 */
   cancelHistoryLoad(session: SessionRef, loadId: string):

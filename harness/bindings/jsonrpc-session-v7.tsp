@@ -86,6 +86,12 @@ interface SessionIdentityMethods {
     metadata: SessionCreateMetadata,
     spec: SessionCreateSpec,
   ): Session;
+  /** 同步验证并保存原生历史，成功返回可查询的离线 Session。不附着或派发输入。 */
+  `session/import`(
+    metadata: SessionCreateMetadata,
+    spec: SessionCreateSpec,
+    sessionId: AgentSDK.NonEmptyString,
+  ): Session;
   `session/get`(sessionRef: SessionRef): Session;
   /** 不派发或重放输入。普通恢复可复用在线附着；新附着须恢复原生 ID。 */
   `session/resume`(

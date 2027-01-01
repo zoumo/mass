@@ -71,5 +71,5 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		relay.LocalWorkspace = &agentrelay.LocalWorkspace{NormalizeLegacyResume: true}
 		relay.PrepareAttachment = localAttachment(provider)
 	}
-	return agentrelay.NewCore(provider, relay), nil
+	return &importCore{Core: agentrelay.NewCore(provider, relay), provider: provider, local: o.connect == nil}, nil
 }

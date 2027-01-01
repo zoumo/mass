@@ -17,7 +17,7 @@ const (
 // collectHistory looks only at already queued content from the same work. The
 // consumer publishes none of this prefix until its facts are written to WAL.
 // A lookahead item that ends the prefix remains next in delivery order.
-func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent, []delivery, *delivery) {
+func (s *Service) collectHistory(l *lane, first delivery, imported importOverlap, provider string) ([]events.SessionEvent, []delivery, *delivery) {
 	event := first.item.Event
 	fact := event.WithoutNative()
 	facts := []events.SessionEvent{fact}
@@ -40,7 +40,7 @@ func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent
 		next := <-l.queue.items
 		l.historyLookahead++
 		s.mu.Unlock()
-		if !batchContent(next, source) {
+		if !batchContent(next, source) || imported.contains(next.item.Event, provider) {
 			return facts, followers, &next
 		}
 		e := next.item.Event

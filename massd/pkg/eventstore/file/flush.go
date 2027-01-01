@@ -36,6 +36,9 @@ func (s *Store) FlushHistory(id string) error {
 }
 
 func (s *Store) flushHistoryLocked(session *historySession) error {
+	if session.discarding {
+		return nil
+	}
 	if session.frozen {
 		return unknownWAL(errors.New("WAL append outcome unresolved"))
 	}

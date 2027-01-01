@@ -62,7 +62,7 @@ _Avoid_: 将 Session 等同于当前连接，或将 close 等同于删除。
 **sessionId**：MASS 分配的全局唯一 Session 标识，与 `metadata.uid` 相等，用于寻址、订阅和历史查询。
 _Avoid_: 根据 ID 格式推断实例归属；归属由持久记录确定。
 
-**nativeId**：Agent 分配并由 MASS 保存的原生会话标识。显式 load 通过该值导入原生会话，返回新的 MASS Session。同一库内非空原生号跨 Runtime 排重，离线和归档记录仍占号。
+**nativeId**：Agent 分配并由 MASS 保存的原生会话标识。v7 公共协议称之为 `sessionId`；同步导入用该值读取未绑定的原生历史，返回新的离线 MASS Session。同一库内非空原生号跨 Runtime 排重，离线和归档记录仍占号。
 _Avoid_: 用原生 ID 访问已登记的 MASS Session。
 
 **sessionName**：`metadata.name`，与 `namespace` 共同构成 Session 唯一键，和 `sessionId` 寻址同一 MASS Session。

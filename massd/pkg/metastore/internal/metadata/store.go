@@ -154,7 +154,7 @@ func validateSessionRecord(k string, r resource.Session) error {
 	if err := resource.ValidateLastWorkState(r.Status.LastWorkState); err != nil {
 		return fmt.Errorf("invalid stored Session lastWorkState: %w", err)
 	}
-	if r.Recovery.ImportPending && (r.Status.State != "opening" || r.Status.NativeID == "" || r.Spec.Archived || r.Recovery.Route != 0) {
+	if r.Recovery.ImportPending && (r.Status.State != "opening" || r.Status.NativeID == "" || r.Spec.Archived || r.Recovery.Route != 0 || r.Recovery.ImportedThrough != 0) {
 		return errors.New("invalid pending session import")
 	}
 	if err := validateTargets(r); err != nil {
@@ -524,6 +524,9 @@ func updatedSession(old, r resource.Session) (resource.Metadata, bool, error) {
 	if old.Recovery.ImportPending != r.Recovery.ImportPending &&
 		(!old.Recovery.ImportPending || r.Status.State != "offline") {
 		return r.Metadata, false, runtime.FailedPrecondition("invalid session import transition")
+	}
+	if !old.Recovery.ImportPending && old.Recovery.ImportedThrough != r.Recovery.ImportedThrough {
+		return r.Metadata, false, runtime.FailedPrecondition("committed import prefix is immutable")
 	}
 	if old.Spec.RuntimeRef != r.Spec.RuntimeRef {
 		previous := r.Recovery.Previous[old.Spec.RuntimeRef]

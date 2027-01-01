@@ -80,6 +80,7 @@ type SessionService interface {
 	ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionTransition, error)
 	ResumeSessionV7(context.Context, resource.SessionRef, resource.SessionResumeV7) (resource.Session, error)
 	LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error)
+	ImportSession(context.Context, resource.Metadata, resource.SessionSpec, string) (resource.Session, error)
 	CancelHistoryLoad(context.Context, resource.SessionRef, string) (resource.HistoryLoadStatus, error)
 	SendPrompt(context.Context, resource.SessionRef, runtime.Input) (runtime.InputReceipt, error)
 	SendPromptV7(context.Context, resource.SessionRef, runtime.Input, *resource.SessionPromptPrecondition) (runtime.InputReceipt, error)
@@ -241,7 +242,8 @@ type Service struct {
 	meta               metastore.MetaStore
 	history            EventStore
 	registry           *runtime.Registry
-	startup            sync.Mutex
+	startup            sync.RWMutex
+	imports            int
 	mu                 sync.Mutex
 	runs               map[string]*runBinding
 	broadcasts         map[string]*sessionBroadcast
@@ -1245,6 +1247,17 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	var publishFacts map[string]struct{}
 	var deferred *delivery
 	var claudeMessages map[string]events.AgentMessage
+	var imported importOverlap
+	if l.session.Recovery.ImportedThrough != 0 {
+		read := func() error {
+			var err error
+			imported, err = s.readImportOverlap(l.session, run.provider)
+			return err
+		}
+		if err := read(); err != nil {
+			s.holdHistoryFailure(ctx, run, l, err, read)
+		}
+	}
 	for {
 		var entry delivery
 		committed := len(ready) > 0
@@ -1274,6 +1287,9 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			continue
 		}
 		e := entry.item.Event
+		if imported.contains(e, run.provider) {
+			continue
+		}
 		if run.provider == "codex" && s.codexHandoffRaw(l, e.Native) {
 			if e.Type() == string(agent.EventSessionNativeEvent) {
 				continue
@@ -1339,7 +1355,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		}
 		if e.Persistent() && !committed {
 			var batch []events.SessionEvent
-			batch, ready, deferred = s.collectHistory(l, entry)
+			batch, ready, deferred = s.collectHistory(l, entry, imported, run.provider)
 			live, _ := s.history.(liveHistoryStore)
 			// Keep the same pre-append boundary across retries. A prefix
 			// retained by an unacknowledged write is still new to this lane.

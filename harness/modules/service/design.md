@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:33:59+08:00"
+  at: "2027-01-01T21:16:05+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -133,11 +133,12 @@ Session 的状态、归档、关闭栅栏、空闲计时和显式恢复准入见
 
 服务启动打开持久目录、校验数据、校正旧运行状态并按实例模式完成[实例登记](#runtimeconfig-与实例登记)。Runtime 和 Session 的运行仍由调用者按需启动或恢复。重启前保存的 idle 不能直接作为重启后的可用状态。
 
-Service 在开放业务接口前，通过 MetaStore 完成状态校正；不由 get/list 的读取副作用触发，也不由 MetaStore 自行推断运行状态。校正涵盖已归档和未归档记录，只更新 status 及其 resourceVersion，保留归档标记、metadata 身份、createdAt、spec、generation、sessionId、历史 eventId 和同步位置。更新失败时不开放带有旧在线状态的业务接口；中断后再次启动可重复校正，不自动进行原生操作。
+Service 在开放业务接口前，通过 MetaStore 完成状态校正；不由 get/list 的读取副作用触发，也不由 MetaStore 自行推断运行状态。校正涵盖已归档和未归档记录；对已发布记录只更新 status 及其 resourceVersion，保留归档标记、metadata 身份、createdAt、spec、generation、sessionId、历史 eventId 和同步位置。对[未完成的导入](import.md#提交与失败)，按本次 UID 回收历史及占位。更新或清理失败时不开放业务接口；中断后再次启动可重复校正，不自动进行原生操作。
 
 | 重启前的事实 | 重启后的 Session 状态 |
 |---|---|
 | 持久运行状态 `status.state` 为 `archived` | MetaStore 拒绝打开，服务启动失败 |
+| 未完成的同步导入占位 | 回收本次占位和历史，不创建或恢复原生会话 |
 | 其他未识别的持久状态 | `unknown`，通过 reason 说明旧运行未确认 |
 | 原本为 offline 且无未结算责任 | offline |
 | 保存为 opening、idle、running、requires_action 或 closing，但跨重启缺少释放或结算证明 | unknown，通过 reason 说明旧运行未确认 |

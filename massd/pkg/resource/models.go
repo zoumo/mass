@@ -182,6 +182,7 @@ type Session struct {
 
 type SessionRecovery struct {
 	ImportPending     bool                         `json:"importPending,omitempty"`
+	ImportedThrough   uint64                       `json:"importedThrough,omitempty"`
 	RuntimeUID        string                       `json:"runtimeUid"`
 	LocalCwd          string                       `json:"localCwd,omitempty"`
 	RuntimeGeneration uint64                       `json:"runtimeGeneration,omitempty"`
