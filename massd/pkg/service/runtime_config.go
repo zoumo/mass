@@ -51,12 +51,26 @@ func (s *Service) UpdateRuntime(name string, spec resource.RuntimeSpec) (resourc
 }
 
 func (s *Service) ListRuntimes(q resource.RuntimeQuery) ([]resource.Runtime, error) {
+	if err := validateRuntimeQuery(q); err != nil {
+		return nil, err
+	}
+	return s.meta.ListRuntimes(q)
+}
+
+func (s *Service) ListRuntimePage(q resource.RuntimeQuery, page resource.PageRequest) (resource.RuntimePage, error) {
+	if err := validateRuntimeQuery(q); err != nil {
+		return resource.RuntimePage{}, err
+	}
+	return s.meta.ListRuntimePage(q, page)
+}
+
+func validateRuntimeQuery(q resource.RuntimeQuery) error {
 	switch q.State {
 	case "", "stopped", "starting", "running", "stopping", "unknown":
 	default:
-		return nil, runtime.InvalidArgument("invalid runtime state")
+		return runtime.InvalidArgument("invalid runtime state")
 	}
-	return s.meta.ListRuntimes(q)
+	return nil
 }
 
 // ValidateRuntimeSpec checks the public JSON value and provider configuration without writing to the Store.

@@ -25,10 +25,11 @@ const (
 )
 
 type HistoryQuery struct {
-	Types []string `json:"types,omitzero"`
-	After string   `json:"after,omitempty"`
-	Limit int      `json:"limit,omitempty"`
-	Order string   `json:"order,omitempty"`
+	Types         []string `json:"types,omitzero"`
+	After         string   `json:"after,omitempty"`
+	Limit         int      `json:"limit,omitempty"`
+	Order         string   `json:"order,omitempty"`
+	HideSessionID bool     `json:"-"`
 }
 type HistoryPage struct {
 	Events        []events.SessionEvent `json:"events"`

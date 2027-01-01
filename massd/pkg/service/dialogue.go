@@ -43,8 +43,13 @@ func (s *Service) sessionDialogueLocked(id string) *dialogueState {
 type dialogueHistory struct {
 	inputs   map[string]events.InputJournal
 	attempts map[string]string
-	results  []string
+	results  []dialogueSubmission
 	rows     map[string]agent.DialogueUser
+}
+
+type dialogueSubmission struct {
+	inputID string
+	origin  *events.AgentOrigin
 }
 
 func (s *Service) InputEvidence(ref resource.SessionRef, id string) (runtime.InputEvidence, error) {
@@ -114,7 +119,7 @@ func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, erro
 		switch payload := event.Payload().(type) {
 		case events.InputJournal:
 			if payload.Submitted != nil {
-				history.results = append(history.results, payload.Request.InputID)
+				history.results = append(history.results, dialogueSubmission{payload.Request.InputID, event.Agent})
 			}
 			history.recordInput(payload)
 		case agent.DialogueUser:
@@ -158,6 +163,9 @@ func dialogueBase(session resource.Session, eventID, itemID string) events.Event
 
 func (s *Service) writeInputJournal(session resource.Session, entry events.InputJournal) (string, error) {
 	base := dialogueBase(session, uuid.NewString(), entry.Request.InputID)
+	if entry.Submitted != nil {
+		base.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: entry.NativeID}
+	}
 	event, err := events.NewEvent(base, entry, events.Source{})
 	if err != nil {
 		return "", err
@@ -390,11 +398,12 @@ func (s *Service) prepareSubmitted(lane *lane, entry events.InputJournal) (*even
 	if err != nil {
 		return nil, nil, err
 	}
-	event, err := s.projectSubmitted(lane.session, history, entry)
+	origin := &events.AgentOrigin{RuntimeName: lane.session.Spec.RuntimeRef, SessionID: entry.NativeID}
+	event, err := s.projectSubmitted(lane.session, history, entry, origin)
 	return event, history, err
 }
 
-func (s *Service) projectSubmitted(session resource.Session, history *dialogueHistory, entry events.InputJournal) (*events.SessionEvent, error) {
+func (s *Service) projectSubmitted(session resource.Session, history *dialogueHistory, entry events.InputJournal, origin *events.AgentOrigin) (*events.SessionEvent, error) {
 	fact := entry.Submitted
 	if fact == nil {
 		return nil, nil
@@ -412,7 +421,9 @@ func (s *Service) projectSubmitted(session resource.Session, history *dialogueHi
 	if err != nil {
 		return nil, err
 	}
-	return s.projectDialogue(session, history, dialogueBase(session, fact.EventID, ""), events.Source{}, *row)
+	base := dialogueBase(session, fact.EventID, "")
+	base.Agent = origin
+	return s.projectDialogue(session, history, base, events.Source{}, *row)
 }
 
 func (s *Service) projectDialogue(session resource.Session, history *dialogueHistory, base events.EventBase, source events.Source, row agent.DialogueUser) (*events.SessionEvent, error) {
@@ -470,7 +481,11 @@ func (s *Service) prepareUserObservation(lane *lane, event events.SessionEvent, 
 	if err != nil || row == nil {
 		return nil, nil, err
 	}
-	projected, err := s.projectDialogue(lane.session, history, event.EventBase, event.Source(), *row)
+	base := event.EventBase
+	if base.Agent == nil {
+		base.Agent = &events.AgentOrigin{RuntimeName: lane.session.Spec.RuntimeRef, SessionID: row.Root}
+	}
+	projected, err := s.projectDialogue(lane.session, history, base, event.Source(), *row)
 	return projected, history, err
 }
 
@@ -479,8 +494,8 @@ func (s *Service) recoverDialogue(session resource.Session) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range history.results {
-		entry := history.inputs[id]
+	for _, submission := range history.results {
+		entry := history.inputs[submission.inputID]
 		original := session
 		if entry.NativeID != session.Status.NativeID {
 			for _, target := range session.Recovery.Previous {
@@ -491,7 +506,7 @@ func (s *Service) recoverDialogue(session resource.Session) error {
 				}
 			}
 		}
-		event, err := s.projectSubmitted(original, history, entry)
+		event, err := s.projectSubmitted(original, history, entry, submission.origin)
 		if err != nil {
 			return err
 		}

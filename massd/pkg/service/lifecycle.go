@@ -81,6 +81,7 @@ func (s *Service) ListSessions(q resource.SessionQuery) (resource.SessionPage, e
 			return resource.SessionPage{}, err
 		}
 	}
+	q.PublishedOnly = true
 	page, err := s.meta.ListSessions(q)
 	if err != nil {
 		return resource.SessionPage{}, err

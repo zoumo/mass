@@ -350,6 +350,16 @@ type RuntimeQuery struct {
 	State string `json:"state,omitempty"`
 }
 
+type PageRequest struct {
+	After string `json:"after,omitempty"`
+	Limit int    `json:"limit,omitempty"`
+}
+
+type RuntimePage struct {
+	Items []Runtime `json:"items"`
+	Next  string    `json:"next,omitempty"`
+}
+
 // SessionArchiveFilter selects Sessions by archive visibility.
 // An omitted filter means exclude at Service and all at MetaStore.
 type SessionArchiveFilter string
@@ -370,13 +380,14 @@ func ValidateSessionArchiveFilter(filter SessionArchiveFilter) error {
 }
 
 type SessionQuery struct {
-	Namespace  string               `json:"namespace,omitempty"`
-	RuntimeRef string               `json:"runtimeRef,omitempty"`
-	State      events.SessionState  `json:"state,omitempty"`
-	SessionID  string               `json:"sessionId,omitempty"`
-	Archive    SessionArchiveFilter `json:"archive,omitempty"`
-	After      string               `json:"after,omitempty"`
-	Limit      int                  `json:"limit,omitempty"`
+	Namespace     string               `json:"namespace,omitempty"`
+	RuntimeRef    string               `json:"runtimeRef,omitempty"`
+	State         events.SessionState  `json:"state,omitempty"`
+	SessionID     string               `json:"sessionId,omitempty"`
+	Archive       SessionArchiveFilter `json:"archive,omitempty"`
+	After         string               `json:"after,omitempty"`
+	Limit         int                  `json:"limit,omitempty"`
+	PublishedOnly bool                 `json:"-"`
 }
 type SessionPage struct {
 	Items []Session `json:"items"`

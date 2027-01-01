@@ -2,6 +2,18 @@
 // Delete an entry when a public scenario in the owning test directory replaces it.
 const privateGoTests = [
   ...[
+    'TestObserveV7Lists',
+    'TestObserveV7HistoryAndSubscriptions',
+  ].map(test => ({
+    package: 'massd/pkg/transport',
+    test,
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'MASS v7 observation RPC',
+    privateAccess: 'Mount the v7 observation dispatcher over WebSocket before the public handshake switches to v7.',
+    moveWhen: 'The released transport dispatches v7 observation methods.',
+  })),
+  ...[
     'TestRuntimeV7GoClientContract',
     'TestRuntimeV7RejectsAmbiguousRequestsBeforeDriver',
   ].map(test => ({
@@ -53,6 +65,15 @@ const privateGoTests = [
     module: 'Core internal input dispatch',
     privateAccess: 'Supply historical attempt JSON to the dispatch path while counting requests at the MASS WebSocket boundary.',
     moveWhen: 'A public Core scenario can seed historical approval records and assert identical outbound calls.',
+  },
+  {
+    package: 'massd/pkg/service',
+    test: 'TestRecoveredDialoguePreservesObservationOrigin',
+    level: 'Component Integration Testing',
+    configuration: 'go-race',
+    module: 'massd Service',
+    privateAccess: 'Recover committed input results after a simulated rebind and read the public history from the real EventStore.',
+    moveWhen: 'A public recovery fixture controls this durable result and rebind boundary.',
   },
   {
     package: 'massd/pkg/service',

@@ -1,4 +1,5 @@
 import "../modules/service/models.tsp";
+import "../modules/service/observation.tsp";
 
 namespace MASS.Design.RPC.V7;
 
@@ -19,6 +20,10 @@ interface RuntimeMethods {
   `runtime/start`(runtimeRef: RuntimeRef): MASS.Design.Runtime;
   `runtime/stop`(runtimeRef: RuntimeRef): MASS.Design.Runtime;
   `runtime/delete`(runtimeRef: RuntimeRef): null;
+  `runtime/list`(
+    query?: MASS.Design.RuntimeQuery,
+    page?: PageRequest,
+  ): Page<MASS.Design.Runtime>;
   `runtime/listModels`(
     runtimeRef: RuntimeRef,
     refresh?: boolean,

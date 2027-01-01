@@ -42,7 +42,7 @@ func TestRuntimeV7CLIRequests(t *testing.T) {
 					ServerInfo:      rpcwire.PeerInfo{Name: rpcwire.ServerName, Version: "test"},
 				}
 			case "runtime/list":
-				result = json.RawMessage(`[]`)
+				result = json.RawMessage(`{"items":[],"next":"fixture-next"}`)
 			case "runtime/delete":
 				result = nil
 			}
@@ -69,6 +69,9 @@ func TestRuntimeV7CLIRequests(t *testing.T) {
 		var out, diagnostics bytes.Buffer
 		argv := append([]string{"--url", "ws" + strings.TrimPrefix(peer.URL, "http"), "--output", "json", "runtime"}, args...)
 		require.Zero(t, (&options{runtimeV7: true}).run(t.Context(), argv, nil, &out, &diagnostics), "%s: %s", args[0], diagnostics.String())
+		if args[0] == "list" {
+			require.JSONEq(t, `{"items":[],"next":"fixture-next"}`, out.String())
+		}
 	}
 	expected := []struct {
 		method string

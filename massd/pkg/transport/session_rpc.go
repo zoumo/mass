@@ -324,7 +324,13 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		if err != nil {
 			return nil, true, err
 		}
-		return func(context.Context) (any, error) { return c.api.ListHistoryEvents(ref, query) }, true, nil
+		return func(context.Context) (any, error) {
+			page, err := c.api.ListHistoryEvents(ref, query)
+			for index := range page.Events {
+				page.Events[index].Agent = nil
+			}
+			return page, err
+		}, true, nil
 
 	default:
 		return nil, false, nil

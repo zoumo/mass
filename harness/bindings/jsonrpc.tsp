@@ -1,6 +1,7 @@
 import "../modules/service/main.tsp";
 import "./runtime-v7.tsp";
 import "./jsonrpc-session-v7.tsp";
+import "./jsonrpc-observe-v7.tsp";
 
 namespace MASS.Design.RPC;
 

@@ -56,6 +56,7 @@ type RuntimeService interface {
 	CreateRuntime(resource.Runtime) (resource.Runtime, error)
 	GetRuntime(string) (resource.Runtime, error)
 	ListRuntimes(resource.RuntimeQuery) ([]resource.Runtime, error)
+	ListRuntimePage(resource.RuntimeQuery, resource.PageRequest) (resource.RuntimePage, error)
 	UpdateRuntime(string, resource.RuntimeSpec) (resource.Runtime, error)
 	DeleteRuntime(string) error
 	StopRuntime(context.Context, string) (resource.Runtime, error)

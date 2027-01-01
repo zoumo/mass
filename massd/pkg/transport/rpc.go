@@ -281,6 +281,10 @@ func (h *rpcHandler) Handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.Requ
 }
 
 func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.Request) {
+	c.handleVersion(ctx, conn, req, false)
+}
+
+func (c *rpcConnection) handleVersion(ctx context.Context, conn *rpc2.Conn, req *rpc2.Request, v7 bool) {
 	if c.terminal {
 		return
 	}
@@ -360,12 +364,16 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		return
 	}
 	if req.Method == "session/subscribe" {
-		ref, pending, err := decodeSubscribeParams(req.Params)
+		decode := decodeSubscribeParams
+		if v7 {
+			decode = decodeSubscribeV7Params
+		}
+		ref, pending, err := decode(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)
 			return
 		}
-		subscription, ok := c.reserveSubscription(conn)
+		subscription, ok := c.reserveSubscription(conn, v7)
 		if !ok {
 			reply(serviceErrorResponse(ctx, req.ID, subscriptionAlreadyActive()), false)
 			return
@@ -376,7 +384,11 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		return
 	}
 	if req.Method == "session/unsubscribe" {
-		subscriptionID, err := decodeSubscriptionID(req.Params)
+		decode := decodeSubscriptionID
+		if v7 {
+			decode = decodeSubscriptionV7ID
+		}
+		subscriptionID, err := decode(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)
 			return
@@ -384,9 +396,13 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		dispatch(func() { c.dispatchUnsubscribe(ctx, conn, req, subscriptionID) })
 		return
 	}
-	call, known, paramsErr := c.prepareRuntimeCall(req.Method, req.Params)
+	prepareRuntime, prepareSession := c.prepareRuntimeCall, c.prepareSessionCall
+	if v7 {
+		prepareRuntime, prepareSession = c.prepareRuntimeV7Call, c.prepareSessionV7Call
+	}
+	call, known, paramsErr := prepareRuntime(req.Method, req.Params)
 	if !known {
-		call, known, paramsErr = c.prepareSessionCall(req.Method, req.Params)
+		call, known, paramsErr = prepareSession(req.Method, req.Params)
 	}
 	if !known {
 		reply(rpcErrorResponse(req.ID, rpc2.CodeMethodNotFound, "Method not found", ""), false)

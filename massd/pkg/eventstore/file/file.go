@@ -73,20 +73,31 @@ func validateEvent(r identity, e events.SessionEvent) error {
 }
 
 type cursor struct {
-	Session  string   `json:"session"`
+	Session  string   `json:"session,omitempty"`
 	Types    []string `json:"types"`
 	Position uint64   `json:"position"`
 	Order    string   `json:"order"`
 }
 
-func (s *Store) encodeCursor(c cursor) (string, error) {
+func (s *Store) cursorMAC(id string, hideSessionID bool, payload []byte) []byte {
+	mac := hmac.New(sha256.New, []byte(s.cursorKey))
+	if hideSessionID {
+		mac.Write([]byte("history-v7\x00" + id + "\x00"))
+	}
+	mac.Write(payload)
+	return mac.Sum(nil)
+}
+
+func (s *Store) encodeCursor(id string, query store.HistoryQuery, position uint64, order string) (string, error) {
+	c := cursor{Types: query.Types, Position: position, Order: order}
+	if !query.HideSessionID {
+		c.Session = id
+	}
 	b, err := json.Marshal(c)
 	if err != nil {
 		return "", err
 	}
-	mac := hmac.New(sha256.New, []byte(s.cursorKey))
-	mac.Write(b)
-	return base64.RawURLEncoding.EncodeToString(append(mac.Sum(nil), b...)), nil
+	return base64.RawURLEncoding.EncodeToString(append(s.cursorMAC(id, query.HideSessionID, b), b...)), nil
 }
 
 func effectiveHistoryOrder(order string) string {
@@ -151,13 +162,15 @@ func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxByt
 		if err != nil || len(b) <= sha256.Size {
 			return empty, runtime.InvalidArgument("invalid history cursor")
 		}
-		mac := hmac.New(sha256.New, []byte(s.cursorKey))
-		mac.Write(b[sha256.Size:])
-		if !hmac.Equal(b[:sha256.Size], mac.Sum(nil)) {
+		if !hmac.Equal(b[:sha256.Size], s.cursorMAC(id, q.HideSessionID, b[sha256.Size:])) {
 			return empty, runtime.InvalidArgument("invalid history cursor")
 		}
+		cursorSession := id
+		if q.HideSessionID {
+			cursorSession = ""
+		}
 		var anchor cursor
-		if fileio.Decode(b[sha256.Size:], &anchor) != nil || anchor.Session != id || !slices.Equal(anchor.Types, q.Types) {
+		if fileio.Decode(b[sha256.Size:], &anchor) != nil || anchor.Session != cursorSession || !slices.Equal(anchor.Types, q.Types) {
 			return empty, runtime.InvalidArgument("cursor does not match query")
 		}
 		if anchor.Order != effectiveHistoryOrder(q.Order) || anchor.Position == 0 && anchor.Order != store.HistoryOrderAsc {

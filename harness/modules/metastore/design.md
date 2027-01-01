@@ -5,7 +5,7 @@ description: 独立管理 Runtime 与 Session 资源，配置选择唯一权威�
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:09:05+08:00"
+  at: "2027-01-01T20:33:59+08:00"
 sources:
   - id: split-direction
     resource: 项目负责人在 2026-10-20 确认拆分 MetaStore 与 EventStore，并配置选择元数据权威后端
@@ -25,7 +25,7 @@ MetaStore 是独立模块，由 Service 注入和调用，保存 Runtime、Sessi
 
 后端选择不改变 CRUD、资源身份、快照和并发语义。修改配置不等于迁移数据；不自动导入、合并、复制或回退到其他后端。已有数据切换后端须单独完成显式迁移与核验，本轮不定义迁移工具。存储地址及配置文件承载由实现资料维护。
 
-两个后端都使用数据根目录的独立 [Session 列表签名密钥](../../bindings/storage.md#分页签名密钥)。两种后端的格式标记只记录版本。正常打开只接受当前后端规定的格式，详见[存储合同](../../bindings/storage.md#元数据提交与读取)。
+两个后端都使用数据根目录的独立[目录签名密钥](../../bindings/storage.md#分页签名密钥)。两种后端的格式标记只记录版本。正常打开只接受当前后端规定的格式，详见[存储合同](../../bindings/storage.md#元数据提交与读取)。
 
 ## MetaStore 的操作与资源保证
 
@@ -33,7 +33,7 @@ MetaStore 提供 create、get、list、update 和 delete。update 接收完整�
 
 - 保存 Runtime、Session 完整资源及 Runtime 名称归属；支持按名称、内部 UID 和当前原生 ID 分别精确定位 Session。
 - 原子保证 Runtime 名称、Session namespace/name、全局 S 及同库非空原生 ID 不重复（跨 Runtime，离线和归档记录仍占号），不能覆盖其他操作的记录。
-- Runtime 列表按 type 和 state 筛选，按名称升序返回全部匹配项。Session 列表按 namespace、runtimeRef、state、sessionId 和归档范围筛选，再按 namespace 和 name 分页。分页游标遵循 [Service 查询合同](../service/design.md#查询与订阅)。
+- Runtime 列表按 type 和 state 筛选，按名称升序返回全部匹配项或一页。Session 列表按 namespace、runtimeRef、state、sessionId、归档范围和是否仅返回已发布记录筛选，再按 namespace 和 name 分页。分页游标遵循 [Service 查询合同](../service/design.md#查询与订阅)。
 - MetaStore 省略归档范围时查询全部 Session。Service 为公共列表应用未归档默认值，为启动校正和 Runtime 引用检查选择全部记录。
 - create 初始化 generation 为 1；update 比较 spec 时排除 Session 的 `archived`。其余 spec 字段变化时递增。
 - spec 比较、generation 分配与资源写入原子完成，返回本次写入后的资源快照；Service 不计算或传入新的 generation。

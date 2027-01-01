@@ -16,6 +16,7 @@ import (
 type EventBase struct {
 	Native      *agent.NativeEvent `json:"native,omitempty"`
 	Replay      *ReplaySource      `json:"replay,omitempty"`
+	Agent       *AgentOrigin       `json:"agent,omitempty"`
 	EventID     string             `json:"eventId"`
 	Namespace   string             `json:"namespace"`
 	SessionName string             `json:"sessionName"`
@@ -23,6 +24,11 @@ type EventBase struct {
 	Time        time.Time          `json:"time"`
 	ItemID      string             `json:"itemId,omitempty"`
 	Meta        map[string]any     `json:"_meta,omitempty"`
+}
+
+type AgentOrigin struct {
+	RuntimeName string `json:"runtimeName"`
+	SessionID   string `json:"sessionId"`
 }
 
 type ReplaySource struct {
@@ -101,6 +107,9 @@ func (e SessionEvent) Validate() error {
 	if e.Replay != nil && e.Native != nil {
 		return errors.New("replay cannot carry live native evidence")
 	}
+	if e.Agent != nil && (e.Agent.RuntimeName == "" || e.Agent.SessionID == "") {
+		return errors.New("invalid event Agent origin")
+	}
 	switch payload := e.payload.(type) {
 	case agent.DialogueUser:
 		if payload.Key == "" || payload.Root == "" || payload.Kind == "" || e.ItemID == "" || e.Native != nil {
@@ -161,7 +170,8 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 		Namespace   string        `json:"namespace"`
 		SessionName string        `json:"sessionName"`
 		Replay      *ReplaySource `json:"replay,omitempty"`
-	}{e.Namespace, e.SessionName, e.Replay})
+		Agent       *AgentOrigin  `json:"agent,omitempty"`
+	}{e.Namespace, e.SessionName, e.Replay, e.Agent})
 	if err != nil {
 		return nil, err
 	}

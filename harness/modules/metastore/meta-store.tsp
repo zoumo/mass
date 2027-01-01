@@ -35,8 +35,12 @@ interface MetaStore<Resource extends {}, Query extends {}, ListResult> {
   ): void | OperationError;
 }
 
-/** Runtime namespace 必须为空，列表不分页。 */
-alias RuntimeMetaStore = MetaStore<Runtime, RuntimeQuery, Runtime[]>;
+/** Runtime namespace 必须为空。 */
+interface RuntimeMetaStore extends MetaStore<Runtime, RuntimeQuery, Runtime[]> {
+  listPage(query?: RuntimeQuery, page?: PageRequest):
+    | Page<Runtime>
+    | OperationError;
+}
 
 /** Session namespace 必须非空，列表允许跨 namespace 并保留分页。
  * 内部读写和列表快照还保留私有恢复记录（含跨验的输入 WAL 锚点），不经公开 Session 类型序列化。 */
@@ -50,4 +54,7 @@ interface SessionMetaStore
  * 省略 archive 等同 all，覆盖两种归档标记。 */
 model SessionMetaQuery extends SessionQuery {
   sessionId?: string;
+
+  /** 可见目录在分页前排除内部导入占位；启动校正仍可查询内部记录。 */
+  publishedOnly?: boolean;
 }

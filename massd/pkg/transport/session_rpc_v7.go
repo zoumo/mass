@@ -20,6 +20,10 @@ func (c *rpcConnection) prepareSessionV7Call(method string, raw *json.RawMessage
 	case "session/prompt":
 		prompt, err := c.preparePromptV7Call(raw)
 		return prompt, true, err
+	case "session/list":
+		return c.prepareSessionV7List(raw)
+	case "session/history":
+		return c.prepareSessionV7History(raw)
 	case "session/create":
 		session, err := decodeSessionV7Create(raw)
 		if err != nil {
