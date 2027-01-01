@@ -306,7 +306,7 @@ func TestTicketRejectWorkAfterBindingConflict(t *testing.T) {
 	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	api := &ticketIdentityConflict{API: boundary.Svc}
-	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "ticket-conflict"})
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "ticket-conflict"})
 	require.NoError(t, err)
 	server := httptest.NewServer(rpc)
 	t.Cleanup(func() { rpc.Shutdown(); server.Close() })

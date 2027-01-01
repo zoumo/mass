@@ -10,9 +10,11 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 type blockingMutationAPI struct {
@@ -34,29 +36,29 @@ func (a *blockingMutationAPI) CreateSession(context.Context, resource.Session) (
 	return resource.Session{}, nil
 }
 
-func (a *blockingMutationAPI) CreateSessionWithInput(context.Context, resource.SessionCreateInput) (resource.SessionCreated, error) {
-	a.wait("session/create")
-	return resource.SessionCreated{}, nil
-}
-
-func (a *blockingMutationAPI) ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionTransition, error) {
+func (a *blockingMutationAPI) ResumeSessionV7(context.Context, resource.SessionRef, resource.SessionResumeV7) (resource.Session, error) {
 	a.wait("session/resume")
-	return resource.SessionTransition{}, nil
+	return resource.Session{}, nil
 }
 
-func (a *blockingMutationAPI) CloseSession(context.Context, resource.SessionRef) (resource.Session, error) {
+func (a *blockingMutationAPI) CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error) {
 	a.wait("session/close")
 	return resource.Session{}, nil
 }
 
-func (a *blockingMutationAPI) LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error) {
-	a.wait("session/load")
-	return resource.SessionLoadAccepted{}, nil
+func (a *blockingMutationAPI) ImportSession(context.Context, resource.Metadata, resource.SessionSpec, string) (resource.Session, error) {
+	a.wait("session/import")
+	return resource.Session{}, nil
 }
 
-func (a *blockingMutationAPI) CancelHistoryLoad(context.Context, resource.SessionRef, string) (resource.HistoryLoadStatus, error) {
-	a.wait("session/cancelLoad")
-	return resource.HistoryLoadStatus{}, nil
+func (a *blockingMutationAPI) SendPromptV7(context.Context, resource.SessionRef, runtime.Input, *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+	a.wait("session/prompt")
+	return runtime.InputReceipt{}, nil
+}
+
+func (a *blockingMutationAPI) Cancel(context.Context, resource.SessionRef) (runtime.CancelReceipt, error) {
+	a.wait("session/cancel")
+	return runtime.CancelReceipt{}, nil
 }
 
 func (a *blockingMutationAPI) CreateRuntime(resource.Runtime) (resource.Runtime, error) {
@@ -102,22 +104,11 @@ func newBlockingMutationClient(t *testing.T) (*client.Client, *blockingMutationA
 }
 
 func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
-	ref := resource.SessionRef{SessionID: "native"}
+	ref := resource.SessionRef{NativeID: "native"}
 	input := (runtime.Input{Content: []events.ContentBlock{events.Text("mutate")}}).WithID()
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "mutate"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-	}
-	createInput := resource.SessionCreateInput{
-		Metadata:     session.Metadata,
-		Spec:         session.Spec,
-		InitialInput: &input,
-	}
-	load := resource.SessionLoad{
-		Metadata:   resource.Metadata{Namespace: "demo", Name: "loaded"},
-		RuntimeRef: "agent",
-		Cwd:        "/work",
-		SessionID:  "native",
 	}
 	runSpec := resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}
 	run := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: runSpec}
@@ -128,25 +119,22 @@ func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 		call   func(context.Context, *client.Client) error
 	}{
 		{name: "create session", method: "session/create", call: func(ctx context.Context, c *client.Client) error {
-			return c.CreateSession(ctx, session, nil)
-		}},
-		{name: "create session with input", method: "session/create", call: func(ctx context.Context, c *client.Client) error {
-			return c.CreateSessionWithInput(ctx, createInput, nil)
+			return rpcfixture.DiscardResult(c.CreateSessionV7(ctx, session))
 		}},
 		{name: "resume session", method: "session/resume", call: func(ctx context.Context, c *client.Client) error {
-			return c.ResumeSession(ctx, ref, nil)
+			return rpcfixture.DiscardResult(c.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{}))
 		}},
-		{name: "resume session with input", method: "session/resume", call: func(ctx context.Context, c *client.Client) error {
-			return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: new(input.WithID())}, &resource.SessionTransition{})
+		{name: "prompt", method: "session/prompt", call: func(ctx context.Context, c *client.Client) error {
+			return rpcfixture.DiscardResult(c.SendPromptV7(ctx, ref, input, nil))
 		}},
 		{name: "close session", method: "session/close", call: func(ctx context.Context, c *client.Client) error {
-			return c.CloseSession(ctx, ref, nil)
+			return rpcfixture.DiscardResult(c.CloseSessionV7(ctx, ref, nil))
 		}},
-		{name: "load session", method: "session/load", call: func(ctx context.Context, c *client.Client) error {
-			return c.LoadSession(ctx, load, nil)
+		{name: "import session", method: "session/import", call: func(ctx context.Context, c *client.Client) error {
+			return rpcfixture.DiscardResult(c.ImportSessionV7(ctx, session.Metadata, session.Spec, "native"))
 		}},
-		{name: "cancel history load", method: "session/cancelLoad", call: func(ctx context.Context, c *client.Client) error {
-			return c.CancelHistoryLoad(ctx, ref, "load-1", nil)
+		{name: "cancel work", method: "session/cancel", call: func(ctx context.Context, c *client.Client) error {
+			return c.CancelV7(ctx, rpcwire.SessionRefV7{SessionID: ref.NativeID}, nil)
 		}},
 		{name: "create runtime", method: "runtime/create", call: func(ctx context.Context, c *client.Client) error {
 			return c.CreateRuntime(ctx, run, nil)
@@ -197,7 +185,7 @@ func TestClientMutatingCallRejectedBeforeDispatchStaysKnown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := wsClient.CreateSession(ctx, resource.Session{}, nil)
+	err := rpcfixture.DiscardResult(wsClient.CreateSessionV7(ctx, resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "valid"}, Spec: resource.SessionSpec{RuntimeRef: "agent", Cwd: "/work"}}))
 	require.ErrorIs(t, err, context.Canceled)
 	var public *runtime.OperationError
 	require.NotErrorAs(t, err, &public)

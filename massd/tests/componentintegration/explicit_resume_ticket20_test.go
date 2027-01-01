@@ -22,6 +22,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -173,7 +174,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			})
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, c.Close()) })
-			observer, err := c.Subscribe(fixture.Context(t), ref)
+			observer, err := c.Subscribe(fixture.Context(t), resource.SessionRef{NativeID: created.Status.NativeID})
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, observer.Close()) })
 			originalWire, err := os.ReadFile(filepath.Join(native, "wire.jsonl"))
@@ -194,26 +195,28 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 				require.NoFileExists(t, filepath.Join(native, "release-receipt"))
 			}
 			close(resume)
-			var got resource.SessionTransition
-			require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}).WithID())}, &got))
-			require.Equal(t, ref.SessionID, got.Status.SessionID)
-			require.NotNil(t, got.PromptReceipt)
-			require.NotEmpty(t, got.PromptReceipt.Submission)
-			require.Equal(t, runtime.Bool(true), got.PromptReceipt.Acceptance.Sent)
+			wireRef := resource.SessionRef{NativeID: created.Status.NativeID}
+			got, err := c.ResumeSessionV7(fixture.Context(t), wireRef, resource.SessionResumeV7{})
+			require.NoError(t, err)
+			require.Equal(t, wireRef.NativeID, got.Status.Agent.SessionID)
+			receipt, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}).WithID(), nil)
+			require.NoError(t, err)
+			require.NotEmpty(t, receipt.Submission)
+			require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 			if kind == "claude" {
-				require.Nil(t, got.PromptReceipt.Acceptance.NativeAccepted)
+				require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 			} else {
-				require.Equal(t, runtime.Bool(true), got.PromptReceipt.Acceptance.NativeAccepted)
+				require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Accepted)
 			}
 			var runtimeMessage events.SessionEvent
 			if scenario.mode == "terminal-before-receipt" {
 				require.FileExists(t, filepath.Join(native, "receipt-gated"), "peer must hold the resume receipt until the public stream observes completion")
-				require.Equal(t, "turn-2", got.PromptReceipt.Submission)
+				require.Equal(t, "turn-2", receipt.Submission)
 				for _, typ := range []string{"agent.message", "session.state_update"} {
 					select {
 					case observed := <-seen:
 						require.Equal(t, typ, observed.Type())
-						require.Equal(t, got.Status.NativeID, observed.SessionID)
+						require.Equal(t, got.Status.Agent.SessionID, observed.SessionID)
 						if typ == "agent.message" {
 							runtimeMessage = observed
 						}
@@ -224,7 +227,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			}
 			after := wait(2)
 			if scenario.mode == "terminal-before-receipt" {
-				require.Equal(t, fixture.ScopedItemID(got.Status.NativeID, runtimeMessage.ItemID), after.Events[1].ItemID)
+				require.Equal(t, fixture.ScopedItemID(got.Status.Agent.SessionID, runtimeMessage.ItemID), after.Events[1].ItemID)
 				require.Equal(t, runtimeMessage.Payload(), after.Events[1].Payload())
 			}
 			require.Equal(t, before.Events[0], after.Events[0])
@@ -235,11 +238,11 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 				if streamed.Type() != "agent.message" {
 					continue
 				}
-				persisted, e := json.Marshal(after.Events[1])
+				persisted, e := json.Marshal(rpcwire.ObservedEvent{SessionEvent: after.Events[1]})
 				require.NoError(t, e)
 				require.NotNil(t, streamed.Native)
 				require.Equal(t, kind, streamed.Native.AgentType)
-				wire, e := json.Marshal(streamed.WithoutNative())
+				wire, e := json.Marshal(rpcwire.ObservedEvent{SessionEvent: streamed.WithoutNative()})
 				require.NoError(t, e)
 				require.JSONEq(t, string(persisted), string(wire))
 				require.Equal(t, events.Source{}, streamed.Source())
@@ -454,22 +457,19 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			cmd.Stderr = &stderr
 			raw, err := cmd.Output()
 			require.NoError(t, err, "%s", stderr.String())
-			var resumed resource.SessionTransition
+			var resumed rpcwire.SessionV7
 			require.NoError(t, json.Unmarshal(raw, &resumed))
-			require.Equal(t, f.ref.SessionID, resumed.Status.SessionID)
-			require.NotNil(t, resumed.PromptReceipt)
-			requireCLIInputID(t, stderr.String(), resumed.PromptReceipt.InputID)
+			require.Equal(t, f.nativeID, resumed.Status.Agent.SessionID)
+			receipt := readCLIPromptReceipt(t, stderr.String())
 			before := ticket20Wait(t, f, 2)
 			require.Equal(t, events.Text("new explicit input"), before.Events[1].Payload().(events.AgentMessage).Content[0])
-			retry := exec.CommandContext(fixture.Context(t), ctl, append(args, "--input-id", resumed.PromptReceipt.InputID)...)
-			stderr.Reset()
-			retry.Stderr = &stderr
-			retried, err := retry.Output()
-			require.NoError(t, err, "%s", stderr.String())
-			var known resource.SessionTransition
-			require.NoError(t, json.Unmarshal(retried, &known))
-			require.Nil(t, known.PromptError)
-			require.Equal(t, resumed.PromptReceipt, known.PromptReceipt)
+			var original runtime.Input
+			require.NoError(t, json.Unmarshal([]byte(input), &original))
+			original.InputID = receipt.PromptID
+			retry := fixture.NewRPCClient(t, server.URL, "")
+			known, err := retry.SendPromptFromSessionV7(fixture.Context(t), resumed, original)
+			require.NoError(t, err)
+			require.Equal(t, receipt, known)
 			for _, call := range ticket20Wire(t, f) {
 				if call.Method == "input" && call.Params["text"] == "new explicit input" {
 					if kind == "claude" {
@@ -497,7 +497,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			server2 := httptest.NewServer(h2)
 			t.Cleanup(server2.Close)
 			emptyClient := fixture.NewRPCClient(t, server2.URL, "")
-			err = emptyClient.ResumeSession(fixture.Context(t), f.ref, nil)
+			err = fixture.DiscardResult(emptyClient.ResumeSessionV7(fixture.Context(t), resource.SessionRef{NativeID: f.nativeID}, resource.SessionResumeV7{}))
 			require.NoError(t, err)
 			_, err = f.svc.SendPrompt(fixture.Context(t), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("after restart")}})
 			require.NoError(t, err)
@@ -506,10 +506,11 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			require.NoError(t, err)
 			// The generated client carries explicit input by ID as well as CLI's name route.
 			c := fixture.NewRPCClient(t, server2.URL, "")
-			var result resource.SessionTransition
-			err = c.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{Prompt: new((runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}).WithID())}, &result)
+			wireRef := resource.SessionRef{NativeID: f.nativeID}
+			require.NoError(t, fixture.DiscardResult(c.ResumeSessionV7(fixture.Context(t), wireRef, resource.SessionResumeV7{})))
+			receipt, err = c.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}).WithID(), nil)
 			require.NoError(t, err)
-			require.NotNil(t, result.PromptReceipt)
+			require.NotEmpty(t, receipt.PromptID)
 			ticket20Wait(t, f, 4)
 			_, err = f.svc.CloseSession(fixture.Context(t), f.ref)
 			require.NoError(t, err)

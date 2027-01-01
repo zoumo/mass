@@ -36,7 +36,7 @@ func (f *Fixture) ensureMASS() {
 		instance, err := massd.Start(f.t.Context(), massd.Options{
 			DataDir:              filepath.Join(f.Dir, "fixture-mass"),
 			ExplicitRuntimesOnly: true,
-			Transport:            transport.Options{Token: token, WriteTimeout: time.Second, FixtureV7Methods: true},
+			Transport:            transport.Options{Token: token, WriteTimeout: time.Second},
 		})
 		require.NoError(f.t, err)
 		f.t.Cleanup(func() {

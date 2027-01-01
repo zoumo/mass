@@ -74,7 +74,7 @@ func TestRPCInstanceBudgetDuringSubscription(t *testing.T) {
 	fixture.api.release = release
 	fixture.api.mu.Unlock()
 
-	const params = `{"session":{"sessionId":"observed"}}`
+	const params = `{"sessionRef":{"sessionId":"observed"}}`
 	first := subscriptionRPCConn(t, fixture)
 	sendCall(t, first, "first", "session/subscribe", params)
 	select {

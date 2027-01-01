@@ -32,7 +32,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	instance, err := massd.Start(ctx, massd.Options{
-		DataDir: t.TempDir(), ExplicitRuntimesOnly: true, Transport: transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second},
+		DataDir: t.TempDir(), ExplicitRuntimesOnly: true, Transport: transport.Options{WriteTimeout: time.Second},
 	})
 	require.NoError(t, err)
 	server := httptest.NewServer(instance.Handler())
@@ -70,10 +70,10 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	unselected := resource.SessionRef{Namespace: router.Namespace, Name: router.Name}
 	require.NotEqual(t, selected, unselected)
 
-	getSession := func(ref resource.SessionRef) resource.Session {
+	getSession := func(ref resource.SessionRef) rpcwire.SessionV7 {
 		t.Helper()
-		var current resource.Session
-		require.NoError(t, rpc.GetSession(ctx, ref, &current))
+		var current rpcwire.SessionV7
+		require.NoError(t, fixture.SaveResult(&current)(rpc.GetSessionV7(ctx, ref)))
 		return current
 	}
 	getRuntime := func() resource.Runtime {
@@ -83,14 +83,14 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		return current
 	}
 	selectedStatus := getSession(selected).Status
-	selectedNativeID := selectedStatus.NativeID
+	selectedNativeID := selectedStatus.Agent.SessionID
 	require.NotEmpty(t, selectedNativeID)
-	require.NotEqual(t, selectedStatus.SessionID, selectedNativeID)
+	require.Equal(t, issue.SessionID, selectedNativeID)
 	waitIdle := func(ref resource.SessionRef) {
 		t.Helper()
 		require.Eventually(t, func() bool {
-			var current resource.Session
-			return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+			var current rpcwire.SessionV7
+			return fixture.SaveResult(&current)(rpc.GetSessionV7(ctx, ref)) == nil && current.Status.State == events.Idle
 		}, 5*time.Second, 10*time.Millisecond)
 	}
 	path := "/apis/core/v1/session-bindings/" + issue.ID + "/chat"
@@ -111,13 +111,13 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		return fixture.ReadNativeCalls(t, pidPath+".calls")
 	}
 	waitIdle(selected)
-	require.NoError(t, rpc.SendPrompt(ctx, selected, input("before exit").WithID(), nil))
+	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, selected, input("before exit").WithID(), nil)))
 	waitIdle(selected)
 	subscription, err := rpc.Subscribe(ctx, selected)
 	require.NoError(t, err)
-	var interrupted runtime.InputReceipt
-	require.NoError(t, rpc.SendPrompt(ctx, selected, input("hold after tool").WithID(), &interrupted))
-	require.Equal(t, runtime.Bool(true), interrupted.Acceptance.Sent)
+	var interrupted rpcwire.PromptReceipt
+	require.NoError(t, fixture.SaveResult(&interrupted)(rpc.SendPromptV7(ctx, selected, input("hold after tool").WithID(), nil)))
+	require.Equal(t, rpcwire.EvidenceYes, interrupted.Evidence.Sent)
 	approvalCtx, cancelApproval := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelApproval()
 	approval := ""
@@ -173,12 +173,12 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	}{{selected, issue.SessionID}, {unselected, router.SessionID}} {
 		ref := target.ref
 		state := getSession(ref).Status
-		require.Equal(t, target.nativeID, state.NativeID)
+		require.Equal(t, target.nativeID, state.Agent.SessionID)
 		require.Equal(t, events.SessionState("offline"), state.State)
 		require.Equal(t, resource.SessionReasonOwnerReleased, state.Reason)
 	}
 	var public *runtime.OperationError
-	require.ErrorAs(t, rpc.SendPrompt(ctx, selected, input("must not send").WithID(), nil), &public)
+	require.ErrorAs(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, selected, input("must not send").WithID(), nil)), &public)
 	require.Equal(t, "session_resume_required", public.Reason)
 	require.Equal(t, calls, audit(), "neither settlement nor rejected prompt starts or sends anything")
 	afterExit := chatHistory().Events
@@ -204,7 +204,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}, receipt.Evidence)
 	waitIdle(selected)
 	resumed := getSession(selected)
-	require.Equal(t, issue.SessionID, resumed.Status.NativeID)
+	require.Equal(t, issue.SessionID, resumed.Status.Agent.SessionID)
 	require.Equal(t, issue.Namespace+"/"+issue.Name, resumed.Metadata.Namespace+"/"+resumed.Metadata.Name)
 	require.Equal(t, "running", getRuntime().Status.State)
 	require.Equal(t, notResumed, getSession(unselected))
@@ -231,7 +231,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, []events.ContentBlock{events.Text("reply: new chat prompt")}, reply.Content)
 
-	require.ErrorAs(t, rpc.Answer(ctx, selected, approval, map[string]any{"outcome": string(agent.PermissionCancelled)}, nil), &public)
+	require.ErrorAs(t, rpc.AnswerV7(ctx, rpcwire.SessionRefV7{Namespace: selected.Namespace, Name: selected.Name}, approval, map[string]any{"outcome": string(agent.PermissionCancelled)}, nil), &public)
 	require.Equal(t, "operation_rejected", public.Reason)
 	finalCalls := audit()
 	require.GreaterOrEqual(t, len(finalCalls), len(afterStart))

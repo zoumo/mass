@@ -41,7 +41,7 @@ func (api replayRoleSessionAPI) GetSession(ref resource.SessionRef) (resource.Se
 
 func replayRoleEndpoint(t *testing.T, api transport.API) string {
 	t.Helper()
-	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: 1e9, ServerVersion: "role-replay"})
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: 1e9, ServerVersion: "role-replay"})
 	require.NoError(t, err)
 	server := httptest.NewServer(rpc)
 	t.Cleanup(func() {

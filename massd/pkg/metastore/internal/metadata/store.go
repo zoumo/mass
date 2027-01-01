@@ -187,7 +187,7 @@ func validateTargets(session resource.Session) error {
 		reservations++
 	}
 	for name, target := range session.Recovery.Previous {
-		if name == "" || name == session.Spec.RuntimeRef || target.RuntimeUID == "" ||
+		if name == "" || name == session.Spec.RuntimeRef && len(session.Recovery.Retired) == 0 || target.RuntimeUID == "" ||
 			target.Spec.Cwd != session.Spec.Cwd || resource.ValidateSessionID(target.NativeID) != nil {
 			return errors.New("invalid retained session target")
 		}

@@ -65,7 +65,7 @@ func TestUnixSocketDaemonAndCLI(t *testing.T) {
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		var output, stderr bytes.Buffer
 		require.Zero(collect, massctl.Run(t.Context(), args, nil, &output, &stderr), stderr.String())
-		require.JSONEq(collect, "[]", output.String())
+		require.JSONEq(collect, `{"items":[]}`, output.String())
 	}, 10*time.Second, 50*time.Millisecond)
 	t.Setenv("MASS_TOKEN", "wrong-token")
 	require.Equal(t, 1, massctl.Run(t.Context(), args, nil, io.Discard, io.Discard))

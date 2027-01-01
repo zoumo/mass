@@ -225,7 +225,7 @@ type observeV7Event struct {
 	SessionID   json.RawMessage        `json:"sessionId"`
 	EventID     string                 `json:"eventId"`
 	Agent       rpcwire.SessionAgentV7 `json:"agent"`
-	Replay      *events.ReplaySource   `json:"replay"`
+	Replay      json.RawMessage        `json:"replay"`
 }
 
 func expectObserveEvent(t *testing.T, got observeV7Event, eventID, runtimeName, nativeID string) {
@@ -395,7 +395,7 @@ func TestObserveV7HistoryAndSubscriptions(t *testing.T) {
 	for _, observer := range observers {
 		got := readObserveNotification(t, observer.socket, observer.id)
 		expectObserveEvent(t, got, rebound.EventID, "next-agent", "rebound-native")
-		require.Equal(t, rebound.Replay, got.Replay)
+		require.Empty(t, got.Replay)
 	}
 	awaitHistory(rebound.EventID)
 
@@ -406,7 +406,7 @@ func TestObserveV7HistoryAndSubscriptions(t *testing.T) {
 	catchup := decodeObserveResult[historyPage](t, reconnected.result(t, "session/history", fmt.Sprintf(`{"sessionRef":{"sessionId":"rebound-native"},"query":{"types":["agent.message"],"order":"asc"},"page":{"after":%q}}`, desc.ResumeAfter)))
 	require.Len(t, catchup.Events, 1)
 	expectObserveEvent(t, catchup.Events[0], rebound.EventID, "next-agent", "rebound-native")
-	require.Equal(t, rebound.Replay, catchup.Events[0].Replay)
+	require.Empty(t, catchup.Events[0].Replay)
 	cursorWithoutUID(catchup.ResumeAfter)
 	asc := decodeObserveResult[historyPage](t, reconnected.result(t, "session/history", "{"+byName+`,"query":{"order":"asc"},"page":{"limit":1}}`))
 	require.Len(t, asc.Events, 1)

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -103,14 +104,15 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	_, err = uuid.Parse(opened.Status.SessionID)
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: opened.Status.SessionID}
-	observer, err := client.Subscribe(fixture.Context(t), ref)
+	wireRef := resource.SessionRef{NativeID: opened.Status.NativeID}
+	observer, err := client.Subscribe(fixture.Context(t), wireRef)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, observer.Close()) })
 	release()
 	event, err := observer.Next(fixture.Context(t))
 	require.NoError(t, err)
 	require.Equal(t, "session.error", event.Type())
-	require.Equal(t, ref.SessionID, event.SessionID)
+	require.Equal(t, opened.Metadata.Namespace+"/"+opened.Metadata.Name, event.SessionID)
 	require.Equal(t, opened.Metadata.Namespace, event.Namespace)
 	require.Equal(t, opened.Metadata.Name, event.SessionName)
 	require.NotEmpty(t, event.EventID)
@@ -119,9 +121,9 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 	require.NoError(t, err)
 	require.Empty(t, page.Events)
-	var receipt runtime.InputReceipt
-	require.NoError(t, client.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), &receipt))
-	require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, fixture.SaveResult(&receipt)(client.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
+	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 	answered := false
 	for {
 		event, err = observer.Next(fixture.Context(t))
@@ -137,5 +139,5 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 		page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{Types: []string{"agent.message"}})
 		return err == nil && len(page.Events) > 0
 	}, 5*time.Second, time.Millisecond)
-	require.NoError(t, client.CloseSession(fixture.Context(t), ref, nil))
+	require.NoError(t, fixture.DiscardResult(client.CloseSessionV7(fixture.Context(t), wireRef, nil)))
 }

@@ -71,7 +71,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	defer handler.Shutdown()
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	ref := resource.SessionRef{SessionID: created.Status.SessionID}
+	ref := resource.SessionRef{Namespace: created.Metadata.Namespace, Name: created.Metadata.Name}
 	c := newServiceTestClient(t, "ws"+strings.TrimPrefix(server.URL, "http")+"/jsonrpc", "fixture")
 	defer c.Close()
 	sub, err := c.Subscribe(ctx, ref)
@@ -99,7 +99,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	require.Equal(t, seed.EventID, got.EventID)
 	var initial store.HistoryPage
 	require.Eventually(t, func() bool {
-		err := c.History(ctx, ref, store.HistoryQuery{Order: store.HistoryOrderDesc}, &initial)
+		err := fixture.SaveResult(&initial)(c.HistoryV7(ctx, ref, store.HistoryQuery{Order: store.HistoryOrderDesc}))
 		return err == nil && initial.SyncedEventID != nil && *initial.SyncedEventID == seed.EventID
 	}, 3*time.Second, 10*time.Millisecond)
 	require.NotEmpty(t, initial.ResumeAfter)
@@ -125,7 +125,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	}
 	var behind store.HistoryPage
 	q := store.HistoryQuery{After: initial.ResumeAfter, Order: store.HistoryOrderAsc, Limit: 1}
-	require.NoError(t, c.History(ctx, ref, q, &behind))
+	require.NoError(t, fixture.SaveResult(&behind)(c.HistoryV7(ctx, ref, q)))
 	require.Empty(t, behind.Events)
 	require.Empty(t, behind.Next)
 	require.Equal(t, &seed.EventID, behind.SyncedEventID)
@@ -149,7 +149,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	require.NoError(t, err)
 	defer reconnected.Close()
 	var beforeCatchup store.HistoryPage
-	require.NoError(t, c.History(ctx, ref, q, &beforeCatchup))
+	require.NoError(t, fixture.SaveResult(&beforeCatchup)(c.HistoryV7(ctx, ref, q)))
 	require.Empty(t, beforeCatchup.Events)
 	require.Equal(t, initial.ResumeAfter, beforeCatchup.ResumeAfter)
 	_, err = db.ExecContext(ctx, "DROP TRIGGER fail_projection")
@@ -162,7 +162,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	rendered := map[string]bool{seed.EventID: true, liveA.EventID: true, liveB.EventID: true}
 	require.Eventually(t, func() bool {
 		var page store.HistoryPage
-		if err := c.History(ctx, ref, q, &page); err != nil {
+		if err := fixture.SaveResult(&page)(c.HistoryV7(ctx, ref, q)); err != nil {
 			return false
 		}
 		for _, event := range page.Events {
@@ -195,7 +195,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	defer reopened.Close()
 	var restored store.HistoryPage
 	require.Eventually(t, func() bool {
-		restored, err = reopened.ListHistory(ref.SessionID, store.HistoryQuery{Order: store.HistoryOrderAsc})
+		restored, err = reopened.ListHistory(created.Status.SessionID, store.HistoryQuery{Order: store.HistoryOrderAsc})
 		return err == nil && len(restored.Events) == 4
 	}, 3*time.Second, 10*time.Millisecond)
 	require.Equal(t, &missed.EventID, restored.SyncedEventID)

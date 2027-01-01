@@ -264,22 +264,18 @@ func assertHandoffThenImportV7RPC(t *testing.T, authority string) {
 	require.Equal(t, &events.AgentOrigin{RuntimeName: "source", SessionID: oldNative}, oldHistory.Events[0].Agent)
 
 	params := fmt.Sprintf(`{"metadata":{"namespace":"demo","name":"imported"},"spec":{"runtimeRef":{"name":"reader"},"cwd":"/remote"},"sessionId":%q}`, oldNative)
-	openEndpoint := func(enabled bool) string {
-		rpc, err := New(restarted, Options{WriteTimeout: time.Second, FixtureV7Methods: enabled})
+	openEndpoint := func() string {
+		rpc, err := New(restarted, Options{WriteTimeout: time.Second})
 		require.NoError(t, err)
 		server := httptest.NewServer(rpc)
 		t.Cleanup(server.Close)
 		t.Cleanup(rpc.Shutdown)
 		return observeV7URL(server)
 	}
-	legacy := dialPromptV7Test(t, openEndpoint(false))
-	legacyImport := callPromptV7Test(t, legacy, "session/import", params)
-	require.NotNil(t, legacyImport.Error)
-	require.EqualValues(t, rpc2.CodeMethodNotFound, legacyImport.Error.Code)
-	endpoint := openEndpoint(true)
+	endpoint := openEndpoint()
 	importSocket := dialPromptV7Test(t, endpoint)
 	for _, method := range []string{"session/inputEvidence", "session/promptEvidence"} {
-		for _, connection := range []*websocket.Conn{legacy, importSocket} {
+		for _, connection := range []*websocket.Conn{importSocket} {
 			for _, params := range []string{
 				`{"session":{"namespace":"demo","name":"review"},"inputId":"unavailable"}`,
 				`{"sessionRef":{"namespace":"demo","name":"review"},"inputId":"unavailable"}`,

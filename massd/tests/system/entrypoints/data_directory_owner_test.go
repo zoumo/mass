@@ -65,9 +65,9 @@ func TestDataDirectoryHasOneWriterAcrossPathAliases(t *testing.T) {
 	require.True(t, strings.HasSuffix(ready.URL, "/jsonrpc"))
 
 	c := fixture.NewRPCClient(t, ready.URL, "")
-	var rows []resource.Runtime
+	var rows resource.RuntimePage
 	require.NoError(t, c.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &rows))
-	require.Empty(t, rows)
+	require.Empty(t, rows.Items)
 	before := snapshotTree(t, data)
 
 	secondCtx, secondCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -88,9 +88,9 @@ func TestDataDirectoryHasOneWriterAcrossPathAliases(t *testing.T) {
 	_, err = os.Stat(filepath.Join(data, "private"))
 	require.True(t, os.IsNotExist(err), "second writer must not construct a Driver")
 
-	var rowsAfter []resource.Runtime
+	var rowsAfter resource.RuntimePage
 	require.NoError(t, c.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &rowsAfter))
-	require.Equal(t, rows, rowsAfter)
+	require.Equal(t, rows.Items, rowsAfter.Items)
 	require.NoError(t, first.Process.Signal(syscall.SIGTERM))
 	done := make(chan error, 1)
 	go func() { done <- first.Wait() }()

@@ -55,7 +55,7 @@ func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
 	boundary.Driver.AllowResume = true
 	identity := &ticketIdentityConflict{API: boundary.Svc}
 	gate := &archiveAfterClose{ticketIdentityConflict: identity, closed: make(chan resource.Session, 1), conflict: conflict}
-	rpc, err := transport.New(gate, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "rotation-archive"})
+	rpc, err := transport.New(gate, transport.Options{WriteTimeout: time.Second, ServerVersion: "rotation-archive"})
 	require.NoError(t, err)
 	server := httptest.NewServer(rpc)
 	t.Cleanup(func() { rpc.Shutdown(); server.Close() })

@@ -193,6 +193,11 @@ share an inventory. Each case retains its original ISTQB level across groups.
 Discovery uses `go list -race`. Ordinary packages run with
 `go test -json -race -count=1`.
 
+MASS protocol tests must use the production v7 handshake and method shapes.
+Older wire shapes are valid only as explicit rejection cases. Exercise upgrade
+fixtures in a fresh data directory containing a controlled old metastore/WAL
+copy; never run protocol acceptance against operator data.
+
 For the same browser revision as GitHub Actions, install Chromium from the
 locked Playwright version. The Web script defaults to installed Google Chrome.
 GitHub Actions uses Ubuntu 26.04 and adds `--with-deps` to install Chromium's

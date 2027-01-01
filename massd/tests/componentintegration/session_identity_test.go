@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
@@ -64,7 +65,7 @@ func TestRPCCreateWaitsForIdentityAndSeparatesNativeID(t *testing.T) {
 	server := httptest.NewServer(h)
 	defer server.Close()
 	type result struct {
-		session resource.SessionCreated
+		session rpcwire.SessionV7
 		err     error
 	}
 	rpcClient := fixture.NewRPCClient(t, server.URL, "test-token")
@@ -76,11 +77,11 @@ func TestRPCCreateWaitsForIdentityAndSeparatesNativeID(t *testing.T) {
 	}()
 	done := make(chan result, 1)
 	go func() {
-		var created resource.SessionCreated
-		err := rpcClient.CreateSession(c, resource.Session{
+		var created rpcwire.SessionV7
+		err := fixture.SaveResult(&created)(rpcClient.CreateSessionV7(c, resource.Session{
 			Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}},
-		}, &created)
+		}))
 		done <- result{session: created, err: err}
 	}()
 	select {
@@ -104,17 +105,19 @@ func TestRPCCreateWaitsForIdentityAndSeparatesNativeID(t *testing.T) {
 		t.Fatal(c.Err())
 	}
 	require.NoError(t, out.err)
-	require.NoError(t, uuid.Validate(out.session.Status.SessionID))
-	require.Equal(t, out.session.Metadata.UID, out.session.Status.SessionID)
-	require.Equal(t, nativeID, out.session.Status.NativeID)
+	stored, err := svc.GetSession(resource.SessionRef{NativeID: nativeID})
+	require.NoError(t, err)
+	require.NoError(t, uuid.Validate(stored.Metadata.UID))
+	require.Equal(t, stored.Metadata.UID, stored.Status.SessionID)
+	require.Equal(t, nativeID, out.session.Status.Agent.SessionID)
 	for _, ref := range []resource.SessionRef{
-		{SessionID: out.session.Status.SessionID},
+		{NativeID: nativeID},
 		{Namespace: "one", Name: "demo"},
 	} {
-		var found resource.Session
-		require.NoError(t, rpcClient.GetSession(c, ref, &found))
-		require.Equal(t, out.session.Status.SessionID, found.Status.SessionID)
-		require.Equal(t, nativeID, found.Status.NativeID)
+		var found rpcwire.SessionV7
+		require.NoError(t, fixture.SaveResult(&found)(rpcClient.GetSessionV7(c, ref)))
+		require.Equal(t, out.session.Metadata, found.Metadata)
+		require.Equal(t, nativeID, found.Status.Agent.SessionID)
 	}
-	require.NoError(t, rpcClient.CloseSession(c, resource.SessionRef{Namespace: "one", Name: "demo"}, nil))
+	require.NoError(t, fixture.DiscardResult(rpcClient.CloseSessionV7(c, resource.SessionRef{Namespace: "one", Name: "demo"}, nil)))
 }

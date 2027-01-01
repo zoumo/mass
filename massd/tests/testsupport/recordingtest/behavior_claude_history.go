@@ -12,6 +12,8 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
+	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -96,17 +98,26 @@ func compareBehaviorClaudeHistory(history []events.SessionEvent, nativeID string
 func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events.SessionEvent, externalIDs ...string) []string {
 	t := d.t
 	t.Helper()
-	history, err := eventfile.Open(filepath.Join(d.root, "original", "data"), false)
+	data := filepath.Join(d.root, "original", "data")
+	meta, err := backend.Open(data, metastore.Config{}, true)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, meta.Close()) }()
+	session, err := meta.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, d.facts.SessionID, session.Status.NativeID)
+	uid := session.Metadata.UID
+	require.NotEmpty(t, uid)
+	history, err := eventfile.Open(data, false)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, history.Close()) }()
-	_, tail, err := history.CommittedBounds(ref.SessionID, "")
+	_, tail, err := history.CommittedBounds(uid, "")
 	require.NoError(t, err)
 	intents := make(map[string]events.InputJournal)
 	results := make(map[string]events.InputJournal)
 	rows := make(map[string]events.SessionEvent)
 	var external []events.SessionEvent
 	for position := uint64(1); position <= tail; position++ {
-		event, err := history.ReadCommitted(ref.SessionID, position)
+		event, err := history.ReadCommitted(uid, position)
 		require.NoError(t, err)
 		switch payload := event.Payload().(type) {
 		case events.InputJournal:

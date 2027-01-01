@@ -104,9 +104,9 @@ func TestEntrypointDaemonIsolatesAmbientEnvironment(t *testing.T) {
 			s.SetupTest()
 			assert.False(t, slices.Contains(s.daemon.cmd.Environ(), "HOME="+home), "daemon HOME must not come from its parent")
 			client := fixture.NewRPCClient(t, s.url, "")
-			var runtimes []resource.Runtime
+			var runtimes resource.RuntimePage
 			s.Require().NoError(client.ListRuntimes(fixture.Context(t), resource.RuntimeQuery{}, &runtimes))
-			assert.Empty(t, runtimes)
+			assert.Empty(t, runtimes.Items)
 		})
 	}
 }

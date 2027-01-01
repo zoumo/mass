@@ -23,8 +23,10 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -126,14 +128,16 @@ func TestStandaloneMASSOperatorAccess(t *testing.T) {
 	for {
 		event, err := healthySubscription.Next(ctx)
 		require.NoError(t, err)
-		require.Equal(t, router.SessionID, event.SessionID)
+		require.Equal(t, router.Namespace+"/"+router.Name, event.SessionID)
 		if message, ok := event.Payload().(events.AgentMessage); ok && len(message.Content) > 0 {
+			require.NotNil(t, event.Agent)
+			require.Equal(t, router.SessionID, event.Agent.SessionID)
 			require.Equal(t, events.Text(final), message.Content[0])
 			break
 		}
 	}
-	var found resource.Session
-	require.NoError(t, slow.GetSession(ctx, ref, &found))
+	var found rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&found)(slow.GetSessionV7(ctx, ref)))
 	require.Equal(t, router.Namespace+"/"+router.Name, found.Metadata.Namespace+"/"+found.Metadata.Name)
 	require.True(t, frames.Scan(), "%v", frames.Err())
 	var frame struct{ Kind string }
@@ -155,8 +159,8 @@ func TestStandaloneMASSOperatorAccess(t *testing.T) {
 	p.WaitStopped(t, false)
 	waitInternalEvent(t, f, receipt.EventID, "sent")
 	checkMassdUpgrade(t, tlsDial, wss, token, "", "", http.StatusSwitchingProtocols)
-	var afterCoreExit resource.Session
-	require.NoError(t, healthy.GetSession(ctx, ref, &afterCoreExit))
+	var afterCoreExit rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&afterCoreExit)(healthy.GetSessionV7(ctx, ref)))
 	require.Equal(t, router.Namespace+"/"+router.Name, afterCoreExit.Metadata.Namespace+"/"+afterCoreExit.Metadata.Name)
 	stopMASS()
 	requireMASSSubscriptionError(t, ctx, healthySubscription, "unavailable", "server_shutdown")
@@ -243,9 +247,9 @@ func checkMassctlSession(t *testing.T, endpoint, token string, binding sessionpk
 		command.Env = []string{"MASS_TOKEN=" + token}
 		output, err := command.CombinedOutput()
 		require.NoError(t, err, "%s", output)
-		var found resource.Session
+		var found rpcwire.SessionV7
 		require.NoError(t, json.Unmarshal(output, &found))
-		require.Equal(t, binding.SessionID, found.Status.NativeID)
+		require.Equal(t, binding.SessionID, found.Status.Agent.SessionID)
 		require.Equal(t, binding.Namespace+"/"+binding.Name, found.Metadata.Namespace+"/"+found.Metadata.Name)
 	}
 }

@@ -238,8 +238,8 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 	saved := corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+work.SessionBinding.ID)
 	require.Equal(t, "sent", saved.Reminder.Status)
-	var history store.HistoryPage
-	require.NoError(t, massd.History(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name}, store.HistoryQuery{}, &history))
+	history, err := massd.HistoryV7(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name}, store.HistoryQuery{})
+	require.NoError(t, err)
 	for _, historical := range history.Events {
 		require.NotEqual(t, unsupportedEventID, historical.EventID)
 	}

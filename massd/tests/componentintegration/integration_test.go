@@ -264,6 +264,6 @@ func awaitRPCHistory(t *testing.T, c *client.Client, ref resource.SessionRef, qu
 	t.Helper()
 	ctx := fixture.Context(t)
 	return fixture.AwaitHistory(t, eventID, func(page *store.HistoryPage) error {
-		return c.History(ctx, ref, query, page)
+		return fixture.SaveResult(page)(c.HistoryV7(ctx, ref, query))
 	})
 }

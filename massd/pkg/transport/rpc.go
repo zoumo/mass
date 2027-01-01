@@ -30,7 +30,6 @@ type rpcEndpoint struct {
 	externalSlots chan struct{}
 	messageBytes  int64
 	callSlots     chan struct{}
-	v7Methods     bool
 
 	mu             sync.Mutex
 	closed         bool
@@ -63,7 +62,6 @@ func newRPCEndpoint(life context.Context, api API, opts Options) *rpcEndpoint {
 		externalSlots: make(chan struct{}, opts.MaxWebSocketConnections),
 		messageBytes:  opts.MaxWebSocketMessageBytes,
 		callSlots:     make(chan struct{}, opts.MaxConcurrentRPCs),
-		v7Methods:     opts.FixtureV7Methods,
 		conns:         map[*rpc2.Conn]rpcConnectionEntry{},
 	}
 }
@@ -283,31 +281,6 @@ func (h *rpcHandler) Handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.Requ
 }
 
 func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.Request) {
-	c.handleVersion(ctx, conn, req, c.endpoint != nil && c.endpoint.v7Methods && usesFixtureV7Params(req))
-}
-
-func usesFixtureV7Params(req *rpc2.Request) bool {
-	if req.Params == nil {
-		return false
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(*req.Params, &fields) != nil {
-		return false
-	}
-	switch req.Method {
-	case "session/create", "session/import", "runtime/create":
-		return fields["metadata"] != nil
-	case "runtime/list", "session/list":
-		return fields["page"] != nil
-	case "runtime/get", "runtime/start", "runtime/stop", "runtime/delete", "runtime/update", "runtime/listModels":
-		ref := bytes.TrimSpace(fields["runtimeRef"])
-		return len(ref) > 0 && ref[0] == '{'
-	default:
-		return fields["sessionRef"] != nil
-	}
-}
-
-func (c *rpcConnection) handleVersion(ctx context.Context, conn *rpc2.Conn, req *rpc2.Request, v7 bool) {
 	if c.terminal {
 		return
 	}
@@ -387,16 +360,12 @@ func (c *rpcConnection) handleVersion(ctx context.Context, conn *rpc2.Conn, req 
 		return
 	}
 	if req.Method == "session/subscribe" {
-		decode := decodeSubscribeParams
-		if v7 {
-			decode = decodeSubscribeV7Params
-		}
-		ref, pending, err := decode(req.Params)
+		ref, pending, err := decodeSubscribeV7Params(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)
 			return
 		}
-		subscription, ok := c.reserveSubscription(conn, v7)
+		subscription, ok := c.reserveSubscription(conn)
 		if !ok {
 			reply(serviceErrorResponse(ctx, req.ID, subscriptionAlreadyActive()), false)
 			return
@@ -407,11 +376,7 @@ func (c *rpcConnection) handleVersion(ctx context.Context, conn *rpc2.Conn, req 
 		return
 	}
 	if req.Method == "session/unsubscribe" {
-		decode := decodeSubscriptionID
-		if v7 {
-			decode = decodeSubscriptionV7ID
-		}
-		subscriptionID, err := decode(req.Params)
+		subscriptionID, err := decodeSubscriptionV7ID(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)
 			return
@@ -419,13 +384,9 @@ func (c *rpcConnection) handleVersion(ctx context.Context, conn *rpc2.Conn, req 
 		dispatch(func() { c.dispatchUnsubscribe(ctx, conn, req, subscriptionID) })
 		return
 	}
-	prepareRuntime, prepareSession := c.prepareRuntimeCall, c.prepareSessionCall
-	if v7 {
-		prepareRuntime, prepareSession = c.prepareRuntimeV7Call, c.prepareSessionV7Call
-	}
-	call, known, paramsErr := prepareRuntime(req.Method, req.Params)
+	call, known, paramsErr := c.prepareRuntimeV7Call(req.Method, req.Params)
 	if !known {
-		call, known, paramsErr = prepareSession(req.Method, req.Params)
+		call, known, paramsErr = c.prepareSessionV7Call(req.Method, req.Params)
 	}
 	if !known {
 		reply(rpcErrorResponse(req.ID, rpc2.CodeMethodNotFound, "Method not found", ""), false)
@@ -441,7 +402,7 @@ func (c *rpcConnection) handleVersion(ctx context.Context, conn *rpc2.Conn, req 
 // Keep control operations available when ordinary calls are waiting for them.
 func isControlRPC(method string) bool {
 	switch method {
-	case "session/unsubscribe", "session/cancel", "session/cancelLoad", "session/answer", "session/close", "runtime/stop":
+	case "session/unsubscribe", "session/cancel", "session/answer", "session/close", "runtime/stop":
 		return true
 	default:
 		return false
@@ -573,7 +534,7 @@ func decodeInitialize(raw *json.RawMessage) (*rpcwire.InitializeParams, bool) {
 		return nil, false
 	}
 	var params rpcwire.InitializeParams
-	if rpcwire.DecodeStrict(data, &params) != nil || params.ProtocolVersion == "" {
+	if rpcwire.DecodeFixed(data, &params) != nil || params.ProtocolVersion == "" {
 		return nil, false
 	}
 	if clientInfo, present := fields["clientInfo"]; present {
@@ -581,7 +542,7 @@ func decodeInitialize(raw *json.RawMessage) (*rpcwire.InitializeParams, bool) {
 			return nil, false
 		}
 		var info rpcwire.PeerInfo
-		if rpcwire.DecodeStrict(clientInfo, &info) != nil || info.Name == "" || info.Version == "" {
+		if rpcwire.DecodeFixed(clientInfo, &info) != nil || info.Name == "" || info.Version == "" {
 			return nil, false
 		}
 		params.ClientInfo = &info

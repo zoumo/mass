@@ -26,11 +26,13 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -107,9 +109,9 @@ func TestStandaloneCoreRestartPreservesMASSHistory(t *testing.T) {
 	p.WaitStopped(t, false)
 	waitInternalEvent(t, f, receipt.EventID, "sent")
 	ref := resource.SessionRef{Namespace: router.Namespace, Name: router.Name}
-	var found resource.Session
-	require.NoError(t, c.GetSession(t.Context(), ref, &found))
-	require.Equal(t, router.SessionID, found.Status.NativeID)
+	var found rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&found)(c.GetSessionV7(t.Context(), ref)))
+	require.Equal(t, router.SessionID, found.Status.Agent.SessionID)
 	require.Equal(t, router.Namespace+"/"+router.Name, found.Metadata.Namespace+"/"+found.Metadata.Name)
 	p = f.Start()
 	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -188,7 +190,7 @@ func TestToolContractCutover(t *testing.T) {
 	relay := corefixture.BuildCodexRelay(t)
 	runtimeSpec := nativeSubmitRuntimeSpec(relay, peer.listener.Addr().String())
 	createRuntime := func(c *client.Client) {
-		var sessions resource.SessionPage
+		var sessions rpcwire.SessionPageV7
 		require.NoError(t, c.ListSessions(t.Context(), resource.SessionQuery{}, &sessions))
 		require.Empty(t, sessions.Items)
 		require.NoError(t, c.CreateRuntime(t.Context(), resource.Runtime{
@@ -244,7 +246,7 @@ func TestToolContractCutover(t *testing.T) {
 	require.Equal(t, 1, router.Generation)
 	status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings/"+original.ID, "", nil)
 	require.Equal(t, http.StatusNotFound, status)
-	err = c.GetSession(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}, nil)
+	err = rpcfixture.DiscardResult(c.GetSessionV7(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}))
 	var missing *runtime.OperationError
 	require.ErrorAs(t, err, &missing)
 	require.Equal(t, "not_found", missing.Code)
@@ -293,11 +295,11 @@ func TestStandaloneCoreDispatchDuringShutdown(t *testing.T) {
 	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
 	require.NoError(t, p.Cmd.Process.Signal(syscall.SIGTERM))
 	waitCoreListenerClosed(t, p)
-	var runtimes []resource.Runtime
+	var runtimes resource.RuntimePage
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	require.NoError(t, external.ListRuntimes(ctx, resource.RuntimeQuery{}, &runtimes))
-	require.NotEmpty(t, runtimes)
+	require.NotEmpty(t, runtimes.Items)
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "released")
 	const final = "native output from the dispatch admitted before shutdown"
 	select {
@@ -425,9 +427,9 @@ func crashNativeMASS(t *testing.T, peer *nativeSubmitPeer, stop func(syscall.Sig
 
 func requireUnconfirmedNativeSession(t *testing.T, mass *client.Client, binding sessionpkg.SessionBinding) {
 	t.Helper()
-	var observed resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &observed))
-	require.Equal(t, binding.SessionID, observed.Status.NativeID)
+	var observed rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&observed)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
+	require.Equal(t, binding.SessionID, observed.Status.Agent.SessionID)
 	require.Equal(t, binding.Name, observed.Metadata.Name)
 	require.Equal(t, binding.Namespace, observed.Metadata.Namespace)
 	require.Equal(t, events.Unknown, observed.Status.State)

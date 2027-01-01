@@ -50,7 +50,7 @@ func TestStandaloneStatusProbes(t *testing.T) {
 func TestStandaloneStatusWithExternalMassd(t *testing.T) {
 	token := strings.Repeat("e", 48)
 	instance, err := massd.Start(t.Context(), massd.Options{
-		DataDir: t.TempDir(), ExplicitRuntimesOnly: true, Transport: transport.Options{FixtureV7Methods: true, Token: token, WriteTimeout: time.Second},
+		DataDir: t.TempDir(), ExplicitRuntimesOnly: true, Transport: transport.Options{Token: token, WriteTimeout: time.Second},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {

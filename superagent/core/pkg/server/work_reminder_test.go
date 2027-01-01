@@ -316,7 +316,7 @@ func idleUsageFixture(t *testing.T) (*Server, sessionpkg.SessionBinding, *idleUs
 	broadcast, err := events.NewBroadcast(b.Namespace, b.Name, b.SessionID, 32)
 	require.NoError(t, err)
 	api := &idleUsageAPI{broadcast: broadcast}
-	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "idle-usage"})
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "idle-usage"})
 	require.NoError(t, err)
 	httpServer := httptest.NewServer(rpc)
 	t.Cleanup(func() {

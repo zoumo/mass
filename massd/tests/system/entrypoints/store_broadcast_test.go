@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -25,7 +26,7 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 	s.Require().Eventually(func() bool {
 		var page store.HistoryPage
 		s.call("session.history", workflowParams{Session: ref, History: store.HistoryQuery{Types: []string{"agent.message"}}}, &page)
-		var session resource.Session
+		var session rpcwire.SessionV7
 		s.call("session.get", workflowParams{Session: ref}, &session)
 		return len(page.Events) == 1 && session.Status.State == events.Idle
 	}, 3*time.Second, 10*time.Millisecond)
@@ -41,7 +42,7 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 	spec := runtimeBefore.Spec
 	spec.Config["launch"].(map[string]any)["executable"] = probe
 	s.call("runtime.update", workflowParams{Name: "agent", Spec: &spec}, nil)
-	var before resource.Session
+	var before rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &before)
 	s.Equal(events.SessionState("offline"), before.Status.State)
 	s.Equal(resource.SessionReasonOwnerReleased, before.Status.Reason)
@@ -71,7 +72,7 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 			readCtx := fixture.Context(s.T())
 			go func() { _, err := idWatch.Next(readCtx); idResult <- err }()
 			go func() { _, err := nameWatch.Next(readCtx); nameResult <- err }()
-			var after resource.Session
+			var after rpcwire.SessionV7
 			s.call("session.get", workflowParams{Session: named}, &after)
 			expected := before
 			originalVersion := expected.Metadata.ResourceVersion
@@ -141,7 +142,7 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 	}
 	s.Require().Equal(1, answers, "observe the committed answer before stopping the process")
 	var running resource.Runtime
-	s.call("runtime.get", workflowParams{Name: original.Spec.RuntimeRef}, &running)
+	s.call("runtime.get", workflowParams{Name: original.Spec.RuntimeRef.Name}, &running)
 	s.Require().Equal("running", running.Status.State)
 
 	// Use a process kill so neither session close nor orderly daemon shutdown
@@ -153,18 +154,18 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 	s.Require().True(s.daemon.checkReleased(t), "the killed daemon released the old listener")
 	s.startDaemon("")
 
-	var restored resource.Session
+	var restored rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &restored)
-	s.Require().Equal(original.Metadata.UID, restored.Metadata.UID)
-	s.Require().Equal(ref.SessionID, restored.Status.SessionID)
+	s.Require().Equal(original.Metadata.CreatedAt, restored.Metadata.CreatedAt)
+	s.Require().Equal(ref.NativeID, restored.Status.Agent.SessionID)
 	s.Require().Equal(events.Unknown, restored.Status.State)
 	s.Require().Equal(before, s.history(ref), "preserve committed facts and cursor without duplicates")
 	var dormant resource.Runtime
-	s.call("runtime.get", workflowParams{Name: original.Spec.RuntimeRef}, &dormant)
+	s.call("runtime.get", workflowParams{Name: original.Spec.RuntimeRef.Name}, &dormant)
 	s.Require().Equal("unknown", dormant.Status.State)
 
 	c := fixture.NewRPCClient(t, s.url, "")
-	err := c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}).WithID(), nil)
+	err := fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}).WithID(), nil))
 	var problem *runtime.OperationError
 	s.Require().ErrorAs(err, &problem)
 	s.Require().Equal("conflict", problem.Code)

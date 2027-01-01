@@ -23,6 +23,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 func TestUnixSocketWebSocket(t *testing.T) {
@@ -118,7 +119,7 @@ func TestUnixSocketWebSocket(t *testing.T) {
 	var init initialized
 	require.NoError(t, peer.Initialize(ctx, nil, &init))
 	require.Equal(t, rpcwire.Version, init.ProtocolVersion)
-	ref := resource.SessionRef{SessionID: "observed"}
+	ref := resource.SessionRef{NativeID: "observed"}
 	first, err := peer.Subscribe(ctx, ref)
 	require.NoError(t, err)
 	second, err := peer.Subscribe(ctx, ref)
@@ -132,9 +133,9 @@ func TestUnixSocketWebSocket(t *testing.T) {
 	event = clientSubscriptionEvent(t, "remaining observer")
 	require.NoError(t, broadcast.Publish(event))
 	require.Equal(t, event.EventID, nextClientSubscription(t, second).EventID)
-	var session resource.Session
-	require.NoError(t, peer.GetSession(ctx, ref, &session))
-	require.Equal(t, ref.SessionID, session.Status.SessionID)
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(peer.GetSessionV7(ctx, ref)))
+	require.Equal(t, ref.NativeID, session.Status.Agent.SessionID)
 	require.Zero(t, api.cancelCount())
 
 	server.Shutdown()
@@ -142,7 +143,7 @@ func TestUnixSocketWebSocket(t *testing.T) {
 	require.Error(t, err)
 	require.NotErrorIs(t, err, context.DeadlineExceeded)
 	require.NotErrorIs(t, err, io.EOF)
-	require.Error(t, peer.GetSession(ctx, ref, &session))
+	require.Error(t, rpcfixture.SaveResult(&session)(peer.GetSessionV7(ctx, ref)))
 }
 
 func TestUnixSocketDoesNotFallBackToTCP(t *testing.T) {

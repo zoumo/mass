@@ -26,13 +26,12 @@ type API interface {
 // Options configures instance access and WebSocket transport. An empty Token
 // limits unauthenticated RPC access to loopback peers.
 type Options struct {
-	Token            string
-	AllowedOrigins   []string
-	WriteTimeout     time.Duration
-	ServerVersion    string
-	TracerProvider   trace.TracerProvider
-	MeterProvider    metric.MeterProvider
-	FixtureV7Methods bool
+	Token          string
+	AllowedOrigins []string
+	WriteTimeout   time.Duration
+	ServerVersion  string
+	TracerProvider trace.TracerProvider
+	MeterProvider  metric.MeterProvider
 
 	// Zero selects the per-instance defaults. In-process connections share
 	// the RPC budget but do not consume WebSocket capacity.

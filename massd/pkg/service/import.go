@@ -24,6 +24,8 @@ type importHistoryStore interface {
 const importCapacity = 2
 
 func (s *Service) ImportSession(ctx context.Context, metadata resource.Metadata, spec resource.SessionSpec, nativeID string) (session resource.Session, err error) {
+	ctx, span := s.telemetry.start(ctx, "mass.session.import")
+	defer func() { finishOperation(span, err, "") }()
 	if err := validateMetadata(metadata, true); err != nil {
 		return session, err
 	}
@@ -56,6 +58,7 @@ func (s *Service) ImportSession(ctx context.Context, metadata resource.Metadata,
 	}
 	run.admission.RLock()
 	defer run.admission.RUnlock()
+	span.SetAttributes(providerAttribute(run.provider))
 	effective, err := s.resolveSessionSpec(run, spec.SessionSpec, false)
 	if err != nil {
 		return session, err

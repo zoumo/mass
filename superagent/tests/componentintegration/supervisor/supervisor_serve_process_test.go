@@ -264,9 +264,9 @@ func TestSupervisorServeZeroConfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	require.NoError(t, fixture.rpc(t).Initialize(ctx, nil, nil))
-	var runtimes []resource.Runtime
-	require.NoError(t, fixture.rpc(t).ListRuntimes(ctx, resource.RuntimeQuery{}, &runtimes))
-	require.Empty(t, runtimes)
+	var runtimesPage resource.RuntimePage
+	require.NoError(t, fixture.rpc(t).ListRuntimes(ctx, resource.RuntimeQuery{}, &runtimesPage))
+	require.Empty(t, runtimesPage.Items)
 }
 
 func TestSupervisorServeDiscoversSharedRuntimes(t *testing.T) {
@@ -283,8 +283,9 @@ func TestSupervisorServeDiscoversSharedRuntimes(t *testing.T) {
 	require.Equal(t, "configured", first.ExecutionState)
 	identity := fixture.identity(t)
 	rpc := fixture.rpc(t)
-	var before []resource.Runtime
-	require.NoError(t, rpc.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &before))
+	var beforePage resource.RuntimePage
+	require.NoError(t, rpc.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &beforePage))
+	before := beforePage.Items
 	require.Len(t, before, 2)
 	for _, item := range before {
 		require.Contains(t, []string{"claude", "codex"}, item.Metadata.Name)
@@ -297,9 +298,9 @@ func TestSupervisorServeDiscoversSharedRuntimes(t *testing.T) {
 	second := fixture.awaitCore(t, endpoint, "ready", first.Core.Generation)
 	require.Equal(t, "configured", second.ExecutionState)
 	require.Equal(t, identity, fixture.identity(t))
-	var after []resource.Runtime
-	require.NoError(t, rpc.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &after))
-	require.Equal(t, before, after)
+	var afterPage resource.RuntimePage
+	require.NoError(t, rpc.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &afterPage))
+	require.Equal(t, before, afterPage.Items)
 	for _, name := range []string{"claude", "codex"} {
 		require.Equal(t, "x", readFixtureFile(t, filepath.Join(fixture.root, name+".probes")))
 		require.NoFileExists(t, filepath.Join(fixture.root, name+".business"))
@@ -407,8 +408,9 @@ func TestSupervisorServeConfiguredSharedRuntimes(t *testing.T) {
 	observation := fixture.awaitCore(t, endpoint, "ready", "")
 	require.Equal(t, "configured", observation.ExecutionState)
 	require.Equal(t, first.Core, observation.Core)
-	var prior []resource.Runtime
-	require.NoError(t, mass.ListRuntimes(ctx, resource.RuntimeQuery{}, &prior))
+	var priorPage resource.RuntimePage
+	require.NoError(t, mass.ListRuntimes(ctx, resource.RuntimeQuery{}, &priorPage))
+	prior := priorPage.Items
 	require.Len(t, prior, 2)
 	stopSupervisorFixture(t, process, endpoint)
 	requireCoreReaped(t, first.Core)
@@ -419,8 +421,9 @@ func TestSupervisorServeConfiguredSharedRuntimes(t *testing.T) {
 	replacement, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
 	resumed := fixture.awaitCore(t, endpoint, "ready", first.Core.Generation)
 	require.Equal(t, "configured", resumed.ExecutionState)
-	var after []resource.Runtime
-	require.NoError(t, mass.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &after))
+	var afterPage resource.RuntimePage
+	require.NoError(t, mass.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &afterPage))
+	after := afterPage.Items
 	require.Len(t, after, 2)
 	require.Contains(t, after, changed)
 	for _, original := range prior {

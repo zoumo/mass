@@ -267,7 +267,7 @@ func sessionWorkRPCConn(t *testing.T, fixture *sessionWorkRPCFixture) *websocket
 
 func sessionWorkRefJSON(t *testing.T, ref resource.SessionRef) string {
 	t.Helper()
-	raw, err := json.Marshal(ref)
+	raw, err := json.Marshal(rpcwire.SessionRefV7{Namespace: ref.Namespace, Name: ref.Name, SessionID: ref.NativeID})
 	require.NoError(t, err)
 	return string(raw)
 }
@@ -285,9 +285,10 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 	fixture := newSessionWorkRPCFixture(t)
 	fixture.driver.setPromptResult(runtime.InputReceipt{
 		Submission: "input-1",
+		Result:     agent.InputApplied,
 		Acceptance: runtime.Acceptance{NativeAccepted: runtime.Bool(false)},
 	}, nil)
-	fixture.driver.setAnswerResult(runtime.Acceptance{NativeRecorded: runtime.Bool(true)}, nil)
+	fixture.driver.setAnswerResult(runtime.Acceptance{NativeRecorded: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, nil)
 	fixture.driver.setCancelResult(runtime.CancelReceipt{
 		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, Result: "controlAcknowledged",
 	}, nil)
@@ -295,13 +296,13 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 	nameRef := sessionWorkRefJSON(t, resource.SessionRef{Namespace: "demo", Name: "work"})
 
 	sendCall(t, conn, "prompt", "session/prompt", fmt.Sprintf(`{
-		"session":%s,
-		"input":{"inputId":"rpc-work-input","content":[{"type":"text","text":"hello"}]}
-	}`, sessionWorkRefJSON(t, fixture.ref)))
+		"sessionRef":%s,
+		"promptId":"rpc-work-input","content":[{"type":"text","text":"hello"}]
+	}`, sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})))
 	prompt := readRPC(t, conn)
 	require.Nil(t, prompt.Error)
-	require.JSONEq(t, `{"inputId":"rpc-work-input","submission":"input-1","result":"","acceptance":{"nativeAccepted":false}}`, string(prompt.Result))
-	require.NotContains(t, string(prompt.Result), `"sent"`)
+	require.JSONEq(t, `{"promptId":"rpc-work-input","submission":"input-1","evidence":{"sent":"unknown","accepted":"no"}}`, string(prompt.Result))
+	require.Contains(t, string(prompt.Result), `"sent":"unknown"`)
 	require.NotContains(t, string(prompt.Result), `"nativeRecorded"`)
 	inputs := fixture.driver.promptInputState()
 	require.Len(t, inputs, 1)
@@ -313,13 +314,13 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 
 	openAnswer := `{"value":9007199254740993,"deep":{"items":[null,9007199254740993]}}`
 	sendCall(t, conn, "answer-open", "session/answer", fmt.Sprintf(`{
-		"session":%s,
+		"sessionRef":%s,
 		"interaction":"interaction-1",
 		"answer":%s
 	}`, nameRef, openAnswer))
 	answer := readRPC(t, conn)
 	require.Nil(t, answer.Error)
-	require.JSONEq(t, `{"interaction":"interaction-1","evidence":{"nativeRecorded":true}}`, string(answer.Result))
+	require.JSONEq(t, `{"interaction":"interaction-1","evidence":{"sent":"unknown","accepted":"yes"}}`, string(answer.Result))
 	_, _, _, values := fixture.driver.workState()
 	require.Len(t, values, 1)
 	got, ok := values[0].(map[string]any)
@@ -334,27 +335,27 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 	require.Equal(t, decodeSessionWorkOpenJSON(t, []byte(openAnswer)), values[0])
 
 	sendCall(t, conn, "answer-null", "session/answer", fmt.Sprintf(`{
-		"session":%s,
+		"sessionRef":%s,
 		"interaction":"interaction-null",
 		"answer":null
 	}`, nameRef))
 	nullAnswer := readRPC(t, conn)
 	require.Nil(t, nullAnswer.Error)
-	require.JSONEq(t, `{"interaction":"interaction-null","evidence":{"nativeRecorded":true}}`, string(nullAnswer.Result))
+	require.JSONEq(t, `{"interaction":"interaction-null","evidence":{"sent":"unknown","accepted":"yes"}}`, string(nullAnswer.Result))
 	_, _, _, values = fixture.driver.workState()
 	require.Len(t, values, 2)
 	require.Nil(t, values[1])
 
-	sendCall(t, conn, "cancel", "session/cancel", fmt.Sprintf(`{"session":%s}`, nameRef))
+	sendCall(t, conn, "cancel", "session/cancel", fmt.Sprintf(`{"sessionRef":%s}`, nameRef))
 	canceled := readRPC(t, conn)
 	require.Nil(t, canceled.Error)
-	require.JSONEq(t, `{"result":"controlAcknowledged","acceptance":{"sent":true}}`, string(canceled.Result))
+	require.JSONEq(t, `{"result":"controlAcknowledged","evidence":{"sent":"yes","accepted":"unknown"}}`, string(canceled.Result))
 
 	fixture.driver.setCancelResult(runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, nil)
-	sendCall(t, conn, "cancel-empty", "session/cancel", fmt.Sprintf(`{"session":%s}`, sessionWorkRefJSON(t, fixture.ref)))
+	sendCall(t, conn, "cancel-empty", "session/cancel", fmt.Sprintf(`{"sessionRef":%s}`, sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})))
 	emptyCancel := readRPC(t, conn)
 	require.Nil(t, emptyCancel.Error)
-	require.JSONEq(t, `{"result":"noActiveWork","acceptance":{"sent":false}}`, string(emptyCancel.Result))
+	require.JSONEq(t, `{"result":"noActiveWork","evidence":{"sent":"no","accepted":"unknown"}}`, string(emptyCancel.Result))
 	require.NotContains(t, string(emptyCancel.Result), `"target"`)
 
 	prompts, answers, cancels, _ := fixture.driver.workState()
@@ -366,34 +367,34 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 func TestRPCSessionWorkInvalidParamsDoNotDispatch(t *testing.T) {
 	fixture := newSessionWorkRPCFixture(t)
 	conn := sessionWorkRPCConn(t, fixture)
-	ref := sessionWorkRefJSON(t, fixture.ref)
+	ref := sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})
 
 	for _, test := range []struct {
 		name   string
 		method string
 		params string
 	}{
-		{name: "prompt missing session", method: "session/prompt", params: `{"input":{"content":[{"type":"text","text":"x"}]}}`},
-		{name: "prompt null session", method: "session/prompt", params: `{"session":null,"input":{"content":[{"type":"text","text":"x"}]}}`},
-		{name: "prompt mixed ref", method: "session/prompt", params: `{"session":{"sessionId":"work-session","namespace":"demo","name":"work"},"input":{"content":[{"type":"text","text":"x"}]}}`},
-		{name: "prompt missing input", method: "session/prompt", params: fmt.Sprintf(`{"session":%s}`, ref)},
-		{name: "prompt null input", method: "session/prompt", params: fmt.Sprintf(`{"session":%s,"input":null}`, ref)},
-		{name: "prompt missing content", method: "session/prompt", params: fmt.Sprintf(`{"session":%s,"input":{}}`, ref)},
-		{name: "prompt null content", method: "session/prompt", params: fmt.Sprintf(`{"session":%s,"input":{"content":null}}`, ref)},
-		{name: "prompt object content", method: "session/prompt", params: fmt.Sprintf(`{"session":%s,"input":{"content":{}}}`, ref)},
-		{name: "prompt invalid block", method: "session/prompt", params: fmt.Sprintf(`{"session":%s,"input":{"content":[{"type":"text"}]}}`, ref)},
-		{name: "prompt unknown block field", method: "session/prompt", params: fmt.Sprintf(`{"session":%s,"input":{"content":[{"type":"text","text":"x","extra":true}]}}`, ref)},
-		{name: "prompt unknown input field", method: "session/prompt", params: fmt.Sprintf(`{"session":%s,"input":{"content":[{"type":"text","text":"x"}],"extra":true}}`, ref)},
-		{name: "prompt unknown top field", method: "session/prompt", params: fmt.Sprintf(`{"session":%s,"input":{"content":[{"type":"text","text":"x"}]},"extra":true}`, ref)},
-		{name: "answer missing answer", method: "session/answer", params: fmt.Sprintf(`{"session":%s,"interaction":"i"}`, ref)},
-		{name: "answer missing interaction", method: "session/answer", params: fmt.Sprintf(`{"session":%s,"answer":null}`, ref)},
-		{name: "answer null interaction", method: "session/answer", params: fmt.Sprintf(`{"session":%s,"interaction":null,"answer":null}`, ref)},
-		{name: "answer empty interaction", method: "session/answer", params: fmt.Sprintf(`{"session":%s,"interaction":"","answer":null}`, ref)},
-		{name: "answer unknown field", method: "session/answer", params: fmt.Sprintf(`{"session":%s,"interaction":"i","answer":null,"extra":true}`, ref)},
+		{name: "prompt missing session", method: "session/prompt", params: `{"content":[{"type":"text","text":"x"}]}`},
+		{name: "prompt null session", method: "session/prompt", params: `{"sessionRef":null,"content":[{"type":"text","text":"x"}]}`},
+		{name: "prompt mixed ref", method: "session/prompt", params: `{"sessionRef":{"sessionId":"work-session","namespace":"demo","name":"work"},"content":[{"type":"text","text":"x"}]}`},
+		{name: "prompt missing input", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s}`, ref)},
+		{name: "prompt null input", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s,"input":null}`, ref)},
+		{name: "prompt missing content", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s,"input":{}}`, ref)},
+		{name: "prompt null content", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s,"content":null}`, ref)},
+		{name: "prompt object content", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s,"content":{}}`, ref)},
+		{name: "prompt invalid block", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s,"content":[{"type":"text"}]}`, ref)},
+		{name: "prompt unknown block field", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s,"content":[{"type":"text","text":"x","extra":true}]}`, ref)},
+		{name: "prompt unknown input field", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s,"content":[{"type":"text","text":"x"}],"extra":true}`, ref)},
+		{name: "prompt unknown top field", method: "session/prompt", params: fmt.Sprintf(`{"sessionRef":%s,"content":[{"type":"text","text":"x"}],"extra":true}`, ref)},
+		{name: "answer missing answer", method: "session/answer", params: fmt.Sprintf(`{"sessionRef":%s,"interaction":"i"}`, ref)},
+		{name: "answer missing interaction", method: "session/answer", params: fmt.Sprintf(`{"sessionRef":%s,"answer":null}`, ref)},
+		{name: "answer null interaction", method: "session/answer", params: fmt.Sprintf(`{"sessionRef":%s,"interaction":null,"answer":null}`, ref)},
+		{name: "answer empty interaction", method: "session/answer", params: fmt.Sprintf(`{"sessionRef":%s,"interaction":"","answer":null}`, ref)},
+		{name: "answer unknown field", method: "session/answer", params: fmt.Sprintf(`{"sessionRef":%s,"interaction":"i","answer":null,"extra":true}`, ref)},
 		{name: "cancel missing session", method: "session/cancel", params: `{}`},
-		{name: "cancel null session", method: "session/cancel", params: `{"session":null}`},
-		{name: "cancel retired target", method: "session/cancel", params: fmt.Sprintf(`{"session":%s,"workId":"retired"}`, ref)},
-		{name: "cancel unknown field", method: "session/cancel", params: fmt.Sprintf(`{"session":%s,"wait":true}`, ref)},
+		{name: "cancel null session", method: "session/cancel", params: `{"sessionRef":null}`},
+		{name: "cancel retired target", method: "session/cancel", params: fmt.Sprintf(`{"sessionRef":%s,"workId":"retired"}`, ref)},
+		{name: "cancel unknown field", method: "session/cancel", params: fmt.Sprintf(`{"sessionRef":%s,"wait":true}`, ref)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id := "invalid-" + test.name
@@ -408,10 +409,10 @@ func TestRPCSessionWorkInvalidParamsDoNotDispatch(t *testing.T) {
 	require.Zero(t, cancels)
 
 	sendCall(t, conn, "empty-input", "session/prompt", fmt.Sprintf(`{
-		"session":%s,
-		"input":{"content":[]}
+		"sessionRef":%s,
+		"content":[]
 	}`, ref))
-	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
+	requireRPCError(t, readRPC(t, conn), -32602, `"empty-input"`, "")
 	prompts, _, _, _ = fixture.driver.workState()
 	require.Zero(t, prompts, "Service validation must precede Driver dispatch")
 
@@ -424,12 +425,12 @@ func TestRPCSessionWorkOfflineCancelNotSent(t *testing.T) {
 	_, err := fixture.svc.CloseSession(t.Context(), fixture.ref)
 	require.NoError(t, err)
 	conn := sessionWorkRPCConn(t, fixture)
-	sendCall(t, conn, "cancel", "session/cancel", fmt.Sprintf(`{"session":%s}`, sessionWorkRefJSON(t, fixture.ref)))
+	sendCall(t, conn, "cancel", "session/cancel", fmt.Sprintf(`{"sessionRef":%s}`, sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})))
 	response := readRPC(t, conn)
 	requireServiceRPCError(t, response, "conflict", "session_resume_required")
-	var data struct{ Receipt runtime.CancelReceipt }
+	var data struct{ Receipt rpcwire.CancelReceipt }
 	require.NoError(t, json.Unmarshal(response.Error.Data, &data))
-	require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, data.Receipt.Acceptance)
+	require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown}, data.Receipt.Evidence)
 	_, _, cancels, _ := fixture.driver.workState()
 	require.Zero(t, cancels)
 }
@@ -437,16 +438,16 @@ func TestRPCSessionWorkOfflineCancelNotSent(t *testing.T) {
 func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 	fixture := newSessionWorkRPCFixture(t)
 	fixture.driver.setPromptBlock()
-	fixture.driver.setPromptResult(runtime.InputReceipt{Submission: "late-input"}, nil)
+	fixture.driver.setPromptResult(runtime.InputReceipt{Submission: "late-input", Result: agent.InputApplied}, nil)
 	fixture.driver.setAnswerResult(runtime.Acceptance{Sent: runtime.Bool(true)}, nil)
 	fixture.driver.setCancelResult(runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, Result: "controlAcknowledged"}, nil)
 	conn := sessionWorkRPCConn(t, fixture)
 	entered, release, finished := fixture.driver.promptChannels()
-	ref := sessionWorkRefJSON(t, fixture.ref)
+	ref := sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})
 
 	sendCall(t, conn, "prompt", "session/prompt", fmt.Sprintf(`{
-		"session":%s,
-		"input":{"content":[{"type":"text","text":"long"}]}
+		"sessionRef":%s,
+		"content":[{"type":"text","text":"long"}]
 	}`, ref))
 	select {
 	case <-entered:
@@ -454,9 +455,9 @@ func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 		t.Fatal("prompt was not admitted")
 	}
 
-	sendCall(t, conn, "cancel", "session/cancel", fmt.Sprintf(`{"session":%s}`, ref))
+	sendCall(t, conn, "cancel", "session/cancel", fmt.Sprintf(`{"sessionRef":%s}`, ref))
 	sendCall(t, conn, "answer", "session/answer", fmt.Sprintf(`{
-		"session":%s,
+		"sessionRef":%s,
 		"interaction":"interaction-1",
 		"answer":{"outcome":"selected","optionId":"allow-once"}
 	}`, ref))
@@ -466,15 +467,15 @@ func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 		responses[string(response.ID)] = response
 	}
 	require.Nil(t, responses[`"cancel"`].Error)
-	require.JSONEq(t, `{"result":"controlAcknowledged","acceptance":{"sent":true}}`, string(responses[`"cancel"`].Result))
+	require.JSONEq(t, `{"result":"controlAcknowledged","evidence":{"sent":"yes","accepted":"unknown"}}`, string(responses[`"cancel"`].Result))
 	require.Nil(t, responses[`"answer"`].Error)
-	require.JSONEq(t, `{"interaction":"interaction-1","evidence":{"sent":true}}`, string(responses[`"answer"`].Result))
+	require.JSONEq(t, `{"interaction":"interaction-1","evidence":{"sent":"yes","accepted":"unknown"}}`, string(responses[`"answer"`].Result))
 
 	close(release)
 	prompt := readRPC(t, conn)
 	require.Equal(t, `"prompt"`, string(prompt.ID))
 	require.Nil(t, prompt.Error)
-	require.JSONEq(t, fmt.Sprintf(`{"inputId":%q,"submission":"late-input","result":"","acceptance":{}}`, fixture.driver.promptInputState()[0].InputID), string(prompt.Result))
+	require.JSONEq(t, fmt.Sprintf(`{"promptId":%q,"submission":"late-input","evidence":{"sent":"unknown","accepted":"unknown"}}`, fixture.driver.promptInputState()[0].InputID), string(prompt.Result))
 	select {
 	case <-finished:
 	case <-time.After(2 * time.Second):
@@ -497,9 +498,9 @@ func TestRPCSessionWorkUnknownOutcomePreservesServiceError(t *testing.T) {
 	conn := sessionWorkRPCConn(t, fixture)
 
 	sendCall(t, conn, "unknown-outcome", "session/prompt", fmt.Sprintf(`{
-		"session":%s,
-		"input":{"content":[{"type":"text","text":"uncertain"}]}
-	}`, sessionWorkRefJSON(t, fixture.ref)))
+		"sessionRef":%s,
+		"content":[{"type":"text","text":"uncertain"}]
+	}`, sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})))
 	response := readRPC(t, conn)
 	require.NotNil(t, response.Error)
 	require.Equal(t, int64(-32000), response.Error.Code)
@@ -514,13 +515,13 @@ func TestRPCSessionWorkUnknownOutcomePreservesServiceError(t *testing.T) {
 
 func TestRPCSessionWorkLossyReceiptReturnsSanitizedInternalError(t *testing.T) {
 	fixture := newSessionWorkRPCFixture(t)
-	fixture.driver.setPromptResult(runtime.InputReceipt{Submission: "has-\xff"}, nil)
+	fixture.driver.setPromptResult(runtime.InputReceipt{Submission: "has-\xff", Result: agent.InputApplied}, nil)
 	conn := sessionWorkRPCConn(t, fixture)
 
 	sendCall(t, conn, "lossy-receipt", "session/prompt", fmt.Sprintf(`{
-		"session":%s,
-		"input":{"content":[{"type":"text","text":"hello"}]}
-	}`, sessionWorkRefJSON(t, fixture.ref)))
+		"sessionRef":%s,
+		"content":[{"type":"text","text":"hello"}]
+	}`, sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})))
 	response := readRPC(t, conn)
 	requireRPCError(t, response, -32603, `"lossy-receipt"`, "")
 	require.Equal(t, "Internal error", response.Error.Message)
@@ -538,9 +539,9 @@ func TestRPCSessionWorkLossyServiceErrorReturnsSanitizedInternalError(t *testing
 	conn := sessionWorkRPCConn(t, fixture)
 
 	sendCall(t, conn, "lossy-error", "session/prompt", fmt.Sprintf(`{
-		"session":%s,
-		"input":{"content":[{"type":"text","text":"hello"}]}
-	}`, sessionWorkRefJSON(t, fixture.ref)))
+		"sessionRef":%s,
+		"content":[{"type":"text","text":"hello"}]
+	}`, sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})))
 	response := readRPC(t, conn)
 	requireRPCError(t, response, -32603, `"lossy-error"`, "")
 	require.Equal(t, "Internal error", response.Error.Message)
@@ -554,9 +555,9 @@ func TestRPCSessionWorkConnectionCloseDoesNotCancelAdmittedPrompt(t *testing.T) 
 	entered, release, finished := fixture.driver.promptChannels()
 
 	sendCall(t, conn, "prompt", "session/prompt", fmt.Sprintf(`{
-		"session":%s,
-		"input":{"content":[{"type":"text","text":"disconnect"}]}
-	}`, sessionWorkRefJSON(t, fixture.ref)))
+		"sessionRef":%s,
+		"content":[{"type":"text","text":"disconnect"}]
+	}`, sessionWorkRefJSON(t, resource.SessionRef{NativeID: fixture.nativeID})))
 	select {
 	case <-entered:
 	case <-time.After(2 * time.Second):

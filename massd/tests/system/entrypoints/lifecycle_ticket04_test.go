@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/resource"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
@@ -29,8 +29,9 @@ func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	running := false
 	for scan.Scan() {
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Running {
 			running = true
 			break
@@ -41,7 +42,7 @@ func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 		s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
 	} else {
 		s.call("session.close", workflowParams{Session: ref}, nil)
-		var session resource.Session
+		var session rpcwire.SessionV7
 		s.call("session.get", workflowParams{Session: ref}, &session)
 		s.EqualValues("offline", session.Status.State)
 	}
@@ -49,8 +50,9 @@ func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 	var finalFact events.SessionEvent
 	finalItem := fixture.MessageItemID(kind, expectedFact)
 	for scan.Scan() {
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if p, ok := e.Payload().(events.AgentMessage); ok && p.MessageID == finalItem {
 			finalFact = e
 			break

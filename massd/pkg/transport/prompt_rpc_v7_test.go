@@ -257,9 +257,7 @@ func TestPromptV7WireValidationAndDeduplication(t *testing.T) {
 	require.NotEqual(t, first.PromptID, allocated.PromptID)
 	require.EqualValues(t, 2, driver.Calls.Load(), "identical text without a matching logical ID is new input")
 
-	_, err := connection.api.HandoffSession(t.Context(), resource.SessionRef{Namespace: "demo", Name: "review"},
-		resource.SessionHandoff{Target: resource.SessionHandoffTarget{RuntimeRef: "target"}})
-	require.NoError(t, err)
+	require.Nil(t, callPromptV7Test(t, socket, "session/handoff", `{"sessionRef":{"namespace":"demo","name":"review"},"target":{"runtimeRef":{"name":"target"}}}`).Error)
 	promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", original), "conflict", "input_identity_conflict", "fixed", notSent)
 	promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", strings.TrimSuffix(promptV7Params(promptV7Named, "fresh"), "}")+precondition+"}"),
 		"conflict", "prompt_precondition_failed", "fresh", notSent)
@@ -329,8 +327,7 @@ func TestPromptV7LostReplyAndRestart(t *testing.T) {
 	require.Zero(t, restartedDriver.opens.Load(), "offline prompt must not attach")
 	require.Zero(t, restartedDriver.Calls.Load())
 
-	_, err := restarted.api.ResumeSessionWithOptions(t.Context(), resource.SessionRef{NativeID: "original"}, resource.SessionResume{})
-	require.NoError(t, err)
+	require.Nil(t, callPromptV7Test(t, socket, "session/resume", `{"sessionRef":{"sessionId":"original"}}`).Error)
 	require.EqualValues(t, 1, restartedDriver.opens.Load())
 	require.Zero(t, restartedDriver.Calls.Load(), "explicit resume does not replay a prompt")
 	promptV7Success(t, callPromptV7Test(t, socket, "session/prompt", missing), "unrecorded")

@@ -82,7 +82,7 @@ func (c *coreMASS) CloseSessionWithPrecondition(ctx context.Context, ref resourc
 }
 
 func (c *coreMASS) ArchiveSession(ctx context.Context, ref resource.SessionRef, out *resource.Session) error {
-	snapshot, err := c.ArchiveSessionV7(ctx, ref)
+	snapshot, err := c.ArchiveSessionV7(ctx, ref, false)
 	return captureSession(snapshot, err, out)
 }
 
@@ -97,20 +97,12 @@ func (c *coreMASS) History(ctx context.Context, ref resource.SessionRef, query s
 	return err
 }
 
-func (c *coreMASS) SubscribeChat(ctx context.Context, ref resource.SessionRef) (*client.Subscription, error) {
-	return c.SubscribeChatV7(ctx, ref)
-}
-
-func (c *coreMASS) SubscribeBusiness(ctx context.Context, ref resource.SessionRef) (*client.Subscription, error) {
-	return c.SubscribeBusinessV7(ctx, ref)
-}
-
 func (c *coreMASS) GetRuntime(ctx context.Context, name string, out *resource.Runtime) error {
-	return c.RuntimeV7().GetRuntime(ctx, name, out)
+	return c.Client.GetRuntime(ctx, name, out)
 }
 
 func (c *coreMASS) StopRuntime(ctx context.Context, name string, out *resource.Runtime) error {
-	return c.RuntimeV7().StopRuntime(ctx, name, out)
+	return c.Client.StopRuntime(ctx, name, out)
 }
 
 func (c *coreMASS) ListRuntimes(ctx context.Context, query resource.RuntimeQuery, out *[]resource.Runtime) error {
@@ -118,7 +110,7 @@ func (c *coreMASS) ListRuntimes(ctx context.Context, query resource.RuntimeQuery
 	var items []resource.Runtime
 	for {
 		var result resource.RuntimePage
-		if err := c.RuntimeV7().ListRuntimePage(ctx, query, page, &result); err != nil {
+		if err := c.ListRuntimePage(ctx, query, page, &result); err != nil {
 			return err
 		}
 		items = append(items, result.Items...)

@@ -104,7 +104,7 @@ func TestSessionReceiptV7CLI(t *testing.T) {
 			t.Setenv("MASS_TOKEN", "")
 			var out, diagnostics bytes.Buffer
 			args := append([]string{"--url", "ws" + strings.TrimPrefix(server.URL, "http"), "-o", "json", "session"}, test.args...)
-			exit := (&options{v7: true}).run(t.Context(), args, strings.NewReader(test.input), &out, &diagnostics)
+			exit := (&options{}).run(t.Context(), args, strings.NewReader(test.input), &out, &diagnostics)
 			if test.invalidFile {
 				require.Equal(t, 2, exit)
 				require.Empty(t, requests)

@@ -121,9 +121,9 @@ func TestSessionV7IdentityLifecycle(t *testing.T) {
 
 	reopened, _, _ := openSessionV7Service(t, dir, nil)
 	for _, ref := range []string{named, native} {
-		got, err := callSessionV7(t, reopened, "session/get", ref)
-		require.NoError(t, err)
-		require.Equal(t, archived, got)
+		persisted, readErr := callSessionV7(t, reopened, "session/get", ref)
+		require.NoError(t, readErr)
+		require.Equal(t, archived, persisted)
 	}
 	unarchived, err := callSessionV7(t, reopened, "session/unarchive", native)
 	require.NoError(t, err)

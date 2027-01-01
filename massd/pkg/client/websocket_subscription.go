@@ -48,7 +48,6 @@ type Subscription struct {
 	stream *rpcStream
 	cancel context.CancelFunc
 	mode   subscriptionMode
-	v7     bool
 
 	idReady  chan struct{}
 	ready    sync.Once
@@ -86,24 +85,15 @@ func (c *Client) SubscribeBusiness(ctx context.Context, ref resource.SessionRef)
 }
 
 func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, mode subscriptionMode) (_ *Subscription, resultErr error) {
-	return c.subscribeVersion(ctx, ref, mode, false)
-}
-
-func (c *Client) subscribeVersion(ctx context.Context, ref resource.SessionRef, mode subscriptionMode, v7 bool) (_ *Subscription, resultErr error) {
-	var params any
-	pending := mode == subscriptionChat
-	if v7 {
-		target, err := encodeSessionRefV7(ref)
-		if err != nil {
-			return nil, err
-		}
-		params = struct {
-			SessionRef          sessionRefV7 `json:"sessionRef"`
-			PendingInteractions bool         `json:"pendingInteractions,omitempty"`
-		}{target, pending}
-	} else if err := validateSessionRef(ref); err != nil {
+	target, err := encodeSessionRefV7(ref)
+	if err != nil {
 		return nil, err
 	}
+	pending := mode == subscriptionChat
+	params := struct {
+		SessionRef          sessionRefV7 `json:"sessionRef"`
+		PendingInteractions bool         `json:"pendingInteractions,omitempty"`
+	}{target, pending}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -111,7 +101,6 @@ func (c *Client) subscribeVersion(ctx context.Context, ref resource.SessionRef, 
 	subscription := &Subscription{
 		client:  c,
 		mode:    mode,
-		v7:      v7,
 		idReady: make(chan struct{}),
 		queue:   make(chan events.SessionEvent, c.subscriptionQueueCapacity),
 		done:    make(chan struct{}),
@@ -151,19 +140,7 @@ func (c *Client) subscribeVersion(ctx context.Context, ref resource.SessionRef, 
 	}
 
 	var raw json.RawMessage
-	legacyParams := struct {
-		Session             resource.SessionRef `json:"session"`
-		PendingInteractions bool                `json:"pendingInteractions,omitempty"`
-	}{Session: ref, PendingInteractions: pending}
-	if !v7 {
-		params = legacyParams
-	}
 	err = conn.Call(ctx, "session/subscribe", params, &raw, stream.callOptions(ctx)...)
-	if rpcErr, ok := errors.AsType[*rpc2.Error](err); !v7 && pending && ok && rpcErr.Code == rpc2.CodeInvalidParams && ctx.Err() == nil {
-		// Older v1 servers reject the extra field before reserving a subscription.
-		legacyParams.PendingInteractions = false
-		err = conn.Call(ctx, "session/subscribe", legacyParams, &raw, stream.callOptions(ctx)...)
-	}
 	if err != nil {
 		err = c.callError(ctx, stream, err)
 		subscription.failSetup(err)
@@ -347,9 +324,6 @@ func (s *Subscription) handle(req *rpc2.Request) {
 }
 
 func (s *Subscription) decodeEvent(raw json.RawMessage, notification *sessionEventNotification) error {
-	if !s.v7 {
-		return rpcwire.DecodeStrict(raw, notification)
-	}
 	var wire struct {
 		SubscriptionID string          `json:"subscriptionId"`
 		Event          json.RawMessage `json:"event"`

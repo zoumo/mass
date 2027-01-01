@@ -766,8 +766,8 @@ func observeNativeUser(t *testing.T, mass *client.Client, sessionID string, call
 		"item": map[string]any{"type": "userMessage", "id": item, "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
 	})
 	require.Eventually(t, func() bool {
-		var page store.HistoryPage
-		if err := mass.History(t.Context(), target, store.HistoryQuery{Limit: 20}, &page); err != nil {
+		page, err := mass.HistoryV7(t.Context(), target, store.HistoryQuery{Limit: 20})
+		if err != nil {
 			return false
 		}
 		for _, event := range page.Events {

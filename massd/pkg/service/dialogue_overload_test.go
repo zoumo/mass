@@ -342,7 +342,7 @@ func TestObservationGapPreservesReservedSubmissionSlot(t *testing.T) {
 	source := events.NewSource()
 	first := acceptedExitFact(t, "native", "native", source)
 	ref := first.SessionID
-	binding := &sessionBinding{}
+	binding := &sessionBinding{sessionID: ref}
 	active := &lane{
 		binding: binding, source: source, queue: newDeliveryQueue(2), overloaded: true, closing: true,
 		session: resource.Session{

@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -32,6 +32,7 @@ func TestClaudeEffectiveWorkspaceLifecycle(t *testing.T) {
 			ctx := fixture.Context(t)
 			binary := fixtureBinary(t, "live-config-peer")
 			source := fixture.NewConfigNativePeer(t, binary, "claude")
+			source.FreshClaims.Store(true)
 			alias := filepath.Join(t.TempDir(), "effective")
 			alternate := filepath.Join(t.TempDir(), "same-directory")
 			require.NoError(t, os.Symlink(source.CWD, alias))
@@ -46,104 +47,104 @@ func TestClaudeEffectiveWorkspaceLifecycle(t *testing.T) {
 			}
 			config := registerHandoffPeerWithDir(t, rpc, "source", source, launchDir)
 			metadata := resource.Metadata{Namespace: "one", Name: "claude-workspace"}
-			var original resource.Session
+			var original rpcwire.SessionV7
 			if scenario.load {
+				if scenario.explicit {
+					cwd = alternate
+				}
 				writeHandoffClaudeHistory(t, config, source.CWD, fixture.ClaudeLoadID)
 				require.NoError(t, rpc.StartRuntime(ctx, "source", nil))
-				var accepted resource.SessionLoadAccepted
-				require.NoError(t, rpc.LoadSession(ctx, resource.SessionLoad{
-					Metadata: metadata, RuntimeRef: "source", Cwd: cwd, SessionID: fixture.ClaudeLoadID,
-				}, &accepted))
-				ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-				require.Eventually(t, func() bool {
-					return rpc.GetSession(ctx, ref, &original) == nil && original.Status.HistoryLoad != nil &&
-						original.Status.HistoryLoad.Phase == "completed" && original.Status.HistoryLoad.NativeVerified
-				}, 5*time.Second, 10*time.Millisecond)
-				require.Equal(t, fixture.ClaudeLoadID, original.Status.NativeID)
+				require.NoError(t, fixture.SaveResult(&original)(rpc.ImportSessionV7(ctx, metadata, resource.SessionSpec{RuntimeRef: "source", Cwd: cwd}, fixture.ClaudeLoadID)))
+				require.EqualValues(t, "offline", original.Status.State)
+				require.Equal(t, fixture.ClaudeLoadID, original.Status.Agent.SessionID)
 			} else {
-				require.NoError(t, rpc.CreateSession(ctx, resource.Session{
+				require.NoError(t, fixture.SaveResult(&original)(rpc.CreateSessionV7(ctx, resource.Session{
 					Metadata: metadata,
 					Spec:     resource.SessionSpec{RuntimeRef: "source", SessionSpec: runtime.SessionSpec{Cwd: cwd}},
-				}, &original))
-				writeHandoffClaudeHistory(t, config, source.CWD, original.Status.NativeID)
+				})))
+				writeHandoffClaudeHistory(t, config, source.CWD, original.Status.Agent.SessionID)
 			}
-			ref := resource.SessionRef{SessionID: original.Status.SessionID}
-			assertRoute := func(want, current resource.Session) {
-				require.Equal(t, want.Status.SessionID, current.Status.SessionID)
-				require.Equal(t, want.Status.NativeID, current.Status.NativeID)
+			ref := resource.SessionRef{Namespace: metadata.Namespace, Name: metadata.Name}
+			assertRoute := func(want, current rpcwire.SessionV7) {
+				require.Equal(t, want.Metadata.CreatedAt, current.Metadata.CreatedAt)
+				require.Equal(t, want.Status.Agent.SessionID, current.Status.Agent.SessionID)
 				require.Equal(t, want.Metadata.Generation, current.Metadata.Generation)
 				require.Equal(t, want.Spec, current.Spec)
 			}
-			assertSource := func(current resource.Session) {
-				require.Equal(t, ref.SessionID, current.Status.SessionID)
-				require.Equal(t, original.Status.NativeID, current.Status.NativeID)
-				require.Equal(t, "source", current.Spec.RuntimeRef)
+			assertSource := func(current rpcwire.SessionV7) {
+				require.Equal(t, original.Metadata.CreatedAt, current.Metadata.CreatedAt)
+				require.Equal(t, original.Status.Agent.SessionID, current.Status.Agent.SessionID)
+				require.Equal(t, "source", current.Spec.RuntimeRef.Name)
 				require.Equal(t, cwd, current.Spec.Cwd)
 			}
 			assertSource(original)
-			require.Contains(t, strings.Join(source.Trace(), "\n"), `"cwd":"`+source.CWD+`"`)
-			var resumed resource.Session
-			require.NoError(t, rpc.ResumeSession(ctx, ref, &resumed))
+			var resumed rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&resumed)(rpc.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})))
 			assertSource(resumed)
+			require.Contains(t, strings.Join(source.Trace(), "\n"), `"cwd":"`+source.CWD+`"`)
 			require.NoError(t, rpc.StopRuntime(ctx, "source", nil))
 
 			pointAlias(alternate)
-			require.NoError(t, rpc.ResumeSession(ctx, ref, &resumed))
+			require.NoError(t, fixture.SaveResult(&resumed)(rpc.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})))
 			assertSource(resumed)
-			require.Contains(t, strings.Join(source.Trace(), "\n"), "--resume="+original.Status.NativeID)
+			require.Contains(t, strings.Join(source.Trace(), "\n"), "--resume="+original.Status.Agent.SessionID)
 			waitHandoffHistoryContext(ctx, t, rpc, ref, "last retained")
-			require.NoError(t, rpc.CloseSession(ctx, ref, nil))
-			var offline resource.Session
-			require.NoError(t, rpc.GetSession(ctx, ref, &offline))
+			require.NoError(t, fixture.DiscardResult(rpc.CloseSessionV7(ctx, ref, nil)))
+			var offline rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&offline)(rpc.GetSessionV7(ctx, ref)))
 			require.Equal(t, events.SessionState("offline"), offline.Status.State)
 			var savedHistory, retainedHistory store.HistoryPage
 			historyQuery := store.HistoryQuery{Types: []string{"agent.message"}}
-			require.NoError(t, rpc.History(ctx, ref, historyQuery, &savedHistory))
+			require.NoError(t, fixture.SaveResult(&savedHistory)(rpc.HistoryV7(ctx, ref, historyQuery)))
 			require.NotEmpty(t, savedHistory.Events)
 
 			pointAlias(t.TempDir())
 			before := source.Trace()
-			prompt := runtime.Input{InputID: "workspace-check", Content: []events.ContentBlock{events.Text("Do not send to another directory")}}
-			var transition resource.SessionTransition
-			require.ErrorContains(t, rpc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &prompt}, &transition), "local_workspace_mismatch")
+			require.ErrorContains(t, fixture.DiscardResult(rpc.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})), "local_workspace_mismatch")
 			require.Equal(t, before, source.Trace())
-			var after resource.Session
-			require.NoError(t, rpc.GetSession(ctx, ref, &after))
+			var after rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&after)(rpc.GetSessionV7(ctx, ref)))
 			assertSource(after)
 			require.Equal(t, offline.Metadata.Generation, after.Metadata.Generation)
 			require.Equal(t, offline.Status, after.Status)
-			require.NoError(t, rpc.History(ctx, ref, historyQuery, &retainedHistory))
+			require.NoError(t, fixture.SaveResult(&retainedHistory)(rpc.HistoryV7(ctx, ref, historyQuery)))
 			require.Equal(t, savedHistory.Events, retainedHistory.Events)
 
 			pointAlias(alternate)
-			require.NoError(t, rpc.ResumeSession(ctx, ref, &resumed))
+			require.NoError(t, fixture.SaveResult(&resumed)(rpc.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})))
 			assertSource(resumed)
 			var target *fixture.ConfigNativePeer
 			if scenario.explicit {
 				require.NoError(t, rpc.StopRuntime(ctx, "source", nil))
 				wrong := fixture.NewConfigNativePeer(t, binary, "codex")
 				registerHandoffPeer(t, rpc, "wrong", wrong)
-				require.NoError(t, rpc.GetSession(ctx, ref, &resumed))
-				require.NoError(t, rpc.History(ctx, ref, historyQuery, &savedHistory))
-				require.ErrorContains(t, rpc.HandoffSession(ctx, ref, resource.SessionHandoff{
-					Target: resource.SessionHandoffTarget{RuntimeRef: "wrong"}, Prompt: &prompt,
-				}, &transition), "local_workspace_mismatch")
+				if scenario.load {
+					require.NoError(t, os.Remove(alternate))
+					require.NoError(t, os.Symlink(wrong.CWD, alternate))
+				}
+				require.NoError(t, fixture.SaveResult(&resumed)(rpc.GetSessionV7(ctx, ref)))
+				require.NoError(t, fixture.SaveResult(&savedHistory)(rpc.HistoryV7(ctx, ref, historyQuery)))
+				require.ErrorContains(t, fixture.DiscardResult(rpc.HandoffSessionV7(ctx, ref, resource.SessionHandoffTarget{RuntimeRef: "wrong"})), "local_workspace_mismatch")
 				require.Empty(t, codexCwdCalls(t, wrong, "thread/start"))
 				require.Empty(t, codexCwdCalls(t, wrong, "turn/start"))
-				require.NoError(t, rpc.GetSession(ctx, ref, &after))
+				require.NoError(t, fixture.SaveResult(&after)(rpc.GetSessionV7(ctx, ref)))
 				assertRoute(resumed, after)
-				require.NoError(t, rpc.History(ctx, ref, historyQuery, &retainedHistory))
+				require.NoError(t, fixture.SaveResult(&retainedHistory)(rpc.HistoryV7(ctx, ref, historyQuery)))
 				require.Equal(t, savedHistory.Events, retainedHistory.Events)
+				if scenario.load {
+					require.NoError(t, os.Remove(alternate))
+					require.NoError(t, os.Symlink(source.CWD, alternate))
+				}
 				target = fixture.NewConfigNativePeerWithID(t, binary, "claude", source.CWD, "55555555-5555-4555-8555-555555555555")
 				registerHandoffPeerWithDir(t, rpc, "target", target, alternate)
 			} else {
 				target = fixture.NewConfigNativePeerAt(t, binary, "codex", source.CWD)
 				registerHandoffPeer(t, rpc, "target", target)
 			}
-			switched := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "target", "--without-history")
-			require.Equal(t, ref.SessionID, switched.Status.SessionID)
-			require.Equal(t, target.ID, switched.Status.NativeID)
-			require.Equal(t, "target", switched.Spec.RuntimeRef)
+			switched := runHandoffCLI(t, daemon.url, ref.Name, "-n", ref.Namespace, "--to", "target")
+			require.Equal(t, original.Metadata.CreatedAt, switched.Metadata.CreatedAt)
+			require.Equal(t, target.ID, switched.Status.Agent.SessionID)
+			require.Equal(t, "target", switched.Spec.RuntimeRef.Name)
 			require.Equal(t, cwd, switched.Spec.Cwd)
 			if scenario.explicit {
 				require.Contains(t, strings.Join(target.Trace(), "\n"), `"cwd":"`+source.CWD+`"`)
@@ -154,16 +155,17 @@ func TestClaudeEffectiveWorkspaceLifecycle(t *testing.T) {
 
 			pointAlias(t.TempDir())
 			before = source.Trace()
-			require.ErrorContains(t, rpc.HandoffSession(ctx, ref, resource.SessionHandoff{
-				Target: resource.SessionHandoffTarget{RuntimeRef: "source"}, Prompt: &prompt,
-			}, &transition), "local_workspace_mismatch")
+			require.ErrorContains(t, fixture.DiscardResult(rpc.HandoffSessionV7(ctx, ref, resource.SessionHandoffTarget{RuntimeRef: "source"})), "local_workspace_mismatch")
 			require.Equal(t, before, source.Trace())
-			require.NoError(t, rpc.GetSession(ctx, ref, &after))
-			assertRoute(switched.Session, after)
+			require.NoError(t, fixture.SaveResult(&after)(rpc.GetSessionV7(ctx, ref)))
+			assertRoute(switched.SessionV7, after)
 			pointAlias(alternate)
 			require.NoError(t, rpc.StopRuntime(ctx, "source", nil))
-			returned := runHandoffCLI(t, daemon.url, ref.SessionID, "--to", "source", "--without-history")
-			assertSource(returned.Session)
+			returned := runHandoffCLI(t, daemon.url, ref.Name, "-n", ref.Namespace, "--to", "source")
+			require.Equal(t, original.Metadata.CreatedAt, returned.Metadata.CreatedAt)
+			require.Equal(t, "source", returned.Spec.RuntimeRef.Name)
+			require.Equal(t, cwd, returned.Spec.Cwd)
+			require.NotEqual(t, original.Status.Agent.SessionID, returned.Status.Agent.SessionID)
 		})
 	}
 }

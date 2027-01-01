@@ -205,7 +205,20 @@ func main() {
 			respond(testpeer.CodexConfigReadResult())
 		case "thread/read":
 			reads++
-			respond(map[string]any{"thread": thread()})
+			result := thread()
+			if mode == "cold-import" && v.Params["includeTurns"] == true {
+				result.(map[string]any)["turns"] = []any{
+					map[string]any{
+						"id": "turn-z", "status": "completed",
+						"items": []any{
+							map[string]any{"id": "first", "type": "userMessage", "content": []any{map[string]any{"type": "text", "text": "saved first", "text_elements": []any{}}}},
+							map[string]any{"id": "answer", "type": "agentMessage", "text": "saved answer"},
+						},
+					},
+					map[string]any{"id": "turn-a", "status": "completed", "items": []any{lastItem["item"]}},
+				}
+			}
+			respond(map[string]any{"thread": result})
 		case "thread/resume":
 			resumes++
 			if resumes > 1 {

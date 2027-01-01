@@ -14,8 +14,10 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -28,9 +30,9 @@ func bindingProfile(binding sessionpkg.SessionBinding) sessionpkg.ExecutionProfi
 func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding sessionpkg.SessionBinding, want sessionpkg.ExecutionProfile) {
 	t.Helper()
 	require.Equal(t, want, bindingProfile(binding))
-	var session resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
-	require.Equal(t, want.RuntimeRef, session.Spec.RuntimeRef)
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
+	require.Equal(t, want.RuntimeRef, session.Spec.RuntimeRef.Name)
 	require.Equal(t, binding.Workspace, session.Spec.Cwd)
 	require.Equal(t, binding.Namespace, session.Metadata.Namespace)
 	require.Equal(t, binding.Namespace+"/"+binding.Name, session.Metadata.Namespace+"/"+session.Metadata.Name)
@@ -41,11 +43,11 @@ func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmit
 		tools.DisableSubagents = new(true)
 	}
 	require.Equal(t, tools, session.Spec.Tools)
-	require.Equal(t, &agent.EffectiveTools{}, session.Status.EffectiveTools)
-	native, ok := peer.initialConfigs.Load(session.Status.NativeID)
+	require.Equal(t, &rpcwire.SessionToolsV7{}, session.Status.EffectiveTools)
+	native, ok := peer.initialConfigs.Load(session.Status.Agent.SessionID)
 	require.True(t, ok)
 	require.Equal(t, config, native)
-	nativeConfig, ok := peer.nativeConfigs.Load(session.Status.NativeID)
+	nativeConfig, ok := peer.nativeConfigs.Load(session.Status.Agent.SessionID)
 	require.True(t, ok)
 	nativeTools := nativeConfig.(nativeSubmitConfig)
 	require.Equal(t, new(false), nativeTools.Elicitation)
@@ -190,11 +192,11 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Equal(t, routerWorkspace, routerBinding.Workspace)
 	assertSessionProfile(t, massd, peer, routerBinding, routerProfile)
 	routerRef := resource.SessionRef{Namespace: routerBinding.Namespace, Name: routerBinding.Name}
-	var savedRouter resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), routerRef, &savedRouter))
+	var savedRouter rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&savedRouter)(massd.GetSessionV7(t.Context(), routerRef)))
 	require.NotEmpty(t, savedRouter.Spec.SystemPrompt)
-	require.NoError(t, massd.CloseSession(t.Context(), routerRef, nil))
-	require.NoError(t, massd.ResumeSession(t.Context(), routerRef, nil))
+	require.NoError(t, rpcfixture.DiscardResult(massd.CloseSessionV7(t.Context(), routerRef, nil)))
+	require.NoError(t, rpcfixture.DiscardResult(massd.ResumeSessionV7(t.Context(), routerRef, resource.SessionResumeV7{})))
 	resumedPrompt, ok := peer.resumePrompts.Load(peer.nativeID(t, routerBinding.SessionID))
 	require.True(t, ok && resumedPrompt == savedRouter.Spec.SystemPrompt, "resume must apply the saved developer instructions to the original thread")
 	resumedConfig, ok := peer.resumeConfigs.Load(peer.nativeID(t, routerBinding.SessionID))
@@ -207,8 +209,8 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	issueProfile := sessionpkg.ExecutionProfile{RuntimeRef: "issue-agent", Model: "issue-model", Effort: "medium"}
 	require.Equal(t, f.Dir, issueBinding.Workspace)
 	assertSessionProfile(t, massd, peer, issueBinding, issueProfile)
-	var issueSession resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: issueBinding.Namespace, Name: issueBinding.Name}, &issueSession))
+	var issueSession rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&issueSession)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: issueBinding.Namespace, Name: issueBinding.Name})))
 	_, templateJSON, found := strings.Cut(issueSession.Spec.SystemPrompt, "\nConfigured Ticket Agent templates\n")
 	require.True(t, found)
 	var promptTemplates []map[string]string
@@ -286,10 +288,10 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_started"), 1)
 
 	originalBindings := []sessionpkg.SessionBinding{routerBinding, issueBinding, first}
-	originalSpecs := make([]resource.SessionSpec, 0, len(originalBindings))
+	originalSpecs := make([]rpcwire.SessionSpecV7, 0, len(originalBindings))
 	for _, binding := range originalBindings {
-		var session resource.Session
-		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
+		var session rpcwire.SessionV7
+		require.NoError(t, rpcfixture.SaveResult(&session)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
 		originalSpecs = append(originalSpecs, session.Spec)
 	}
 
@@ -308,8 +310,8 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		require.Equal(t, binding.Namespace, restored.Namespace)
 		require.Equal(t, binding.SessionID, restored.SessionID)
 		require.Equal(t, binding.Namespace+"/"+binding.Name, restored.Namespace+"/"+restored.Name)
-		var session resource.Session
-		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: restored.Namespace, Name: restored.Name}, &session))
+		var session rpcwire.SessionV7
+		require.NoError(t, rpcfixture.SaveResult(&session)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: restored.Namespace, Name: restored.Name})))
 		require.Equal(t, originalSpecs[i], session.Spec)
 		assertSessionProfile(t, massd, peer, restored, bindingProfile(binding))
 	}
@@ -337,8 +339,8 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Equal(t, 1, undispatched.Generation)
 	require.Empty(t, undispatched.SessionUID)
 	require.False(t, undispatched.PreparationStarted)
-	var unopened resource.Session
-	require.Error(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: undispatched.Namespace, Name: undispatched.Name}, &unopened))
+	var unopened rpcwire.SessionV7
+	require.Error(t, rpcfixture.SaveResult(&unopened)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: undispatched.Namespace, Name: undispatched.Name})))
 	wantTemplates[1]["description"] = "Review results with new guidance"
 	require.Equal(t, wantTemplates[1:], queryTemplates(t, issue))
 
@@ -372,8 +374,8 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		selected := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req)
 		binding := verifyTemplateTicket(t, p, massd, peer, selected, selection.want)
 		if selection.name == "native" {
-			var session resource.Session
-			require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, &session))
+			var session rpcwire.SessionV7
+			require.NoError(t, rpcfixture.SaveResult(&session)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
 			rawConfig, err := json.Marshal(session.Spec.Config)
 			require.NoError(t, err)
 			require.JSONEq(t, `{"permissionPreset":"fullAccess"}`, string(rawConfig))

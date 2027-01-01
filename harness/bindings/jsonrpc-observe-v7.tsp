@@ -27,7 +27,7 @@ model EventAgent {
 /** 按 namespace 与 sessionName 标识 MASS Session；agent 是事实产生时的原生来源。 */
 model ObservedEvent<T extends Reflection.Model> extends OmitProperties<
   T,
-  "sessionId"
+  "sessionId" | "replay"
 > {
   /** 旧记录没有可证明的来源时省略，不使用当前绑定补填。 */
   agent?: EventAgent;

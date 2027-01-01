@@ -1367,6 +1367,9 @@ func (s *Service) ResumeSessionV7(ctx context.Context, ref resource.SessionRef, 
 	if err != nil {
 		return resource.Session{}, err
 	}
+	if err := rejectIncompleteLegacyLoad(snapshot); err != nil {
+		return resource.Session{}, err
+	}
 	var resume resource.SessionResume
 	if options.SystemPrompt != nil {
 		prompt := *options.SystemPrompt
@@ -1383,6 +1386,16 @@ func (s *Service) ResumeSessionV7(ctx context.Context, ref resource.SessionRef, 
 	}
 	result, err := s.resumeSessionSnapshot(ctx, snapshot, resume)
 	return result.Session, err
+}
+
+func rejectIncompleteLegacyLoad(session resource.Session) error {
+	if status := session.Status.HistoryLoad; status != nil && status.Phase != "completed" {
+		return &runtime.OperationError{
+			Code: "failed_precondition", Reason: "legacy_load_incomplete",
+			Message: "The Session has an unfinished v6 load",
+		}
+	}
+	return nil
 }
 
 func (s *Service) resumeSessionSnapshot(ctx context.Context, r resource.Session, options resource.SessionResume) (resource.SessionTransition, error) {

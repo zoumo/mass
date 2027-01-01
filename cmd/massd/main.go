@@ -47,8 +47,6 @@ type options struct {
 	WriteTimeout       time.Duration    `mapstructure:"writeTimeout"`
 }
 
-var fixtureV7Methods string
-
 func newCommand() *cobra.Command {
 	var o options
 	var configPath string
@@ -172,8 +170,7 @@ func run(parent context.Context, o options) (result error) {
 		Transport: transport.Options{
 			Token: token, AllowedOrigins: o.AllowedOrigins, WriteTimeout: o.WriteTimeout,
 			TracerProvider: telemetry.traces, MeterProvider: telemetry.metrics,
-			ServerVersion:    version,
-			FixtureV7Methods: fixtureV7Methods == "enabled",
+			ServerVersion: version,
 		},
 	})
 	if err != nil {

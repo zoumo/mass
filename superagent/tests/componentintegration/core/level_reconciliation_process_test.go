@@ -101,7 +101,7 @@ func reconciliationFixture(t *testing.T) (*corefixture.Fixture, *corefixture.Rou
 	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
 	api := &reconciliationBoundary{API: boundary.Svc}
-	rpc, err := transport.New(api, transport.Options{FixtureV7Methods: true, WriteTimeout: time.Second, ServerVersion: "controlled-reconciliation"})
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-reconciliation"})
 	require.NoError(t, err)
 	http := httptest.NewServer(rpc)
 	t.Cleanup(func() { rpc.Shutdown(); http.Close() })

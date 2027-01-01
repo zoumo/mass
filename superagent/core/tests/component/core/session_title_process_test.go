@@ -72,10 +72,10 @@ func newTitleFixture(t *testing.T, setTitle func(context.Context, string) error)
 
 func (f *titleFixture) session(t *testing.T, binding sessionpkg.SessionBinding) resource.Session {
 	t.Helper()
-	session, err := f.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
+	session, err := f.Svc.GetSession(resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})
 	require.NoError(t, err)
-	require.Equal(t, binding.SessionUID, session.Metadata.UID)
-	require.Equal(t, binding.SessionID, session.Status.SessionID)
+	require.Equal(t, binding.Namespace+"/"+binding.Name, sessionpkg.StableSessionKey(session))
+	require.Equal(t, binding.SessionID, session.Status.NativeID)
 	return session
 }
 
@@ -94,7 +94,7 @@ func (f *titleFixture) expectNativeWrite(t *testing.T, binding sessionpkg.Sessio
 		require.Equal(t, title, actual.title)
 		session := f.session(t, binding)
 		require.NotEmpty(t, session.Status.NativeID)
-		require.NotEqual(t, binding.SessionID, session.Status.NativeID)
+		require.NotEqual(t, session.Status.SessionID, session.Status.NativeID)
 		require.Equal(t, session.Status.NativeID, actual.sessionID)
 	case <-time.After(7 * time.Second):
 		t.Fatalf("no title write for %s", binding.ID)
@@ -176,7 +176,7 @@ func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	require.Equal(t, 1, issue.Revision)
 	f.expectQuiet(t)
 
-	ref := resource.SessionRef{SessionID: f.issue.SessionID}
+	ref := resource.SessionRef{Namespace: f.issue.Namespace, Name: f.issue.Name}
 	for _, change := range []runtime.ConfigChange{
 		{ID: agent.ConfigModel, Value: "live/model"},
 		{ID: agent.ConfigEffort, Value: "live/effort"},
@@ -221,7 +221,7 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 	ticket := corefixture.WaitBinding(t, f.process, "ticket", work.SessionBinding.ID, "ready")
 	f.expectWrite(t, ticket, "[T "+work.Ticket.ID+"] "+work.Ticket.Title)
 	const liveModel = "live/ticket-model"
-	updated, err := f.Svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: ticket.SessionID}, runtime.ConfigChange{ID: agent.ConfigModel, Value: liveModel})
+	updated, err := f.Svc.SetSessionConfig(t.Context(), resource.SessionRef{Namespace: ticket.Namespace, Name: ticket.Name}, runtime.ConfigChange{ID: agent.ConfigModel, Value: liveModel})
 	require.NoError(t, err)
 	require.Equal(t, runtime.ConfigPersistenceCommitted, updated.Receipt.Persistence)
 	current := work.Ticket

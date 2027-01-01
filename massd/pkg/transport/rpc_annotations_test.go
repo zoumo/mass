@@ -12,7 +12,7 @@ import (
 )
 
 func TestRPCSessionMetadataRoundTrip(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
@@ -33,27 +33,27 @@ func TestRPCSessionMetadataRoundTrip(t *testing.T) {
 		"labels":      labels,
 	})
 	require.NoError(t, err)
-	sendCall(t, conn, "create", "session/create", fmt.Sprintf(`{"input":{
+	sendCall(t, conn, "create", "session/create", fmt.Sprintf(`{
 		"metadata":%s,
-		"spec":{"runtimeRef":"agent","cwd":"/work"}
-	}}`, metadata))
+		"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}
+	}`, metadata))
 	response := readRPC(t, conn)
 	require.Nil(t, response.Error)
-	var created resource.Session
+	var created rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(response.Result, &created))
 	require.Equal(t, annotations, created.Metadata.Annotations)
 	require.Equal(t, labels, created.Metadata.Labels)
 
-	ref := fmt.Sprintf(`{"sessionId":%q}`, created.Status.SessionID)
-	sendCall(t, conn, "get", "session/get", `{"session":`+ref+`}`)
-	var read resource.Session
+	ref := fmt.Sprintf(`{"sessionId":%q}`, created.Status.Agent.SessionID)
+	sendCall(t, conn, "get", "session/get", `{"sessionRef":`+ref+`}`)
+	var read rpcwire.SessionV7
 	require.NoError(t, json.Unmarshal(readRPC(t, conn).Result, &read))
 	require.Equal(t, created, read)
 
 	sendCall(t, conn, "list", "session/list", `{}`)
 	response = readRPC(t, conn)
 	require.Nil(t, response.Error)
-	var page resource.SessionPage
+	var page struct{ Items []rpcwire.SessionV7 }
 	require.NoError(t, json.Unmarshal(response.Result, &page))
 	require.Len(t, page.Items, 1)
 	require.Equal(t, annotations, page.Items[0].Metadata.Annotations)
@@ -66,10 +66,10 @@ func TestRPCRuntimeMetadataRoundTrip(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "create", "runtime/create", `{"input":{
+	sendCall(t, conn, "create", "runtime/create", `{
 		"metadata":{"name":"tagged","annotations":{"note":" arbitrary\ntext "},"labels":{"example.org/team":"Runtime_A"}},
 		"spec":{"type":"fixture","config":{}}
-	}}`)
+	}`)
 	response := readRPC(t, conn)
 	require.Nil(t, response.Error)
 	var created resource.Runtime
@@ -77,9 +77,9 @@ func TestRPCRuntimeMetadataRoundTrip(t *testing.T) {
 	require.Equal(t, map[string]string{"note": " arbitrary\ntext "}, created.Metadata.Annotations)
 	require.Equal(t, map[string]string{"example.org/team": "Runtime_A"}, created.Metadata.Labels)
 
-	sendCall(t, conn, "update", "runtime/update", `{"runtimeRef":"tagged","spec":{"type":"fixture","config":{"changed":true}}}`)
+	sendCall(t, conn, "update", "runtime/update", `{"runtimeRef":{"name":"tagged"},"spec":{"type":"fixture","config":{"changed":true}}}`)
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "get", "runtime/get", `{"runtimeRef":"tagged"}`)
+	sendCall(t, conn, "get", "runtime/get", `{"runtimeRef":{"name":"tagged"}}`)
 	response = readRPC(t, conn)
 	require.Nil(t, response.Error)
 	var updated resource.Runtime
@@ -90,13 +90,13 @@ func TestRPCRuntimeMetadataRoundTrip(t *testing.T) {
 	sendCall(t, conn, "list", "runtime/list", `{}`)
 	response = readRPC(t, conn)
 	require.Nil(t, response.Error)
-	var listed []resource.Runtime
+	var listed resource.RuntimePage
 	require.NoError(t, json.Unmarshal(response.Result, &listed))
-	require.Contains(t, listed, updated)
+	require.Contains(t, listed.Items, updated)
 }
 
 func TestRPCSessionMetadataRejectsMalformedRequests(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
@@ -113,7 +113,7 @@ func TestRPCSessionMetadataRejectsMalformedRequests(t *testing.T) {
 		`{"namespace":"demo","name":"one","labels":{"app":"demo"},"title":"unknown"}`,
 		`{"namespace":"demo","name":"one","generation":1}`,
 	} {
-		sendCall(t, conn, fmt.Sprintf("bad-metadata-%d", i), "session/create", `{"input":{"metadata":`+metadata+`,"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+		sendCall(t, conn, fmt.Sprintf("bad-metadata-%d", i), "session/create", `{"metadata":`+metadata+`,"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work"}}`)
 		require.Equal(t, int64(-32602), readRPC(t, conn).Error.Code, metadata)
 	}
 }

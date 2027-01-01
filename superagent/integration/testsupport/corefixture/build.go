@@ -111,7 +111,7 @@ func BuildCoreWithGates(t *testing.T) string {
 
 func BuildMASSD(t *testing.T) string {
 	t.Helper()
-	return massdBuild.executable(t, "massd-race", "cmd/massd", "-race", "-ldflags", "-X main.fixtureV7Methods=enabled")
+	return massdBuild.executable(t, "massd-race", "cmd/massd", "-race")
 }
 
 // BuildCodexRelay returns the native CLI relay used by the controlled Codex peer.
