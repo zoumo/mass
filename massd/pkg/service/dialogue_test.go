@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -248,6 +249,7 @@ func TestClaudeRetainedDialogueProjectsRecordBeforeSerialization(t *testing.T) {
 	svc := NewWithOptions(nil, history, nil, Options{})
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "review"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
 		Status:   resource.SessionStatus{SessionID: dialogueCrashID, NativeID: "native"},
 		Recovery: resource.SessionRecovery{RuntimeUID: "runtime-owner"},
 	}
@@ -266,10 +268,64 @@ func TestClaudeRetainedDialogueProjectsRecordBeforeSerialization(t *testing.T) {
 		if index == 0 {
 			require.NotNil(t, row)
 			require.Equal(t, []agent.ContentBlock(record), row.Payload().(agent.DialogueUser).Content)
+			require.Equal(t, &events.AgentOrigin{RuntimeName: "agent", SessionID: "native"}, row.Agent)
 		} else {
 			require.Nil(t, row)
 		}
 	}
+}
+
+func TestRecoveredDialoguePreservesObservationOrigin(t *testing.T) {
+	history, err := eventfile.Open(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, history.Close()) })
+	svc := NewWithOptions(nil, history, nil, Options{})
+	session := resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "work", Generation: 1},
+		Spec:     resource.SessionSpec{RuntimeRef: "first"},
+		Status:   resource.SessionStatus{SessionID: dialogueCrashID, NativeID: "native"},
+		Recovery: resource.SessionRecovery{RuntimeUID: "first-owner"},
+	}
+	var wantIDs []string
+	for _, inputID := range []string{"old-format", "with-origin"} {
+		request := agent.UserSubmitRequest{
+			InputID: inputID, AttemptID: uuid.NewString(), Purpose: agent.UserInputPurposeUser,
+			Original: []agent.ContentBlock{events.Text(inputID)},
+		}
+		result, err := (dialogueSubmitter{sent: func(agent.UserSubmitRequest) {}}).SubmitUserInput(t.Context(), request)
+		require.NoError(t, err)
+		entry := events.InputJournal{
+			Request: request, NativeID: session.Status.NativeID, Generation: session.Metadata.Generation,
+			Result: &result.Receipt, Submitted: result.Submitted,
+		}
+		wantIDs = append(wantIDs, result.Submitted.EventID)
+		if inputID == "old-format" {
+			event, err := events.NewEvent(dialogueBase(session, uuid.NewString(), inputID), entry, events.Source{})
+			require.NoError(t, err)
+			_, err = history.Append(session.Status.SessionID, []events.SessionEvent{event})
+			require.NoError(t, err)
+			continue
+		}
+		_, err = svc.writeInputJournal(session, entry)
+		require.NoError(t, err)
+	}
+	session.Recovery.Previous = map[string]resource.SessionTarget{
+		"first": {NativeID: session.Status.NativeID, RuntimeUID: session.Recovery.RuntimeUID},
+	}
+	session.Spec.RuntimeRef = "second"
+	session.Status.NativeID = "new-native"
+	session.Recovery.RuntimeUID = "second-owner"
+	require.NoError(t, svc.recoverDialogue(session))
+	require.EventuallyWithT(t, func(check *assert.CollectT) {
+		page, err := history.ListHistory(session.Status.SessionID, store.HistoryQuery{})
+		assert.NoError(check, err)
+		if assert.Len(check, page.Events, 2) {
+			assert.Equal(check, wantIDs[0], page.Events[0].EventID)
+			assert.Nil(check, page.Events[0].Agent)
+			assert.Equal(check, wantIDs[1], page.Events[1].EventID)
+			assert.Equal(check, &events.AgentOrigin{RuntimeName: "first", SessionID: "native"}, page.Events[1].Agent)
+		}
+	}, 3*time.Second, 10*time.Millisecond)
 }
 
 func TestUnverifiedDialogueReceiptRacesKeepSeparateOccurrences(t *testing.T) {

@@ -58,7 +58,7 @@ func stopIdleTimerLocked(l *lane) {
 
 func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery {
 	nativeRoute := item.Route()
-	item = mapSessionIdentity(item, l.session.Status.SessionID)
+	item = mapSessionIdentity(item, l.session)
 	e := item.Event
 	if item.Control == nil && e.Replay == nil && l.source.SameRun(e.Source()) {
 		s.captureContextUsageLocked(l, e)

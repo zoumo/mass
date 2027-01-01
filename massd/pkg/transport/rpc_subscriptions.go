@@ -40,6 +40,22 @@ func decodeSubscribeParams(raw *json.RawMessage) (resource.SessionRef, bool, err
 	return ref, pending != nil && *pending, err
 }
 
+func decodeSubscribeV7Params(raw *json.RawMessage) (resource.SessionRef, bool, error) {
+	var params struct {
+		sessionRefV7Params
+		PendingInteractions json.RawMessage `json:"pendingInteractions"`
+	}
+	if decodeFixedObject(raw, &params) != nil {
+		return resource.SessionRef{}, false, errInvalidRPCParams
+	}
+	ref, err := decodeSessionV7Ref(params.SessionRef)
+	if err != nil {
+		return resource.SessionRef{}, false, err
+	}
+	pending, err := decodeOptionalValue[bool](params.PendingInteractions)
+	return ref, pending != nil && *pending, err
+}
+
 type sessionEventRPC struct {
 	SubscriptionID string              `json:"subscriptionId"`
 	Event          events.SessionEvent `json:"event"`
@@ -58,6 +74,7 @@ type rpcSubscription struct {
 	id    string
 	owner *rpcConnection
 	conn  *rpc2.Conn
+	v7    bool
 
 	ready     chan struct{}
 	readyOnce sync.Once
@@ -95,7 +112,15 @@ func decodeSubscriptionID(raw *json.RawMessage) (string, error) {
 	return *params.SubscriptionID, nil
 }
 
-func (c *rpcConnection) reserveSubscription(conn *rpc2.Conn) (*rpcSubscription, bool) {
+func decodeSubscriptionV7ID(raw *json.RawMessage) (string, error) {
+	var params unsubscribeRPCParams
+	if decodeFixedObject(raw, &params) != nil || params.SubscriptionID == nil || *params.SubscriptionID == "" {
+		return "", errInvalidRPCParams
+	}
+	return *params.SubscriptionID, nil
+}
+
+func (c *rpcConnection) reserveSubscription(conn *rpc2.Conn, v7 bool) (*rpcSubscription, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.disconnected || c.subscription != nil {
@@ -106,6 +131,7 @@ func (c *rpcConnection) reserveSubscription(conn *rpc2.Conn) (*rpcSubscription, 
 		id:    strconv.FormatUint(c.nextSubscription, 10),
 		owner: c,
 		conn:  conn,
+		v7:    v7,
 		ready: make(chan struct{}),
 		stop:  make(chan rpcSubscriptionStop),
 		done:  make(chan struct{}),
@@ -162,6 +188,11 @@ func (c *rpcConnection) dispatchSubscribe(
 	if c.api == nil {
 		c.failSubscription(ctx, s)
 		replyInternalError(ctx, conn, req.ID)
+		return
+	}
+	if !s.v7 && pending && ref.SessionID == "" {
+		c.failSubscription(ctx, s)
+		replyServiceError(ctx, conn, req.ID, runtime.InvalidArgument("chat subscription requires a Session ID"))
 		return
 	}
 	var sub *service.Subscription
@@ -362,6 +393,17 @@ func (s *rpcSubscription) notifyEvent(ctx context.Context, event events.SessionE
 		native.Raw = raw
 		event.Native = &native
 	}
+	if s.v7 {
+		params := struct {
+			SubscriptionID string  `json:"subscriptionId"`
+			Event          eventV7 `json:"event"`
+		}{s.id, eventV7{event}}
+		if err := rpcwire.ValidateLossless(params); err != nil {
+			return err
+		}
+		return s.conn.Notify(ctx, "session/event", params)
+	}
+	event.Agent = nil
 	params := sessionEventRPC{
 		SubscriptionID: s.id,
 		Event:          event,

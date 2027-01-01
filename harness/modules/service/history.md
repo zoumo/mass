@@ -5,7 +5,7 @@ description: 管理事实提交、历史读取、实时观察与恢复校验。
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2026-12-30T20:56:51+08:00"
+  at: "2027-01-01T20:33:59+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -48,7 +48,9 @@ Service 按 Session 消费各自独立的 RuntimeSession.events() 流，并在�
 
 历史查询返回已提交公共事件，不激活 Runtime，也不调用业务处理器。读取验证持久身份、记录结构和顺序，不能用请求页之外的损坏记录隐藏错误。
 
-订阅只观察登记之后的事件。历史与实时订阅之间没有无缝衔接、持久消费游标或恰好一次保证。Service 按名称或 ID 找到同一 Broadcast；取消、过载及缓冲的可观察行为见 [Events 订阅合同](../events/design.md#subscription-的异步流合同)。
+Service 在校验原生路由并映射为稳定 Session 时记录事件的 Runtime 名称及原生 ID；已提交输入的用户事实从原始输入日志保留这一来源。归档、恢复和交接不改写已有来源；无明确归属的旧记录不推断。来源与运行期令牌、历史回放证据各自独立。
+
+普通订阅只观察登记之后的事件；待答交互订阅另补发当前附着的待答请求。历史与实时订阅之间没有无缝衔接、持久消费游标或恰好一次保证。Service 按名称或 ID 找到同一 Broadcast；取消、过载及缓冲的可观察行为见 [Events 订阅合同](../events/design.md#subscription-的异步流合同)。
 
 ## 统一历史查询
 

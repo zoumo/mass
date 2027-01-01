@@ -56,17 +56,23 @@ func (c *rpcConnection) prepareRuntimeV7Call(method string, raw *json.RawMessage
 			return c.api.ListRuntimeModels(ctx, params.RuntimeRef.Name, refresh != nil && *refresh)
 		}, true, nil
 	case "runtime/list":
-		var params struct {
-			Query json.RawMessage `json:"query"`
-		}
+		var params observeV7Params
 		if raw != nil && decodeFixedObject(raw, &params) != nil {
 			return nil, true, errInvalidRPCParams
 		}
-		var query resource.RuntimeQuery
-		if len(params.Query) != 0 && decodeFixedObject(&params.Query, &query) != nil {
+		var filter struct {
+			Type  json.RawMessage `json:"type"`
+			State json.RawMessage `json:"state"`
+		}
+		page, err := decodeObserveV7(params, &filter)
+		kind, kindErr := decodeOptionalString(filter.Type, false)
+		state, stateErr := decodeOptionalString(filter.State, false)
+		if err != nil || kindErr != nil || stateErr != nil {
 			return nil, true, errInvalidRPCParams
 		}
-		return func(context.Context) (any, error) { return c.api.ListRuntimes(query) }, true, nil
+		return func(context.Context) (any, error) {
+			return c.api.ListRuntimePage(resource.RuntimeQuery{Type: kind, State: state}, page)
+		}, true, nil
 	case "runtime/get", "runtime/start", "runtime/stop", "runtime/delete":
 		var params runtimeV7RefParams
 		if decodeFixedObject(raw, &params) != nil || params.RuntimeRef.Name == "" {

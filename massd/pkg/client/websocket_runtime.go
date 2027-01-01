@@ -88,10 +88,25 @@ func (c *Client) ListRuntimes(ctx context.Context, q resource.RuntimeQuery, out 
 }
 
 func (r RuntimeClient) ListRuntimes(ctx context.Context, q resource.RuntimeQuery, out any) error {
+	if r.v7 {
+		return r.ListRuntimePage(ctx, q, resource.PageRequest{}, out)
+	}
 	params := runtimeListParams{}
 	if q != (resource.RuntimeQuery{}) {
 		params.Query = &q
 	}
+	return r.client.call(ctx, "runtime/list", params, out)
+}
+
+// ListRuntimePage uses the v7 Runtime list binding and returns items and next.
+func (r RuntimeClient) ListRuntimePage(ctx context.Context, q resource.RuntimeQuery, page resource.PageRequest, out any) error {
+	if !r.v7 || page.Limit < 0 {
+		return invalid()
+	}
+	params := struct {
+		Query resource.RuntimeQuery `json:"query,omitzero"`
+		Page  resource.PageRequest  `json:"page,omitzero"`
+	}{q, page}
 	return r.client.call(ctx, "runtime/list", params, out)
 }
 

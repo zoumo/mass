@@ -9,7 +9,7 @@ sources:
     title: 两条独立持久化路径
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:09:05+08:00"
+  at: "2027-01-01T20:33:59+08:00"
 ---
 
 # 持久化承载
@@ -48,11 +48,11 @@ SQLite 后端正常打开要求权威标记与数据库均为格式 6，并校�
 
 ## 分页签名密钥
 
-数据根目录的 `.cursor-keys.json` 持久保存两把独立随机密钥。`sessionList` 用于 MetaStore 的 Session 列表游标，`eventHistory` 用于 EventStore 的历史游标。全新数据目录由第一个可写入口原子初始化密钥，后续打开复用已保存的值。只读入口只读取密钥。已初始化的目录缺失密钥或密钥文件损坏时，打开失败。密钥文件独立于资源权威库和历史查询副本，重建 `history.sqlite` 后已有的有效历史游标仍然可用。
+数据根目录的 `.cursor-keys.json` 持久保存两把独立随机密钥。`sessionList` 用于 MetaStore 的目录游标，Runtime 与 Session 列表使用不同种类标记；`eventHistory` 用于 EventStore 的历史游标。全新数据目录由第一个可写入口原子初始化密钥，后续打开复用已保存的值。只读入口只读取密钥。已初始化的目录缺失密钥或密钥文件损坏时，打开失败。密钥文件独立于资源权威库和历史查询副本，重建 `history.sqlite` 后已有的有效历史游标仍然可用。v7 历史游标以内部 Session ID 绑定校验输入，不在游标内容编码该 ID。
 
 ## 事件文件与查询副本
 
-每个 Session ID 的权威日志位于 `<data>/sessions/<namespace>/<name>/eventlogs/<Session ID 目录名>/`。标准小写连字符 UUID 原样作为目录名，其他 ID 使用 `id-` 加无填充 Base64URL。目录内的 `identity.json` 保存原始身份，20 位十进制段文件名表示该段的起始序号。两者直接同层。WAL 段只追加完整 SessionEvent，轮转发生在完整记录之后。打开和恢复时校验目录与原始身份，同名但不同 ID 的 Session 分别拥有自己的日志。旧 `events.jsonl` 和嵌套 WAL 布局明确拒绝，保留原文件。原生会话由 Agent 自行保存。
+每个 Session ID 的权威日志位于 `<data>/sessions/<namespace>/<name>/eventlogs/<Session ID 目录名>/`。标准小写连字符 UUID 原样作为目录名，其他 ID 使用 `id-` 加无填充 Base64URL。目录内的 `identity.json` 保存原始身份，20 位十进制段文件名表示该段的起始序号。两者直接同层。WAL 段只追加完整 SessionEvent，轮转发生在完整记录之后。打开和恢复时校验目录与原始身份，同名但不同 ID 的 Session 分别拥有自己的日志。SessionEvent 可记录 `agent: {runtimeName, sessionId}`，其中 ID 是原生来源；已有记录可不含该字段，重建投影不从当前绑定填补。旧 `events.jsonl` 和嵌套 WAL 布局明确拒绝，保留原文件。原生会话由 Agent 自行保存。
 
 SQLite 的 `event` 表以 `(session_id, type, item_id)` 唯一定位条目，`position` 固定为首次出现的 WAL 位置，`latest_position` 标识当前完整事件的 WAL 位置。`sync_progress` 保存已消费的 WAL 位置和对应 eventId，与条目更新在同一事务提交。历史游标使用稳定位置，重建后仍然有效。追加与增量同步失败、重建和只读打开的保证见 [EventStore](../modules/eventstore/design.md#打开重建与只读)，业务发布见[会话历史](../modules/service/history.md#提交与发布)。
 

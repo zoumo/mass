@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/group/coder"
-  at: "2027-01-01T20:17:19+08:00"
+  at: "2027-01-01T20:33:59+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -198,7 +198,7 @@ Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当�
 
 ## v7 Runtime 绑定
 
-[TypeSpec](runtime-v7.tsp) 定义尚未启用的 v7 Runtime 请求，不改变现行 v6 握手、方法集或参数。分页列表不由本节定义。
+[TypeSpec](runtime-v7.tsp) 定义尚未启用的 v7 Runtime 请求，不改变现行 v6 握手、方法集或参数。
 
 | method | params | result |
 |---|---|---|
@@ -206,11 +206,32 @@ Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当�
 | `runtime/get`、`runtime/start`、`runtime/stop` | `{runtimeRef}` | Runtime |
 | `runtime/update` | `{runtimeRef, spec}` | Runtime |
 | `runtime/delete` | `{runtimeRef}` | null |
+| `runtime/list` | `{query?, page?}` | `{items, next?}` |
 | `runtime/listModels` | `{runtimeRef, refresh?}` | RuntimeModelCatalog |
 
 `runtimeRef` 必须是仅包含非空名称的 `{name}`，不接受字符串简写。create 的 `metadata` 和 `spec` 直接位于 `params`，不接受 `input` 包装或只读字段。create 和 update 均要求完整 spec（包括 `type` 和非 null 的 `config`）；update 替换整个 spec，不是合并。仍有持久 Session 引用（含归档）时不能删除。模型查询的 `refresh` 省略时为 `false`，显式 `null` 无效；`unsupported` 不等于 `available` 加空 `models`。业务条件沿用 [RuntimeService](../modules/service/runtime-service.tsp)。
 
 固定结构的键精确区分大小写，拒绝未知键、大小写变体及正名与变体混用，且不受键顺序影响。例如同时使用 `runtimeRef` 与 `runtimeref` 返回 Invalid params（`-32602`）。任何对象内重复的 JSON 键（含开放配置）按信封校验返回 Invalid Request（`-32600`）；两类错误均在业务派发前返回，不触发驱动或修改资源。允许的动态配置键保留大小写和数值精度，再按 Runtime 类型校验；不能无损处理时明确失败。
+
+## v7 列表、历史与订阅
+
+[观察方法与通知](jsonrpc-observe-v7.tsp)和 [Runtime 列表](runtime-v7.tsp)沿用 v7 固定键规则，不改变现行 v6 握手或报文。
+
+| method | params | result |
+|---|---|---|
+| `runtime/list` | `{query?, page?}` | `{items, next?}` |
+| `session/list` | `{query?, page?}` | `{items, next?}` |
+| `session/history` | `{sessionRef, query?, page?}` | `{events, next?, syncedEventId, resumeAfter?}` |
+| `session/subscribe` | `{sessionRef, pendingInteractions?}` | `{subscriptionId}` |
+| `session/unsubscribe` | `{subscriptionId}` | null |
+
+列表按 Runtime 名称或 Session 的 (namespace, name) 升序分页。Runtime 可按 type、state 精确筛选；Session 可按 namespace、`runtimeRef: {name}`、state、archive 取交集，默认排除已归档。未提交的导入占位在分页前排除。每页读取当前视图，不承诺跨页快照。
+
+`page` 位于顶层且只接受 `after`、`limit`。省略 `limit` 等于 100；显式值须为正整数。提供 `after` 时须是当前方法返回的非空游标，续页须保留有效过滤条件，可改变 `limit`；无法验证或不匹配的游标返回 `invalid_argument`。空页返回 `items: []` 或 `events: []`，无下一页省略 `next`。
+
+历史的 `query` 只接受 `types` 和 `order`；类型、方向、水位和正向补读遵循[历史合同](../modules/service/history.md#统一历史查询)。游标绑定稳定 Session、规范化类型集合与方向，不携带内部 UID；两种引用指向同一 Session 时可共用游标。v6 历史游标不能用于 v7。
+
+两种 [SessionRef](#v7-session-身份) 都可订阅，包括 `pendingInteractions: true`。建立后绑定同一稳定 MASS Session，不跟随可能被其他 Session 认领的原生 ID。沿用[响应、取消与关闭顺序](#订阅与通知)，`session/event` 的事件用 `namespace`、`sessionName` 指明稳定身份，以可选的 `agent: {runtimeRef, sessionId}` 表示事实产生时的 Agent 来源；`agent.sessionId` 是原生 ID，不是 MASS UID。历史使用同一投影，既有 `replay` 独立保留；来源未知时省略 `agent`，不按当前绑定重写。
 
 ## 回执、超时与重试
 

@@ -142,7 +142,7 @@ interface SessionService {
   subscribeEvents(session: SessionRef): EventSubscription | OperationError;
 
   /**
-   * 面向已绑定控制聊天的实时订阅，仅接受 sessionId 形式的 SessionRef。
+   * 面向已绑定控制聊天的实时订阅，两种 SessionRef 均解析到同一稳定身份。
    * 先在唯一 Broadcast 上登记实时订阅，再调用 RuntimeSession.pendingInteractions 读取当前在线运行的待答请求（原生不支持时按无候选继续转发实时流）。
    * 仅向该订阅补发原 session.interaction_requested 事件并按当前运行与交互 ID 去重；
    * 离线或不支持查询时继续转发实时流；Session 身份或 UID 变化时终止该订阅。

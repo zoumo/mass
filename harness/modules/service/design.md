@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2026-12-31T00:16:05+08:00"
+  at: "2027-01-01T20:33:59+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -41,7 +41,7 @@ Service 使用持久 Session 和 SDK 的恢复结果，不维护额外的来源�
 | [运行时事件](../runtime/session-events.tsp) | 实时与历史共用的事件信封、type/payload 联合与顶层扩展 map |
 | [models.tsp](models.tsp) | 资源、Metadata、名称引用、查询与分页 |
 | [停止协调](#停止-runtime-的协调职责) | 本模块拥有的完整停止行为与完成条件 |
-| [observation.tsp](observation.tsp) | Session 列表分页，引用 Events 拥有的实时订阅 |
+| [observation.tsp](observation.tsp) | 公共分页请求，引用 Events 拥有的实时订阅 |
 | [Events](../events/main.tsp) | 每 Session 的实时 EventBroadcast、统一 Handler 与队列订阅 |
 | [共享历史模型](../../shared/history-models.tsp) | Service 与 Store 共用的历史查询、分页与同步进度 |
 
@@ -49,17 +49,17 @@ Service 使用持久 Session 和 SDK 的恢复结果，不维护额外的来源�
 
 ## 对外保证与 seam
 
-RuntimeService 的资源查询返回 Runtime 资源快照。getRuntime 和 listRuntimes 不启动 Agent。listRuntimes 按 type 和 state 取交集，按名称升序返回全部匹配资源。Session 列表和历史查询分别分页。
+RuntimeService 的资源查询返回 Runtime 资源快照，不启动 Agent。Runtime 列表按 type 和 state 取交集，按名称升序提供全量或分页查询。Session 列表和历史查询分别分页。
 
-按名称或 ID 解析目标属于 Service 模块。普通操作与 subscribeEvents 的 SessionRef 支持互斥的 {namespace, name} 与 {sessionId}；两者解析到同一持久身份和通道。面向控制聊天补发的 subscribeChatEvents 仅接受 {sessionId}，避免同名不同 Session 误领待答交互。停止实例不删除会话，断线也不删除目录。目录读取失败必须明确失败，不能把部分列表当作全量结果。
+按名称或 ID 解析目标属于 Service 模块。两种 SessionRef 互斥，指向同一持久身份和通道；[RPC 绑定](../../bindings/jsonrpc.md)规定各版本接受的公开引用。停止实例不删除会话，断线也不删除目录。目录读取失败必须明确失败，不能把部分列表当作全量结果。
 
 ## 查询与订阅
 
-Session 列表默认跨全部 namespace 和 Runtime 返回未归档记录，包含未归档的离线记录。用 `archive=exclude` 查询未归档记录，用 `archive=only` 查询已归档记录，用 `archive=all` 查询两者。归档范围与 namespace、runtimeRef 和 state 筛选取交集。state 按单个运行状态精确匹配。省略这三个条件中的任意一个时，该条件不限制结果。getSession 按 SessionRef 查询目标，包含已归档记录。
+Session 列表默认跨全部 namespace 和 Runtime 返回未归档记录，包含未归档的离线记录。用 `archive=exclude` 查询未归档记录，用 `archive=only` 查询已归档记录，用 `archive=all` 查询两者。归档范围与 namespace、runtimeRef 和 state 筛选取交集。state 按单个运行状态精确匹配。省略这三个条件中的任意一个时，该条件不限制结果。可见目录在分页前排除导入占位。getSession 按 SessionRef 查询目标，包含已归档记录。
 
 Session 列表使用 PageRequest.after/limit 和 Page<Session>.items/next。limit 为正整数，默认 100。合同不设最大值，超出实现容量时明确报错。先筛选，再按 namespace、name 的字符串字典序升序分页。游标是排他位置，绑定有效筛选条件，允许调整 limit。翻页使用各页读取时的目录，因此归档或运行状态变化可能影响后续页。无效、条件不符或旧格式游标返回参数错误，调用者可从第一页重新查询。Session 列表和历史使用各自的游标。`archived` 作为 state 筛选值时，在查询前返回参数错误。
 
-Service 解析 Session 身份，按[历史查询合同](history.md#统一历史查询)传递查询并返回完整页。subscribeEvents 核实身份和准入后，将两种 SessionRef 解析到同一 Broadcast，调用其 subscribe。subscribeChatEvents 仅接受 sessionId，先在同一 Broadcast 上登记保留不透明来源令牌的实时订阅，再调用 `RuntimeSession.pendingInteractions` 读取当前在线运行（含已完成 `loadSession` 的活跃运行）的待答请求，按当前运行与 `InteractionRef` 去重并核对资格后交付；运行在查询期间退出或替换时丢弃旧运行候选而保持订阅存活，Session 身份或 UID 改变时终止该订阅，离线或不支持查询时保留正常实时流。订阅的顺序、取消、缓冲与终止由 [Events](../events/design.md#subscription-的异步流合同) 定义。
+Service 解析 Session 身份，按[历史查询合同](history.md#统一历史查询)传递查询并返回完整页。subscribeEvents 和 subscribeChatEvents 都将引用解析到同一稳定 Session 的 Broadcast。subscribeChatEvents 先在该 Broadcast 上登记保留不透明来源令牌的实时订阅，再调用 `RuntimeSession.pendingInteractions` 读取当前在线运行（含已完成 `loadSession` 的活跃运行）的待答请求，按当前运行与 `InteractionRef` 去重并核对资格后交付；运行在查询期间退出或替换时丢弃旧运行候选而保持订阅存活，Session 身份或 UID 改变时终止该订阅，离线或不支持查询时保留正常实时流。订阅的顺序、取消、缓冲与终止由 [Events](../events/design.md#subscription-的异步流合同) 定义。
 
 ## 统一资源结构
 
@@ -192,7 +192,7 @@ OperationError 共享 code、reason、message 三个字段。code=outcome_unknow
 
 ## 验收场景
 
-- 已停止实例仍可查询，列表不启动 Agent；Runtime 列表无分页，Session 目录可分页。
+- 已停止实例仍可查询，列表不启动 Agent；Runtime 和 Session 目录均可分页。
 - 归档范围可与 namespace、Runtime 和状态组合筛选。列表按 namespace 和 name 分页。游标错误或条件改变时明确失败。
 - 归档标记跨重启保留。已归档 Session 参加启动校正，并继续约束所属 Runtime 的删除。
 - 并发启动只有一个运行所有者；更新与启动并发不会误报 appliedGeneration。

@@ -112,7 +112,9 @@ func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
 	require.NoError(t, err)
 	defer other.Close()
 	require.Empty(t, other.TakeInitial())
-	require.Equal(t, []events.SessionEvent{duplicate}, sub.TakeInitial())
+	initial := duplicate
+	initial.Agent = &events.AgentOrigin{RuntimeName: "agent", SessionID: "one/same-name"}
+	require.Equal(t, []events.SessionEvent{initial}, sub.TakeInitial())
 	driver.setQuery(func(string, events.Source) ([]events.SessionEvent, bool, error) {
 		return chatTestNativeEvents("one/same-name", duplicate, fresh), true, nil
 	})
@@ -289,6 +291,7 @@ func TestChatSubscriptionDeliversForCompletedLoad(t *testing.T) {
 	sub, err := svc.SubscribeChatEvents(ref)
 	require.NoError(t, err)
 	defer sub.Close()
+	initial.Agent = &events.AgentOrigin{RuntimeName: "agent", SessionID: loaded.Session.Status.NativeID}
 	require.Equal(t, []events.SessionEvent{initial}, sub.TakeInitial())
 	delivered, err := sub.Deliver(initial)
 	require.NoError(t, err)
@@ -346,6 +349,7 @@ func TestChatSubscriptionRejectsSessionIdentityChange(t *testing.T) {
 			if phase == "before delivery" {
 				require.NoError(t, err)
 				defer sub.Close()
+				request.Agent = &events.AgentOrigin{RuntimeName: "agent", SessionID: session.Status.NativeID}
 				require.Equal(t, []events.SessionEvent{request}, sub.TakeInitial())
 				changeUID()
 				var delivered bool

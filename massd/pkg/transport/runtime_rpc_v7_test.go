@@ -84,23 +84,7 @@ func (core *runtimeV7ModelCore) ListModels(_ context.Context, opts agent.ListMod
 type runtimeV7FixtureHandler struct{ connection *rpcConnection }
 
 func (handler runtimeV7FixtureHandler) Handle(ctx context.Context, conn *rpc2.Conn, request *rpc2.Request) {
-	connection := handler.connection
-	if request.Method == "initialize" || !connection.initialized {
-		connection.handle(ctx, conn, request)
-		return
-	}
-	if request.Notif {
-		return
-	}
-	call, known, err := connection.prepareRuntimeV7Call(request.Method, request.Params)
-	switch {
-	case !known:
-		_ = conn.ReplyWithError(ctx, request.ID, &rpc2.Error{Code: rpc2.CodeMethodNotFound, Message: "Method not found"})
-	case err != nil:
-		_ = conn.ReplyWithError(ctx, request.ID, &rpc2.Error{Code: rpc2.CodeInvalidParams, Message: "Invalid params"})
-	default:
-		connection.dispatchCall(ctx, conn, request, call)
-	}
+	handler.connection.handleVersion(ctx, conn, request, true)
 }
 
 func newRuntimeV7Fixture(t *testing.T) (string, *massdtest.FileStores, *runtimeV7Factory) {
@@ -117,6 +101,16 @@ func newRuntimeV7Fixture(t *testing.T) (string, *massdtest.FileStores, *runtimeV
 		require.NoError(t, stores.Close())
 	})
 
+	endpoint := serveV7Fixture(t, serviceAPI)
+	return observeV7URL(endpoint), stores, factory
+}
+
+func observeV7URL(endpoint *httptest.Server) string {
+	return "ws" + strings.TrimPrefix(endpoint.URL, "http") + rpcwire.WebSocketPath
+}
+
+func serveV7Fixture(t *testing.T, api API) *httptest.Server {
+	t.Helper()
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path != rpcwire.WebSocketPath {
 			http.NotFound(w, req)
@@ -134,13 +128,14 @@ func newRuntimeV7Fixture(t *testing.T) (string, *massdtest.FileStores, *runtimeV
 			return
 		}
 		connection := &rpcConnection{
-			api: serviceAPI, stream: stream, inflight: map[string]struct{}{}, serverVersion: "test",
+			api: api, stream: stream, inflight: map[string]struct{}{}, serverVersion: "test",
 		}
 		peer := rpc2.NewConn(req.Context(), stream, runtimeV7FixtureHandler{connection})
 		<-peer.DisconnectNotify()
+		connection.disconnect()
 	}))
 	t.Cleanup(endpoint.Close)
-	return "ws" + strings.TrimPrefix(endpoint.URL, "http") + rpcwire.WebSocketPath, stores, factory
+	return endpoint
 }
 
 func TestRuntimeV7GoClientContract(t *testing.T) {
@@ -171,9 +166,10 @@ func TestRuntimeV7GoClientContract(t *testing.T) {
 	require.Equal(t, "resource_conflict", operation.Reason)
 	require.NoError(t, runtimes.GetRuntime(ctx, "agent", &snapshot))
 	require.Equal(t, config, snapshot.Spec.Config)
-	var listed []resource.Runtime
+	var listed resource.RuntimePage
 	require.NoError(t, runtimes.ListRuntimes(ctx, resource.RuntimeQuery{Type: "fixture"}, &listed))
-	require.Len(t, listed, 1)
+	require.Len(t, listed.Items, 1)
+	require.Empty(t, listed.Next)
 
 	replacement := resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{"Replacement": true}}
 	require.NoError(t, runtimes.UpdateRuntime(ctx, "agent", replacement, &snapshot))

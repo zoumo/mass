@@ -10,7 +10,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
-func mapSessionIdentity(item events.StreamItem, id string) events.StreamItem {
+func mapSessionIdentity(item events.StreamItem, session resource.Session) events.StreamItem {
+	id := session.Status.SessionID
 	if item.Control != nil {
 		control := *item.Control
 		control.SessionID = id
@@ -23,6 +24,7 @@ func mapSessionIdentity(item events.StreamItem, id string) events.StreamItem {
 		return item
 	}
 	event := &item.Event
+	event.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: event.SessionID}
 	if event.ItemID != "" {
 		event.ItemID = nativeItemKey(event.SessionID, event.ItemID)
 	}

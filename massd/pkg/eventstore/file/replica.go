@@ -290,7 +290,7 @@ func (s *Store) sqlHistory(tx *sql.Tx, id string, history store.HistoryQuery, st
 		}
 	}
 	if more {
-		snap.next, err = s.encodeCursor(cursor{Session: id, Types: history.Types, Position: last, Order: effectiveHistoryOrder(history.Order)})
+		snap.next, err = s.encodeCursor(id, history, last, effectiveHistoryOrder(history.Order))
 		if err != nil {
 			return snap, err
 		}
@@ -299,7 +299,7 @@ func (s *Store) sqlHistory(tx *sql.Tx, id string, history store.HistoryQuery, st
 	case history.Order == store.HistoryOrderAsc && more:
 		snap.resumeAfter = snap.next
 	case history.Order == store.HistoryOrderAsc || history.Order == store.HistoryOrderDesc && start == 0:
-		snap.resumeAfter, err = s.encodeCursor(cursor{Session: id, Types: history.Types, Position: end, Order: store.HistoryOrderAsc})
+		snap.resumeAfter, err = s.encodeCursor(id, history, end, store.HistoryOrderAsc)
 	}
 	return snap, err
 }
