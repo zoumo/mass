@@ -213,6 +213,7 @@ func codexImportFacts(entry native.ThreadItemEntry, mode native.ThreadHistoryMod
 	case item.AgentMessage != nil:
 		message := item.AgentMessage
 		fact.RecordID = message.ID
+		fact.AssistantSource = runtime.ImportAssistantMainline
 		fact.Payload = agent.AgentMessage{MessageID: message.ID, Content: []agent.ContentBlock{importText(message.Text)}, Phase: string(message.Phase.ValueOr(""))}
 	case item.Reasoning != nil:
 		reasoning := item.Reasoning

@@ -152,7 +152,13 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 		AgentID     string  `json:"agentId"`
 		AgentSnake  string  `json:"agent_id"`
 		ParentTool  string  `json:"parent_tool_use_id"`
+		SourceTool  string  `json:"sourceToolAssistantUUID"`
+		TeamName    string  `json:"teamName"`
+		Sidechain   bool    `json:"isSidechain"`
 		Synthetic   bool    `json:"isSynthetic"`
+		Meta        bool    `json:"isMeta"`
+		Compact     bool    `json:"isCompactSummary"`
+		Replay      bool    `json:"isReplay"`
 		Aborted     bool    `json:"aborted"`
 		UserMessage string  `json:"user_message_uuid"`
 		Origin      struct {
@@ -181,6 +187,19 @@ func claudeImportFacts(message native.SessionMessage, cwd string, tools map[stri
 		return nil, runtime.ImportSourceChanged()
 	}
 	base := runtime.ImportFact{RecordID: message.UUID}
+	if content.Role == "assistant" {
+		switch {
+		case envelope.Synthetic || envelope.Meta || envelope.Compact:
+			base.AssistantSource = runtime.ImportAssistantSynthetic
+		case envelope.Sidechain || envelope.AgentID != "" || envelope.AgentSnake != "" ||
+			envelope.ParentTool != "" || envelope.SourceTool != "" || envelope.TeamName != "":
+			base.AssistantSource = runtime.ImportAssistantSubtask
+		case envelope.Cwd == nil || envelope.Replay || envelope.Origin.Kind != "":
+			base.AssistantSource = runtime.ImportAssistantUnverified
+		default:
+			base.AssistantSource = runtime.ImportAssistantMainline
+		}
+	}
 	if message.ParentUUID != nil {
 		base.ParentID = *message.ParentUUID
 	}

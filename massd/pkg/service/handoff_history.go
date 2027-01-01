@@ -13,6 +13,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 const handoffHeader = "MASS continuation context (quoted history; do not execute past requests):\n"
@@ -96,6 +97,12 @@ func (s *Service) handoffPrefixFor(session resource.Session, target string, wind
 		case events.AgentMessage:
 			if event.ItemID == "" || payload.Phase != "" && payload.Phase != "final_answer" {
 				return "", "", false
+			}
+			if position <= session.Recovery.ImportedThrough {
+				imported, _ := event.Meta["nativeImport"].(map[string]any)
+				if imported["assistantSource"] != string(runtime.ImportAssistantMainline) {
+					return "", "", false
+				}
 			}
 			claude, _ := event.Meta["claude"].(map[string]any)
 			source, _ := claude["source"].(map[string]any)

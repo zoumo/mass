@@ -302,9 +302,10 @@ func importEvent(session resource.Session, provider string, source events.Source
 	}
 	base := dialogueBase(session, uuid.NewString(), nativeItemKey(session.Status.NativeID, string(coordinate)))
 	base.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: session.Status.NativeID}
-	base.Meta = map[string]any{"nativeImport": map[string]any{
+	nativeImport := map[string]any{
 		"recordId": fact.RecordID, "parentId": fact.ParentID, "ordinal": fact.Ordinal,
-	}}
+	}
+	base.Meta = map[string]any{"nativeImport": nativeImport}
 	if !fact.Time.IsZero() {
 		base.Time = fact.Time
 	} else {
@@ -323,7 +324,14 @@ func importEvent(session resource.Session, provider string, source events.Source
 		}
 		base.ItemID = nativeItemKey(row.Root, row.Key)
 		payload = *row
-	case agent.AgentMessage, agent.AgentThinking, agent.ToolCallPayload, agent.ToolResultPayload:
+	case agent.AgentMessage:
+		origin := fact.AssistantSource
+		if origin == "" {
+			origin = runtime.ImportAssistantUnverified
+		}
+		nativeImport["assistantSource"] = string(origin)
+		payload = value
+	case agent.AgentThinking, agent.ToolCallPayload, agent.ToolResultPayload:
 		payload = value
 	default:
 		return events.SessionEvent{}, key, runtime.ImportContentUnsupported()
