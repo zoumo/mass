@@ -515,9 +515,13 @@ func decodeObjectMetadata(raw json.RawMessage) (resource.Metadata, error) {
 		return resource.Metadata{}, errInvalidRPCParams
 	}
 	var wire objectCreateMetadataRPC
-	if decodeObject(raw, &wire) != nil || len(wire.Name) == 0 {
+	if decodeObject(raw, &wire) != nil {
 		return resource.Metadata{}, errInvalidRPCParams
 	}
+	return objectMetadataFromRPC(wire)
+}
+
+func objectMetadataFromRPC(wire objectCreateMetadataRPC) (resource.Metadata, error) {
 	name, err := decodeJSONString(wire.Name)
 	if err != nil {
 		return resource.Metadata{}, err

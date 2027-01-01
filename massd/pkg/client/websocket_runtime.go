@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
@@ -18,91 +19,145 @@ type runtimeCreateInput struct {
 	Spec     resource.RuntimeSpec `json:"spec"`
 }
 type runtimeRefParams struct {
-	RuntimeRef string `json:"runtimeRef"`
+	RuntimeRef any `json:"runtimeRef"`
 }
 type runtimeUpdateParams struct {
-	RuntimeRef string               `json:"runtimeRef"`
+	RuntimeRef any                  `json:"runtimeRef"`
 	Spec       resource.RuntimeSpec `json:"spec"`
 }
 type runtimeListParams struct {
 	Query *resource.RuntimeQuery `json:"query,omitempty"`
 }
 
+// RuntimeClient binds the Runtime request shapes without changing the connection handshake.
+type RuntimeClient struct {
+	client *Client
+	v7     bool
+}
+
+// Runtime returns the currently published Runtime method binding.
+func (c *Client) Runtime() RuntimeClient { return RuntimeClient{client: c} }
+
+// RuntimeV7 returns the isolated v7 Runtime binding for contract fixtures, not the released endpoint.
+func (c *Client) RuntimeV7() RuntimeClient { return RuntimeClient{client: c, v7: true} }
+
+func (r RuntimeClient) ref(name string) any {
+	if r.v7 {
+		return rpcwire.RuntimeRef{Name: name}
+	}
+	return name
+}
+
 // CreateRuntime registers Runtime metadata and spec without starting a Core.
 func (c *Client) CreateRuntime(ctx context.Context, v resource.Runtime, out any) error {
+	return c.Runtime().CreateRuntime(ctx, v, out)
+}
+
+func (r RuntimeClient) CreateRuntime(ctx context.Context, v resource.Runtime, out any) error {
 	if resource.ValidateLabels(v.Metadata.Labels) != nil {
 		return invalid()
 	}
 	if err := events.CheckDynamicJSON(map[string]any(v.Spec.Config)); err != nil {
 		return invalid()
 	}
-	params := runtimeCreateParams{Input: runtimeCreateInput{
+	input := runtimeCreateInput{
 		Metadata: createMetadata(v.Metadata),
 		Spec:     v.Spec,
-	}}
-	return c.callWork(ctx, "runtime/create", params, out)
+	}
+	if r.v7 {
+		return r.client.callWork(ctx, "runtime/create", input, out)
+	}
+	return r.client.callWork(ctx, "runtime/create", runtimeCreateParams{Input: input}, out)
 }
 
 // GetRuntime returns one persistent Runtime without side effects.
 func (c *Client) GetRuntime(ctx context.Context, name string, out any) error {
+	return c.Runtime().GetRuntime(ctx, name, out)
+}
+
+func (r RuntimeClient) GetRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.call(ctx, "runtime/get", runtimeRefParams{RuntimeRef: name}, out)
+	return r.client.call(ctx, "runtime/get", runtimeRefParams{RuntimeRef: r.ref(name)}, out)
 }
 
 // ListRuntimes returns all registered Runtimes matching the optional query.
 func (c *Client) ListRuntimes(ctx context.Context, q resource.RuntimeQuery, out any) error {
+	return c.Runtime().ListRuntimes(ctx, q, out)
+}
+
+func (r RuntimeClient) ListRuntimes(ctx context.Context, q resource.RuntimeQuery, out any) error {
 	params := runtimeListParams{}
 	if q != (resource.RuntimeQuery{}) {
 		params.Query = &q
 	}
-	return c.call(ctx, "runtime/list", params, out)
+	return r.client.call(ctx, "runtime/list", params, out)
 }
 
 // UpdateRuntime replaces the complete desired spec.
 func (c *Client) UpdateRuntime(ctx context.Context, name string, spec resource.RuntimeSpec, out any) error {
+	return c.Runtime().UpdateRuntime(ctx, name, spec, out)
+}
+
+func (r RuntimeClient) UpdateRuntime(ctx context.Context, name string, spec resource.RuntimeSpec, out any) error {
 	if err := events.CheckDynamicJSON(map[string]any(spec.Config)); err != nil {
 		return invalid()
 	}
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/update", runtimeUpdateParams{RuntimeRef: name, Spec: spec}, out)
+	return r.client.callWork(ctx, "runtime/update", runtimeUpdateParams{RuntimeRef: r.ref(name), Spec: spec}, out)
 }
 
 // StartRuntime starts an unstarted Runtime and returns its current state.
 func (c *Client) StartRuntime(ctx context.Context, name string, out any) error {
+	return c.Runtime().StartRuntime(ctx, name, out)
+}
+
+func (r RuntimeClient) StartRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/start", runtimeRefParams{RuntimeRef: name}, out)
+	return r.client.callWork(ctx, "runtime/start", runtimeRefParams{RuntimeRef: r.ref(name)}, out)
 }
 
 func (c *Client) ListRuntimeModels(ctx context.Context, name string, refresh bool, out any) error {
+	return c.Runtime().ListRuntimeModels(ctx, name, refresh, out)
+}
+
+func (r RuntimeClient) ListRuntimeModels(ctx context.Context, name string, refresh bool, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/listModels", struct {
-		RuntimeRef string `json:"runtimeRef"`
-		Refresh    bool   `json:"refresh,omitempty"`
-	}{RuntimeRef: name, Refresh: refresh}, out)
+	return r.client.callWork(ctx, "runtime/listModels", struct {
+		RuntimeRef any  `json:"runtimeRef"`
+		Refresh    bool `json:"refresh,omitempty"`
+	}{RuntimeRef: r.ref(name), Refresh: refresh}, out)
 }
 
 // StopRuntime waits for the Runtime's complete release and settlement.
 func (c *Client) StopRuntime(ctx context.Context, name string, out any) error {
+	return c.Runtime().StopRuntime(ctx, name, out)
+}
+
+func (r RuntimeClient) StopRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/stop", runtimeRefParams{RuntimeRef: name}, out)
+	return r.client.callWork(ctx, "runtime/stop", runtimeRefParams{RuntimeRef: r.ref(name)}, out)
 }
 
 // DeleteRuntime removes a stopped, unreferenced Runtime.
 func (c *Client) DeleteRuntime(ctx context.Context, name string) error {
+	return c.Runtime().DeleteRuntime(ctx, name)
+}
+
+func (r RuntimeClient) DeleteRuntime(ctx context.Context, name string) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/delete", runtimeRefParams{RuntimeRef: name}, nil)
+	return r.client.callWork(ctx, "runtime/delete", runtimeRefParams{RuntimeRef: r.ref(name)}, nil)
 }
 
 func decodeResult(raw json.RawMessage, out any) error {

@@ -44,12 +44,16 @@ type options struct {
 	writeTimeout      time.Duration
 	subscriptionQueue int
 	client            *client.Client
+	runtimeV7         bool
 }
 
 // Run executes one command. It writes results to stdout and diagnostics to stderr.
 // A canceled context releases only this invocation, never Agent work.
 func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
-	o := &options{}
+	return (&options{}).run(ctx, args, in, out, stderr)
+}
+
+func (o *options) run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
 	defer func() {
 		if o.client != nil {
 			_ = o.client.Close()
