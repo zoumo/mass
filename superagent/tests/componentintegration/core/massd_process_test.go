@@ -198,12 +198,13 @@ func TestToolContractCutover(t *testing.T) {
 		}, nil))
 	}
 
-	start := func(root string, fresh bool) (*corefixture.Process, *client.Client, func()) {
+	start := func(root, namespace string, fresh bool) (*corefixture.Process, *client.Client, func()) {
 		f.Data = filepath.Join(root, "core")
 		if fresh {
 			require.NoDirExists(t, f.Data)
 		}
 		config := strings.Replace(string(saved), originalLine, "dataDir: "+f.Data+"\n", 1)
+		config = strings.Replace(config, "sessions:\n", "sessions:\n  namespace: "+namespace+"\n", 1)
 		var c *client.Client
 		var stopMASS func()
 		data := filepath.Join(root, "massd")
@@ -232,14 +233,16 @@ func TestToolContractCutover(t *testing.T) {
 	}
 
 	originalRoot, newRoot := t.TempDir(), t.TempDir()
-	p, c, stop := start(originalRoot, true)
+	p, c, stop := start(originalRoot, "original", true)
 	original := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, "original-router", original.Namespace)
 	var originalRuntime resource.Runtime
 	require.NoError(t, c.GetRuntime(t.Context(), "agent", &originalRuntime))
 	stop()
 
-	p, c, stop = start(newRoot, true)
+	p, c, stop = start(newRoot, "cutover", true)
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, "cutover-router", router.Namespace)
 	require.NotEqual(t, original.ID, router.ID)
 	require.NotEqual(t, original.Namespace+"/"+original.Name, router.Namespace+"/"+router.Name)
 	require.NotEqual(t, original.SessionID, router.SessionID)
@@ -266,7 +269,7 @@ func TestToolContractCutover(t *testing.T) {
 	requireBindingHistory(t, p, router.ID, output)
 	stop()
 
-	p, c, stop = start(newRoot, false)
+	p, c, stop = start(newRoot, "cutover", false)
 	restarted := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.ID, restarted.ID)
 	require.Equal(t, router.Namespace+"/"+router.Name, restarted.Namespace+"/"+restarted.Name)

@@ -216,6 +216,7 @@ func TestExecutionTemplateClaudeRoleTools(t *testing.T) {
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("role-tools"))
+	defer logClaudeFixtureRouteFailure(t, f.Data, native, source.EventID)
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("roles", workspace, source))
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
