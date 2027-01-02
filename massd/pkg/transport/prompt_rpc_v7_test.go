@@ -221,7 +221,7 @@ func TestPromptV7WireValidationAndDeduplication(t *testing.T) {
 		`"promptId":""`, `"promptId":null`, `"promptId":17`, `"promptId":"bad id"`,
 		`"promptId":"` + strings.Repeat("a", 129) + `"`,
 		`"purpose":""`, `"purpose":null`, `"purpose":"User"`, `"purpose":"invented"`,
-		`"purpose":"user"`, `"purpose":"internal"`,
+		`"purpose":"user"`, `"purpose":"internal"`, `"purpose":"command"`, `"purpose":"context"`,
 		`"input":{}`, `"promptid":"wrong-case"`, `"precondition":null`, `"precondition":{}`,
 		`"promptId":"correct","promptid":"wrong-case"`, `"promptid":"wrong-case","promptId":"correct"`,
 		`"precondition":{"namespace":"demo","name":"review","agent":{"runtimeRef":{"name":"agent"},"sessionId":"original"}}`,
@@ -247,6 +247,14 @@ func TestPromptV7WireValidationAndDeduplication(t *testing.T) {
 		require.EqualValues(t, rpc2.CodeInvalidParams, reply.Error.Code)
 	}
 	require.Zero(t, driver.Calls.Load())
+
+	before := callPromptV7Test(t, socket, "session/history", "{"+promptV7Named+"}")
+	require.Nil(t, before.Error)
+	var rejectedHistory struct {
+		Events []events.SessionEvent `json:"events"`
+	}
+	require.NoError(t, json.Unmarshal(before.Result, &rejectedHistory))
+	require.Empty(t, rejectedHistory.Events)
 
 	const precondition = `,"precondition":{"sessionId":"original"}`
 	original := promptV7Params(promptV7Named, "fixed")

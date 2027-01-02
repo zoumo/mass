@@ -30,7 +30,7 @@ type internalEventBatch struct {
 	targetRevision          int
 	throughSeq              int64
 	missingReplacementGuide bool
-	input                   runtime.Input
+	input                   runtime.PromptInput
 	items                   []internalEvent
 	queuedAt                time.Time
 	method                  string

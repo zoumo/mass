@@ -412,7 +412,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 		require.NoFileExists(t, filepath.Join(dir, "resume-input"), "the abandoned caller did not authorize a prompt")
 		expected := &resource.SessionPromptPrecondition{NativeID: ready.Status.NativeID}
 		receipt, err := svc.SendPromptV7(ctx, resource.SessionRef{Namespace: ready.Metadata.Namespace, Name: ready.Metadata.Name},
-			runtime.Input{Content: []events.ContentBlock{events.Text("explicit resume input")}}, expected)
+			runtime.PromptInput{Content: []events.ContentBlock{events.Text("explicit resume input")}}, expected)
 		require.NoError(t, err)
 		require.Equal(t, new(true), receipt.Acceptance.Sent)
 		require.Eventually(t, func() bool {

@@ -49,7 +49,7 @@ func TestFirstLocalHandoffKeepsSourceDirectory(t *testing.T) {
 			seed := func(inputID, answer string) {
 				sent := make(chan error, 1)
 				go func() {
-					sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.Input{InputID: inputID, Content: []events.ContentBlock{events.Text("Work in the original project")}}, nil))
+					sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.PromptInput{InputID: inputID, Content: []events.ContentBlock{events.Text("Work in the original project")}}, nil))
 				}()
 				prompt := source.Next(t)
 				require.Equal(t, "turn/start", prompt.Method)

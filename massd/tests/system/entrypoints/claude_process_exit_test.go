@@ -68,8 +68,8 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			healthyRef := resource.SessionRef{NativeID: healthy.Status.Agent.SessionID}
 			require.NotEqual(t, failedRef, healthyRef)
 
-			input := func(value string) runtime.Input {
-				return runtime.Input{Content: []events.ContentBlock{events.Text(value)}}
+			input := func(value string) runtime.PromptInput {
+				return runtime.PromptInput{Content: []events.ContentBlock{events.Text(value)}}
 			}
 			waitSession := func(ref resource.SessionRef, state events.SessionState) rpcwire.SessionV7 {
 				var current rpcwire.SessionV7

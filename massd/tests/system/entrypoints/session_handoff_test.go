@@ -56,7 +56,7 @@ func TestSessionHandoffKeepsChatSubscriptionApprovalsOnCurrentRuntime(t *testing
 		t.Helper()
 		sent := make(chan error, 1)
 		go func() {
-			sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.Input{InputID: turnID, Content: []events.ContentBlock{events.Text(turnID)}}, nil))
+			sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.PromptInput{InputID: turnID, Content: []events.ContentBlock{events.Text(turnID)}}, nil))
 		}()
 		call := peer.Next(t)
 		require.Equal(t, "turn/start", call.Method)
@@ -385,11 +385,11 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 
 	taskFile := "handoff-" + uuid.NewString() + ".txt"
 	instruction := "Two steps for " + taskFile + ": first save a new nonce as step1=<nonce>; next append step2=<same nonce>. Do only step 1 now."
-	oldInput := runtime.Input{InputID: "handoff-step-one", Content: []events.ContentBlock{events.Text(instruction)}}
+	oldInput := runtime.PromptInput{InputID: "handoff-step-one", Content: []events.ContentBlock{events.Text(instruction)}}
 	sent := make(chan error, 1)
 	journalMarker, journalNoShare := "SYNTHETIC_JOURNAL_JSON", "SYNTHETIC_JOURNAL_NO_SHARE"
 	for _, text := range []string{handoffSyntheticCredential(journalMarker), "请不要外传：" + journalNoShare} {
-		input := runtime.Input{InputID: "handoff-private-" + uuid.NewString(), Content: []events.ContentBlock{events.Text(text)}}
+		input := runtime.PromptInput{InputID: "handoff-private-" + uuid.NewString(), Content: []events.ContentBlock{events.Text(text)}}
 		go func() { sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, input, nil)) }()
 		privatePrompt := source.Next(t)
 		require.Equal(t, "turn/start", privatePrompt.Method)
@@ -499,7 +499,7 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 		})
 	}
 
-	continuation := runtime.Input{InputID: "handoff-step-two", Content: []events.ContentBlock{events.Text("继续")}}
+	continuation := runtime.PromptInput{InputID: "handoff-step-two", Content: []events.ContentBlock{events.Text("继续")}}
 	go func() { sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, continuation, nil)) }()
 	second := target.Next(t)
 	require.Equal(t, "user", second.Method)
@@ -591,7 +591,7 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 		{handoffSyntheticCredential(projectedMarker), "Noted confidential value"},
 		{"请不要外传：" + projectedNoShare, "Noted sharing restriction"},
 	} {
-		input := runtime.Input{InputID: "projected-" + uuid.NewString(), Content: []events.ContentBlock{events.Text(example.text)}}
+		input := runtime.PromptInput{InputID: "projected-" + uuid.NewString(), Content: []events.ContentBlock{events.Text(example.text)}}
 		require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, input, nil)))
 		outbound := target.Next(t)
 		require.Equal(t, "user", outbound.Method)
@@ -624,7 +624,7 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.ErrorIs(t, syscall.Kill(targetPID, 0), syscall.ESRCH, "old dedicated Claude process must have exited and been reaped")
 	require.NoError(t, syscall.Kill(sourcePID, 0), "the shared Codex Core must remain alive")
 	go func() {
-		sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.Input{InputID: "handoff-return-context", Content: []events.ContentBlock{events.Text("继续")}}, nil))
+		sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.PromptInput{InputID: "handoff-return-context", Content: []events.ContentBlock{events.Text("继续")}}, nil))
 	}()
 	returnPrompt := source.Next(t)
 	require.Equal(t, "turn/start", returnPrompt.Method)
@@ -673,7 +673,7 @@ func testSessionHandoffContinuation(t *testing.T, acknowledge bool) {
 	require.Equal(t, 4, strings.Count(strings.Join(source.Trace(), "\n"), `"method":"turn/start"`))
 	require.Equal(t, 3, strings.Count(strings.Join(target.Trace(), "\n"), `"type":"user"`))
 	go func() {
-		sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, resource.SessionRef{NativeID: sibling.Status.Agent.SessionID}, runtime.Input{Content: []events.ContentBlock{events.Text("Sibling still works")}}.WithID(), nil))
+		sent <- fixture.DiscardResult(rpc.SendPromptV7(ctx, resource.SessionRef{NativeID: sibling.Status.Agent.SessionID}, runtime.PromptInput{Content: []events.ContentBlock{events.Text("Sibling still works")}}.WithID(), nil))
 	}()
 	siblingPrompt := source.Next(t)
 	require.Equal(t, "turn/start", siblingPrompt.Method)
@@ -722,7 +722,7 @@ func TestSessionHandoffEmptyHistoryThenIndependentPrompt(t *testing.T) {
 	require.Empty(t, changed.Warnings)
 	require.NotContains(t, strings.Join(target.Trace(), "\n"), `"type":"user"`)
 
-	input := runtime.Input{InputID: "new-after-gap", Content: []events.ContentBlock{events.Text("New task, no history needed")}}
+	input := runtime.PromptInput{InputID: "new-after-gap", Content: []events.ContentBlock{events.Text("New task, no history needed")}}
 	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(fixture.Context(t), ref, input, nil)))
 	outbound := target.Next(t)
 	require.Equal(t, "user", outbound.Method)
@@ -751,7 +751,7 @@ func TestSessionHandoffNamedRPCThenExplicitPromptID(t *testing.T) {
 	require.Equal(t, "next", result.Session.Spec.RuntimeRef.Name)
 	require.NotContains(t, string(response.Result), "promptReceipt")
 	require.NotContains(t, strings.Join(target.Trace(), "\n"), `"type":"user"`)
-	input := runtime.Input{InputID: "new-task", Content: []events.ContentBlock{events.Text("New task via named handoff")}}
+	input := runtime.PromptInput{InputID: "new-task", Content: []events.ContentBlock{events.Text("New task via named handoff")}}
 	receipt, err := rpc.SendPromptV7(fixture.Context(t), ref, input, nil)
 	require.NoError(t, err)
 	require.Equal(t, input.InputID, receipt.PromptID)

@@ -183,7 +183,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			}
 			send := func(text string, proven bool) {
 				sendWith(text, proven, func(receipt *rpcwire.PromptReceipt) error {
-					result, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text(text)}}).WithID(), nil)
+					result, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}).WithID(), nil)
 					*receipt = result
 					return err
 				})
@@ -244,7 +244,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 					if _, err := c.ResumeSessionV7(fixture.Context(t), wireRef, resource.SessionResumeV7{}); err != nil {
 						return err
 					}
-					result, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("linkage-no-start")}}).WithID(), nil)
+					result, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("linkage-no-start")}}).WithID(), nil)
 					*receipt = result
 					return err
 				})

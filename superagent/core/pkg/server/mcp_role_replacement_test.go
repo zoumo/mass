@@ -20,7 +20,7 @@ import (
 
 type replaySubmission struct {
 	sessionID string
-	input     runtime.Input
+	input     runtime.PromptInput
 }
 
 type replayRouterAPI struct {
@@ -36,7 +36,7 @@ func (api *replayRouterAPI) GetSession(ref resource.SessionRef) (resource.Sessio
 	return api.session, nil
 }
 
-func (api *replayRouterAPI) SendPromptV7(_ context.Context, ref resource.SessionRef, input runtime.Input, _ *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+func (api *replayRouterAPI) SendPromptV7(_ context.Context, ref resource.SessionRef, input runtime.PromptInput, _ *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
 	api.received <- replaySubmission{ref.Name, input}
 	return runtime.InputReceipt{}, nil
 }

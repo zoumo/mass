@@ -37,13 +37,13 @@ func (s *entrypointSuite) openClaudeContinuity() (resource.SessionRef, string) {
 func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 	ref, evidence := s.openClaudeContinuity()
 	unsupported := events.ContentBlock{Audio: &events.ContentBlockAudio{Data: "AA==", MIMEType: "audio/wav"}}
-	err := workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{unsupported}}}, nil)
+	err := workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{unsupported}}}, nil)
 	var public *transport.Error
 	s.Require().ErrorAs(err, &public)
 	s.Equal("unsupported", public.Code, "rejected input must not consume the first submission")
 	// The fixed SDK rejects a text frame over its 4 MiB limit before writing.
 	// This exercises actual Submit NotSent through HTTP, not a fake receipt.
-	err = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("x", (4<<20)+1))}}}, nil)
+	err = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text(strings.Repeat("x", (4<<20)+1))}}}, nil)
 	s.Require().ErrorAs(err, &public)
 	s.Equal("resource_exhausted", public.Code, "SDK classifies an oversized frame before dispatch")
 	_, scan := s.observer(ref)
@@ -51,7 +51,7 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 	var lastPersistedID string
 	for _, text := range []string{"first", "second"} {
 		var receipt rpcwire.PromptReceipt
-		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
+		s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
 		s.Equal(rpcwire.EvidenceYes, receipt.Evidence.Sent)
 		s.Equal(rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 		receipts = append(receipts, receipt)
@@ -99,7 +99,7 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 	canceled := false
 	for _, text := range []string{"first", "second", "hold", "fourth"} {
 		var receipt rpcwire.PromptReceipt
-		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
+		s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
 		for {
 			s.Require().True(scan.Scan())
 			var eEnvelope rpcwire.ObservedEvent
@@ -162,7 +162,7 @@ func (s *entrypointSuite) TestClaudeConflictingResultUsesNativeState() {
 func (s *entrypointSuite) claudeResultUsesNativeState(prompt string) {
 	ref, _ := s.openClaudeContinuity()
 	_, scan := s.observer(ref)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(prompt)}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text(prompt)}}}, nil)
 	for {
 		s.Require().True(scan.Scan())
 		var eEnvelope rpcwire.ObservedEvent
@@ -186,7 +186,7 @@ func (s *entrypointSuite) claudeResultUsesNativeState(prompt string) {
 			break
 		}
 	}
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("after-native-idle")}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("after-native-idle")}}}, nil)
 	for {
 		s.Require().True(scan.Scan())
 		var eEnvelope rpcwire.ObservedEvent
@@ -204,7 +204,7 @@ func (s *entrypointSuite) TestClaudeResumedFirstInputUsesSDKAuthority() {
 	s.call("session.close", workflowParams{Session: ref}, nil)
 	_, scan := s.observer(ref)
 	s.call("session.resume", workflowParams{Session: ref}, nil)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("resume-unlinked")}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("resume-unlinked")}}}, nil)
 	for {
 		s.Require().True(scan.Scan())
 		var eEnvelope rpcwire.ObservedEvent
@@ -233,7 +233,7 @@ func (s *entrypointSuite) TestClaudeResumedFirstInputUsesSDKAuthority() {
 func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 	ref, _ := s.openClaudeContinuity()
 	_, scan := s.observer(ref)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("child-provenance")}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("child-provenance")}}}, nil)
 	var child, root events.SessionEvent
 	for {
 		s.Require().True(scan.Scan())

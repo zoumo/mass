@@ -60,7 +60,7 @@ func TestPromptV7RetainsObservedEvidenceWhenHistoryCannotCommit(t *testing.T) {
 	require.Equal(t, "observed", receipt.InputID)
 	require.Equal(t, new(true), receipt.Acceptance.Sent)
 
-	replay, err := svc.SendPromptV7(t.Context(), resource.SessionRef{NativeID: "native"}, input, nil)
+	replay, err := svc.SendPromptV7(t.Context(), resource.SessionRef{NativeID: "native"}, runtime.PromptInput{InputID: input.InputID, Content: input.Content}, nil)
 	require.ErrorContains(t, err, "input_history_not_committed")
 	require.Equal(t, "observed", replay.InputID)
 	require.Equal(t, new(true), replay.Acceptance.Sent, "history failure must not erase the observed result")

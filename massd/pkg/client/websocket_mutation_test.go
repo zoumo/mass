@@ -51,7 +51,7 @@ func (a *blockingMutationAPI) ImportSession(context.Context, resource.Metadata, 
 	return resource.Session{}, nil
 }
 
-func (a *blockingMutationAPI) SendPromptV7(context.Context, resource.SessionRef, runtime.Input, *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+func (a *blockingMutationAPI) SendPromptV7(context.Context, resource.SessionRef, runtime.PromptInput, *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
 	a.wait("session/prompt")
 	return runtime.InputReceipt{}, nil
 }
@@ -105,7 +105,7 @@ func newBlockingMutationClient(t *testing.T) (*client.Client, *blockingMutationA
 
 func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 	ref := resource.SessionRef{NativeID: "native"}
-	input := (runtime.Input{Content: []events.ContentBlock{events.Text("mutate")}}).WithID()
+	input := (runtime.PromptInput{Content: []events.ContentBlock{events.Text("mutate")}}).WithID()
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "mutate"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},

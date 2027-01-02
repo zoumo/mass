@@ -282,7 +282,7 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 					spec.Config = &runtime.InitialSessionConfig{PermissionPreset: scenario.preset}
 					expected = scenario.preset
 				}
-				input := runtime.Input{Content: []events.ContentBlock{events.Text("seed native history")}}
+				input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("seed native history")}}
 				created, receipt, err := fixture.CreateThenPrompt(fixture.Context(t), c, resource.Session{
 					Metadata: resource.Metadata{Namespace: "default", Name: "original"}, Spec: spec,
 				}, input)

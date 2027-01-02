@@ -1,7 +1,6 @@
 package subcommand
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -176,22 +175,14 @@ func (o *options) sessionCommands() *cobra.Command {
 			}
 			v7Ref := rpcwire.SessionRefV7{Namespace: ref.Namespace, Name: ref.Name, SessionID: ref.NativeID}
 			withPrompt := action == "create" || action == "resume" || action == "prompt"
-			var initial *runtime.Input
+			var initial *runtime.PromptInput
 			if cmd.Flags().Changed("text") {
-				initial = &runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
+				initial = &runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}
 			}
 			if cmd.Flags().Changed("input-file") {
 				raw, err := readFile(cmd, inputFile)
 				if err != nil {
 					return err
-				}
-				var input struct {
-					runtime.Input
-					ExplicitID transitionInputID `json:"inputId"`
-				}
-				target := any(&input.Input)
-				if withPrompt {
-					target = &input
 				}
 				if action == "inject" {
 					var inject struct {
@@ -200,21 +191,17 @@ func (o *options) sessionCommands() *cobra.Command {
 					if rpcwire.DecodeFixed(raw, &inject) != nil {
 						return invalid("Expected a JSON object with only content")
 					}
-					input.Content = inject.Content
+					initial = &runtime.PromptInput{Content: inject.Content}
 				} else {
-					decoder := json.NewDecoder(bytes.NewReader(raw))
-					decoder.DisallowUnknownFields()
-					if err = decoder.Decode(target); err != nil {
+					var prompt struct {
+						Content promptwire.Blocks `json:"content"`
+						InputID transitionInputID `json:"inputId"`
+					}
+					if rpcwire.DecodeFixed(raw, &prompt) != nil {
 						return invalid("Invalid SessionInput JSON")
 					}
-					if decoder.Decode(new(any)) != io.EOF {
-						return invalid("Expected one SessionInput JSON value")
-					}
+					initial = &runtime.PromptInput{Content: prompt.Content, InputID: string(prompt.InputID)}
 				}
-				if withPrompt {
-					input.InputID = string(input.ExplicitID)
-				}
-				initial = &input.Input
 			}
 			if withPrompt {
 				hasInputID := cmd.Flags().Changed("input-id")
@@ -229,14 +216,14 @@ func (o *options) sessionCommands() *cobra.Command {
 						initial.InputID = inputID
 					}
 					*initial = initial.WithID()
-					if err := runtime.ValidateInput(*initial); err != nil {
+					if err := initial.Validate(); err != nil {
 						return invalid("Invalid SessionInput")
 					}
 					fmt.Fprintln(cmd.ErrOrStderr(), "promptId:", initial.InputID)
 				}
 			}
 			if action == "inject" && initial != nil {
-				if err := runtime.ValidateInput(*initial); err != nil {
+				if err := initial.Validate(); err != nil {
 					return invalid("Invalid SessionInput")
 				}
 			}
@@ -383,7 +370,7 @@ func (o *options) sessionCommands() *cobra.Command {
 	return root
 }
 
-func (o *options) runSessionLifecycleV7(cmd *cobra.Command, operation string, input *runtime.Input, open func(context.Context) (rpcwire.SessionV7, error)) error {
+func (o *options) runSessionLifecycleV7(cmd *cobra.Command, operation string, input *runtime.PromptInput, open func(context.Context) (rpcwire.SessionV7, error)) error {
 	var snapshot rpcwire.SessionV7
 	if err := o.request(cmd, operation, func(ctx context.Context, _ any) error {
 		var err error

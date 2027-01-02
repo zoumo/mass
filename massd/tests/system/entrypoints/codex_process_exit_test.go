@@ -45,7 +45,7 @@ func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
 				Metadata: resource.Metadata{Namespace: "demo", Name: "original"},
 				Spec:     resource.SessionSpec{RuntimeRef: "exit", SessionSpec: runtime.SessionSpec{Cwd: cwd}},
 			}
-			input := runtime.Input{Content: []events.ContentBlock{events.Text("only once")}}
+			input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("only once")}}
 			var original rpcwire.SessionV7
 			switch test.operation {
 			case "open", "open-input":

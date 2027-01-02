@@ -46,7 +46,7 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	t.Cleanup(server.Close)
 	c := fixture.NewRPCClient(t, server.URL, "")
 	ctx := fixture.Context(t)
-	input := runtime.Input{Content: []events.ContentBlock{events.Text(query)}}
+	input := runtime.PromptInput{Content: []events.ContentBlock{events.Text(query)}}
 	runtimeSpec := runtime.SessionSpec{Cwd: work, SystemPrompt: saved}
 	spec := resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtimeSpec}
 	created, firstReceipt, err := fixture.CreateThenPrompt(ctx, c, resource.Session{
@@ -89,7 +89,7 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	checkReply(1, 0, saved)
 	for i, step := range []struct {
 		prompt  *string
-		initial *runtime.Input
+		initial *runtime.PromptInput
 		want    string
 	}{
 		{prompt: new(override), initial: new(input.WithID()), want: override},

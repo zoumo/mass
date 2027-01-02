@@ -104,7 +104,7 @@ func ticket08ApprovalContinuation(t *testing.T, kind string) {
 	var live []events.SessionEvent
 	for _, text := range []string{"first", "second"} {
 		var receipt rpcwire.PromptReceipt
-		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
+		s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
 		s.Equal(rpcwire.EvidenceYes, receipt.Evidence.Sent)
 		if kind == "claude" {
 			s.Equal(rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
@@ -190,7 +190,7 @@ func TestTicket08ClaudeLoadUnlinkedResultUsesNativeState(t *testing.T) {
 	s.call("session.resume", workflowParams{Session: ref}, nil)
 	_, scan := s.observer(ref)
 	var receipt rpcwire.PromptReceipt
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("unlinked after approval")}}}, &receipt)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("unlinked after approval")}}}, &receipt)
 	answered, unknownMessage := false, false
 	var unknown events.SessionEvent
 	for {

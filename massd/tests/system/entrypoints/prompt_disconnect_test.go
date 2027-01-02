@@ -23,7 +23,7 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 	t.Run("codex_reply_lost", func(t *testing.T) {
 		c, peer, ref := promptDisconnectDaemon(t, "codex")
 		healthy := openHealthyDaemonSession(t, c)
-		input := runtime.Input{Content: []events.ContentBlock{events.Text("uncertain input")}}
+		input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("uncertain input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
 		call := peer.Next(t)
 		require.NotNil(t, call.Disconnect)
@@ -57,7 +57,7 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 	t.Run("claude_write_only", func(t *testing.T) {
 		c, peer, ref := promptDisconnectDaemon(t, "claude")
 		healthy := openHealthyDaemonSession(t, c)
-		input := runtime.Input{Content: []events.ContentBlock{events.Text("write-only input")}}
+		input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("write-only input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
 		call := peer.Next(t)
 		require.NotNil(t, call.Disconnect)
@@ -91,7 +91,7 @@ type daemonPromptResult struct {
 	err     error
 }
 
-func sendDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.Input) <-chan daemonPromptResult {
+func sendDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.PromptInput) <-chan daemonPromptResult {
 	t.Helper()
 	request := fixture.Context(t)
 	done := make(chan daemonPromptResult, 1)
@@ -141,7 +141,7 @@ func promptDisconnectDaemon(t *testing.T, kind string) (*client.Client, *fixture
 	return c, peer, openConfigDaemonSession(t, c, peer)
 }
 
-func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.Input, runtimeState string) {
+func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.PromptInput, runtimeState string) {
 	t.Helper()
 	request := fixture.Context(t)
 	require.Eventually(t, func() bool {
@@ -190,7 +190,7 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 	require.NoError(t, err)
 	defer func() { require.NoError(t, watch.Close()) }()
 	var receipt rpcwire.PromptReceipt
-	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(request, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
+	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(request, ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
 	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Accepted)
 	var answer events.SessionEvent
 	for {

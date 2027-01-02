@@ -565,7 +565,7 @@ type promptTraceAPI struct {
 	transport.API
 }
 
-func (promptTraceAPI) SendPromptV7(_ context.Context, _ resource.SessionRef, input runtime.Input, _ *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+func (promptTraceAPI) SendPromptV7(_ context.Context, _ resource.SessionRef, input runtime.PromptInput, _ *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{InputID: input.InputID, Submission: "accepted", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
 }
 
@@ -601,7 +601,7 @@ func TestRPCTraceContext(t *testing.T) {
 	call := func(ctx context.Context, count int) sdktrace.ReadOnlySpan {
 		t.Helper()
 		receipt, err := c.SendPromptV7(ctx, resource.SessionRef{NativeID: "native"},
-			(runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}}).WithID(), nil)
+			(runtime.PromptInput{Content: []events.ContentBlock{events.Text("prompt")}}).WithID(), nil)
 		require.NoError(t, err)
 		require.Equal(t, "accepted", receipt.Submission)
 		require.Eventually(t, func() bool { return len(recordedPrompts()) == count }, time.Second, time.Millisecond)

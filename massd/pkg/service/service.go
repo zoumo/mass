@@ -75,7 +75,7 @@ type SessionService interface {
 	CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error)
 	ResumeSessionV7(context.Context, resource.SessionRef, resource.SessionResumeV7) (resource.Session, error)
 	ImportSession(context.Context, resource.Metadata, resource.SessionSpec, string) (resource.Session, error)
-	SendPromptV7(context.Context, resource.SessionRef, runtime.Input, *resource.SessionPromptPrecondition) (runtime.InputReceipt, error)
+	SendPromptV7(context.Context, resource.SessionRef, runtime.PromptInput, *resource.SessionPromptPrecondition) (runtime.InputReceipt, error)
 	Cancel(context.Context, resource.SessionRef) (runtime.CancelReceipt, error)
 	AnswerInteraction(context.Context, resource.SessionRef, string, any) (runtime.InteractionReceipt, error)
 	ListHistoryEvents(resource.SessionRef, store.HistoryQuery) (store.HistoryPage, error)

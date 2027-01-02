@@ -21,7 +21,7 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 	ref, _, _ := s.open("codex", "basic")
 	var receipt runtime.InputReceipt
 	// No watch exists: history responsibility must not depend on subscribers.
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, &receipt)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}}, &receipt)
 	s.Require().NotEmpty(receipt.Submission)
 	s.Require().Eventually(func() bool {
 		var page store.HistoryPage
@@ -165,7 +165,7 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 	s.Require().Equal("unknown", dormant.Status.State)
 
 	c := fixture.NewRPCClient(t, s.url, "")
-	err := fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}).WithID(), nil))
+	err := fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("blocked after restart")}}).WithID(), nil))
 	var problem *runtime.OperationError
 	s.Require().ErrorAs(err, &problem)
 	s.Require().Equal("conflict", problem.Code)

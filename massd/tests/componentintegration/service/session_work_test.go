@@ -174,7 +174,7 @@ func (s *SessionWorkSuite) testRPCWaitCancellationStillPublishesCommittedEvent(i
 	defer cancelWait()
 	done := make(chan error, 1)
 	go func() {
-		done <- fixture.DiscardResult(c.SendPromptV7(waiting, wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
+		done <- fixture.DiscardResult(c.SendPromptV7(waiting, wireRef, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
 	}()
 	var owner context.Context
 	select {

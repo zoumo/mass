@@ -271,7 +271,7 @@ func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 	wsClient := newInitializedWorkClient(t, fixture)
 
 	var prompt rpcwire.PromptReceipt
-	require.NoError(t, rpcfixture.SaveResult(&prompt)(wsClient.SendPromptV7(t.Context(), fixture.ref, runtime.Input{
+	require.NoError(t, rpcfixture.SaveResult(&prompt)(wsClient.SendPromptV7(t.Context(), fixture.ref, runtime.PromptInput{
 		InputID: "client-work-input", Content: []events.ContentBlock{events.Text("hello")},
 	}, nil)))
 	require.Equal(t, "typed-input", prompt.Submission)
@@ -334,7 +334,7 @@ func TestClientSessionWorkPreservesUnknownOutcome(t *testing.T) {
 	fixture.driver.setPrompt(runtime.InputReceipt{}, public)
 	wsClient := newInitializedWorkClient(t, fixture)
 
-	err := rpcfixture.DiscardResult(wsClient.SendPromptV7(t.Context(), fixture.ref, (runtime.Input{
+	err := rpcfixture.DiscardResult(wsClient.SendPromptV7(t.Context(), fixture.ref, (runtime.PromptInput{
 		Content: []events.ContentBlock{events.Text("uncertain")},
 	}).WithID(), nil))
 	var got *runtime.OperationError
@@ -355,7 +355,7 @@ func TestClientLocalTimeoutLeavesPromptOwnedByService(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- rpcfixture.DiscardResult(wsClient.SendPromptV7(ctx, fixture.ref, (runtime.Input{
+		done <- rpcfixture.DiscardResult(wsClient.SendPromptV7(ctx, fixture.ref, (runtime.PromptInput{
 			Content: []events.ContentBlock{events.Text("timeout")},
 		}).WithID(), nil))
 	}()
@@ -388,7 +388,7 @@ func TestClientConnectionCloseLeavesPromptOwnedByService(t *testing.T) {
 	fixture := newTypedWorkFixture(t)
 	fixture.driver.setPrompt(runtime.InputReceipt{Submission: "closed-input", Result: agent.InputApplied}, nil)
 	wsClient := newInitializedWorkClient(t, fixture)
-	unprepared := runtime.Input{Content: []events.ContentBlock{events.Text("disconnect")}}
+	unprepared := runtime.PromptInput{Content: []events.ContentBlock{events.Text("disconnect")}}
 	input := unprepared.WithID()
 	require.NotEmpty(t, input.InputID)
 	fixture.driver.setPromptBlock()

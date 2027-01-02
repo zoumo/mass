@@ -3,12 +3,16 @@ package service
 import (
 	"context"
 
+	"github.com/zoumo/agent-sdk-go/agent"
+
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func (s *Service) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
-	input, err := runtime.CopyInput(input)
+func (s *Service) SendPromptV7(ctx context.Context, ref resource.SessionRef, prompt runtime.PromptInput, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+	input, err := runtime.CopyInput(runtime.Input{
+		InputID: prompt.InputID, Content: prompt.Content, Purpose: agent.UserInputPurposeUser,
+	})
 	if err != nil {
 		return runtime.InputReceipt{}, err
 	}

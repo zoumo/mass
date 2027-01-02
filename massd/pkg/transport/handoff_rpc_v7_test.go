@@ -378,7 +378,7 @@ func TestHandoffV7FencesConcurrentPromptAndOldEvents(t *testing.T) {
 	expected := &resource.SessionPromptPrecondition{NativeID: created.Status.Agent.SessionID}
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.SendPromptV7(ctx, ref, runtime.Input{
+		_, err := svc.SendPromptV7(ctx, ref, runtime.PromptInput{
 			InputID: "old-inflight", Content: []events.ContentBlock{events.Text("Admitted originally")},
 		}, expected)
 		done <- err

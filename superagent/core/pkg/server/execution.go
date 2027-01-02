@@ -1209,7 +1209,7 @@ WITH recipients AS MATERIALIZED (
  SELECT DISTINCT receiver_kind AS kind, receiver_id AS owner
  FROM internal_events WHERE delivery_status IN ('pending','dispatching')
  AND receiver_kind IN ('issue','ticket') AND seq<=?6
- AND NOT (kind='` + sessionHandoffKind + `' AND delivery_status='pending')
+ AND kind<>'` + sessionHandoffKind + `'
 ), candidate_ids AS MATERIALIZED (
  SELECT DISTINCT id FROM (
   SELECT id FROM session_bindings WHERE state='pending' AND next_attempt_at<=?1 AND retired_at IS NULL

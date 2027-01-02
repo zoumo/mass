@@ -249,7 +249,7 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			observer, err := c.Subscribe(fixture.Context(t), ref)
 			require.NoError(t, err)
 			defer observer.Close()
-			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
+			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
 			current := ticket08Request(t, requests)
 			ticket08Wait(t, gate.entered)
 			for {
@@ -328,7 +328,7 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			healthyObserver, err := c.Subscribe(fixture.Context(t), healthy)
 			require.NoError(t, err)
 			defer healthyObserver.Close()
-			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), healthy, (runtime.Input{Content: []events.ContentBlock{events.Text("still healthy")}}).WithID(), nil)))
+			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), healthy, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("still healthy")}}).WithID(), nil)))
 			healthyID := fixture.MessageItemID(kind, "healthy-fact")
 			for {
 				e, nextErr := healthyObserver.Next(fixture.Context(t))

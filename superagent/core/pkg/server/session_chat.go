@@ -517,7 +517,7 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 	case "prompt":
 		if strings.TrimSpace(command.Text) != "" && command.Interaction == "" && len(command.Answer) == 0 &&
 			(command.PromptID == "" || runtime.ValidInputID(command.PromptID)) {
-			return chat.prompt(ctx, state, (runtime.Input{InputID: command.PromptID, Content: []events.ContentBlock{events.Text(command.Text)}}).WithID())
+			return chat.prompt(ctx, state, (runtime.PromptInput{InputID: command.PromptID, Content: []events.ContentBlock{events.Text(command.Text)}}).WithID())
 		}
 	case "cancel":
 		if command.Text != "" || command.PromptID != "" || command.Interaction != "" || len(command.Answer) != 0 {
@@ -571,7 +571,7 @@ func (chat chatSession) awaitClose(ctx context.Context, state events.SessionStat
 	return nil
 }
 
-func (chat chatSession) prompt(ctx context.Context, state events.SessionState, input runtime.Input) (rpcwire.PromptReceipt, error) {
+func (chat chatSession) prompt(ctx context.Context, state events.SessionState, input runtime.PromptInput) (rpcwire.PromptReceipt, error) {
 	var receipt rpcwire.PromptReceipt
 	if err := chat.awaitClose(ctx, state); err != nil {
 		return receipt, err

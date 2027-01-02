@@ -54,7 +54,7 @@ func TestTicket06CLIImportRPCHistoryAndFutureEvents(t *testing.T) {
 	_, err = c.ResumeSessionV7(fixture.Context(t), ref, resource.SessionResumeV7{})
 	require.NoError(t, err)
 	var receipt rpcwire.PromptReceipt
-	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), nil)))
+	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), nil)))
 	require.Equal(t, "continued", receipt.Submission)
 	for {
 		e, nextErr := observer.Next(fixture.Context(t))

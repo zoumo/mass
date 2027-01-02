@@ -77,7 +77,7 @@ func (s *entrypointSuite) TestTicket05CloseResumeAndRestart() {
 
 func (s *entrypointSuite) ticket05Input(ref resource.SessionRef, text string) {
 	before := len(s.history(ref).Events)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}}, nil)
 	s.Require().Eventually(func() bool {
 		var current rpcwire.SessionV7
 		s.call("session.get", workflowParams{Session: ref}, &current)

@@ -46,7 +46,7 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: source.CWD}},
 	})))
 	ref := resource.SessionRef{Namespace: original.Metadata.Namespace, Name: original.Metadata.Name}
-	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.Input{InputID: "source-input", Content: []events.ContentBlock{events.Text("Remember this detail: " + background)}}, nil)))
+	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.PromptInput{InputID: "source-input", Content: []events.ContentBlock{events.Text("Remember this detail: " + background)}}, nil)))
 	sourceInput := source.Next(t)
 	emitHandoffClaudeReply(sourceInput, original.Status.Agent.SessionID, "Remembered the detail")
 	waitHandoffHistory(t, rpc, ref, "Remembered the detail")
@@ -175,7 +175,7 @@ func TestCodexHandoffContextStaysPrivate(t *testing.T) {
 	back := runHandoffCLI(t, daemon.url, ref.Name, "-n", ref.Namespace, "--to", "agent")
 	require.NotEqual(t, original.Status.Agent.SessionID, back.Status.Agent.SessionID)
 	claudeRoots[back.Status.Agent.SessionID] = true
-	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.Input{InputID: "source-return", Content: []events.ContentBlock{events.Text("Remember: " + returnBackground)}}, nil)))
+	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, ref, runtime.PromptInput{InputID: "source-return", Content: []events.ContentBlock{events.Text("Remember: " + returnBackground)}}, nil)))
 	returnSourceInput := source.Next(t)
 	emitHandoffClaudeReply(returnSourceInput, back.Status.Agent.SessionID, "Remembered the return detail")
 	waitHandoffHistory(t, rpc, ref, "Remembered the return detail")

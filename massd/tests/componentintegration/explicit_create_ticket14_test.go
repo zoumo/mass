@@ -49,7 +49,7 @@ func TestTicket14ExplicitClaudeCreateHTTP(t *testing.T) {
 	server := httptest.NewServer(h)
 	defer server.Close()
 	c := fixture.NewRPCClient(t, server.URL, "")
-	input := runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}
+	input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}
 	got, err := c.CreateSessionV7(fixture.Context(t), resource.Session{
 		Metadata: resource.Metadata{Namespace: "default", Name: "first"},
 		Spec:     resource.SessionSpec{RuntimeRef: "explicit", SessionSpec: runtime.SessionSpec{Cwd: work}},
@@ -318,7 +318,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	require.NoError(t, err)
 	defer observer.Close()
 	var receipt rpcwire.PromptReceipt
-	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: got.Status.NativeID}, (runtime.Input{Content: []events.ContentBlock{events.Text("second")}}).WithID(), nil)))
+	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), resource.SessionRef{NativeID: got.Status.NativeID}, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("second")}}).WithID(), nil)))
 	require.NotEqual(t, firstReceipt.Submission, receipt.Submission)
 	var streamed events.SessionEvent
 	for {
@@ -359,7 +359,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	publicRef := resource.SessionRef{NativeID: got.Status.NativeID}
 	_, err = c.ResumeSessionV7(fixture.Context(t), publicRef, resource.SessionResumeV7{})
 	require.NoError(t, err)
-	resumedReceipt, err := c.SendPromptV7(fixture.Context(t), publicRef, (runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}).WithID(), nil)
+	resumedReceipt, err := c.SendPromptV7(fixture.Context(t), publicRef, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("resume")}}).WithID(), nil)
 	require.NoError(t, err)
 	require.Equal(t, rpcwire.EvidenceYes, resumedReceipt.Evidence.Sent)
 	var resumedMessage bool

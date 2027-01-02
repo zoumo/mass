@@ -30,7 +30,7 @@ type incidentBoundary struct {
 	prompts map[string][]string
 }
 
-func (api *incidentBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+func (api *incidentBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.PromptInput, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
 	receipt, err := api.API.SendPromptV7(ctx, ref, input, expected)
 	if err == nil && expected != nil && len(input.Content) > 0 && input.Content[0].Text != nil {
 		api.mu.Lock()

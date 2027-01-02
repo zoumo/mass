@@ -172,7 +172,7 @@ func TestAssemblyLastWorkStateShutdownRestartAndResume(t *testing.T) {
 				})))
 				sessions[name] = s
 				var receipt rpcwire.PromptReceipt
-				require.NoError(t, rpcfixture.SaveResult(&receipt)(rpc1.SendPromptV7(t.Context(), resource.SessionRef{NativeID: s.Status.Agent.SessionID}, (runtime.Input{
+				require.NoError(t, rpcfixture.SaveResult(&receipt)(rpc1.SendPromptV7(t.Context(), resource.SessionRef{NativeID: s.Status.Agent.SessionID}, (runtime.PromptInput{
 					Content: []events.ContentBlock{events.Text("start")},
 				}).WithID(), nil)))
 			}

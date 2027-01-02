@@ -157,7 +157,7 @@ func TestInjectNativeDaemonSuccess(t *testing.T) {
 
 func TestStructuredInputThroughNativeDaemon(t *testing.T) {
 	const image = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKElEQVR4nO3NsQ0AAAzCMP5/un0CNkuZ41wybXsHAAAAAAAAAAAAxR4yw/wuPL6QkAAAAABJRU5ErkJggg=="
-	input := runtime.Input{Content: []events.ContentBlock{
+	input := runtime.PromptInput{Content: []events.ContentBlock{
 		events.Text("before"),
 		{Image: &agent.ContentBlockImage{MIMEType: "image/png", Data: image}},
 		events.Text("after"),
@@ -282,7 +282,7 @@ func TestInjectNativeDaemonConcurrencyAndClosing(t *testing.T) {
 	require.Equal(t, "input_in_flight", p.Reason)
 	require.Equal(t, rpcwire.EvidenceNo, second.receipt.Evidence.Sent)
 	var prompt rpcwire.PromptReceipt
-	err := fixture.SaveResult(&prompt)(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("must not steer")}}).WithID(), nil))
+	err := fixture.SaveResult(&prompt)(c.SendPromptV7(fixture.Context(t), ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("must not steer")}}).WithID(), nil))
 	injectProblem(t, err, "conflict")
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)) }()
@@ -328,7 +328,7 @@ func TestInjectNativeDaemonPromptExcludesInject(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		var r rpcwire.PromptReceipt
-		done <- fixture.SaveResult(&r)(c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("work")}}).WithID(), nil))
+		done <- fixture.SaveResult(&r)(c.SendPromptV7(fixture.Context(t), ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("work")}}).WithID(), nil))
 	}()
 	call := peer.Next(t)
 	require.Equal(t, "turn/start", call.Method)

@@ -87,7 +87,7 @@ func (api *reconciliationBoundary) GetSession(ref resource.SessionRef) (resource
 	return found, err
 }
 
-func (api *reconciliationBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+func (api *reconciliationBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.PromptInput, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
 	receipt, err := api.API.SendPromptV7(ctx, ref, input, expected)
 	if target := api.target.Load(); target != nil && expected != nil && *target == expected.NativeID {
 		if gate := api.promptGate.Swap(nil); gate != nil {

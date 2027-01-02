@@ -19,7 +19,7 @@ import (
 )
 
 type behaviorClaudeInput struct {
-	input  runtime.Input
+	input  runtime.PromptInput
 	local  bool
 	native bool
 }

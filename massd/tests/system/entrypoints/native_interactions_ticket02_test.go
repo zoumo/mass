@@ -41,7 +41,7 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 		ref, _, _ = s.open(kind, "ticket02-question")
 	}
 	_, scan := s.observer(ref)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	var request *events.InteractionRequested
 	var nativeQuestions int
 	answered, progressed := false, false

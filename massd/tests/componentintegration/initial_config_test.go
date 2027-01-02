@@ -229,7 +229,7 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, subscription.Close()) })
 			var receipt rpcwire.PromptReceipt
-			require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}).WithID(), nil)))
+			require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(ctx, ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("continue")}}).WithID(), nil)))
 			require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 			for sawReply, idle := false, false; !idle; {
 				event, err := subscription.Next(ctx)
@@ -261,7 +261,7 @@ func initialLoadComplete(t *testing.T, c *client.Client, loaded rpcwire.SessionV
 	require.NoError(t, err)
 	require.Equal(t, loaded.Spec, resumed.Spec)
 	require.Equal(t, loaded.Status.Agent, resumed.Status.Agent)
-	receipt, err := c.SendPromptV7(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), nil)
+	receipt, err := c.SendPromptV7(fixture.Context(t), ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), nil)
 	require.NoError(t, err)
 	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 	require.Eventually(t, func() bool {

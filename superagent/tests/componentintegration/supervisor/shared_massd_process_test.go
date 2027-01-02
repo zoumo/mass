@@ -386,7 +386,7 @@ func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
 	require.Equal(t, session.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
 	subscription, err := follow.Subscribe(ctx, ref)
 	require.NoError(t, err)
-	require.NoError(t, rpcfixture.DiscardResult(follow.SendPromptV7(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue after reconnect")}}).WithID(), nil)))
+	require.NoError(t, rpcfixture.DiscardResult(follow.SendPromptV7(ctx, ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("continue after reconnect")}}).WithID(), nil)))
 	for {
 		event, err := subscription.Next(ctx)
 		require.NoError(t, err)

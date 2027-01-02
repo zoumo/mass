@@ -529,7 +529,7 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 				defer server.Close()
 				c := newServiceTestClient(t, "ws"+strings.TrimPrefix(server.URL, "http")+"/jsonrpc", "fixture")
 				defer c.Close()
-				input := runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}
+				input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}
 				err = fixture.DiscardResult(c.SendPromptV7(ctx, slow, input.WithID(), nil))
 				require.NoError(t, err)
 				require.Eventually(t, func() bool { r, e := svc.GetSession(slow); return e == nil && r.Status.State == "closing" }, time.Second, time.Millisecond, "saturation must fail only the slow Session")

@@ -23,7 +23,7 @@ type workflowParams struct {
 	RuntimeQuery resource.RuntimeQuery
 	SessionQuery resource.SessionQuery
 	History      store.HistoryQuery
-	Input        runtime.Input
+	Input        runtime.PromptInput
 	SystemPrompt *string
 	Interaction  string
 	Answer       any

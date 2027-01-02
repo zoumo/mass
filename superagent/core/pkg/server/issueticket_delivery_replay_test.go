@@ -358,6 +358,36 @@ func TestIssueTicketLateReplyGeneration(t *testing.T) {
 	current.State, current.SessionID, current.SessionUID = "ready", "second", "uid2"
 	current.PreparationStarted = true
 	require.NoError(t, store.updateBindingAtRevision(ctx, current, 0))
+	require.Equal(t, old.Generation+1, current.Generation)
+
+	type deliveryState struct {
+		kind, status, bindingID  string
+		generation, attempts     int
+		summarized, sentEvidence bool
+	}
+	readEvents := func() map[string]deliveryState {
+		t.Helper()
+		rows, err := store.database().QueryContext(ctx, `SELECT event_id,kind,coalesce(delivery_status,''),
+ coalesce(attempts->>'$[#-1].bindingId',''),coalesce(attempts->>'$[#-1].bindingGeneration',0),
+ coalesce(json_array_length(attempts),0),internal_info->>'$.replacementSummary' IS NOT NULL,sent_at IS NOT NULL
+ FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=? AND kind IN (?,?)`,
+			current.OwnerID, ticketSessionUpdateKind, sessionHandoffKind)
+		require.NoError(t, err)
+		defer rows.Close()
+		states := make(map[string]deliveryState)
+		for rows.Next() {
+			var id string
+			var state deliveryState
+			require.NoError(t, rows.Scan(&id, &state.kind, &state.status, &state.bindingID, &state.generation, &state.attempts, &state.summarized, &state.sentEvidence))
+			states[id] = state
+		}
+		require.NoError(t, rows.Err())
+		t.Logf("Ticket events by target generation (old=%d, current=%d): %+v", old.Generation, current.Generation, states)
+		return states
+	}
+	pending := deliveryState{kind: ticketSessionUpdateKind, status: "pending"}
+	sent := deliveryState{kind: ticketSessionUpdateKind, status: "sent", bindingID: current.ID, generation: current.Generation, attempts: 1, sentEvidence: true}
+	marker := handoffEventID(current)
 
 	send := func(id string, revision int) {
 		t.Helper()
@@ -377,12 +407,7 @@ func TestIssueTicketLateReplyGeneration(t *testing.T) {
 		t.Helper()
 		batch, err := store.selectInternalBatch(ctx, current, allEventSequences)
 		require.NoError(t, err)
-		if id == "A" {
-			require.Len(t, batch.items, 2)
-			require.Equal(t, sessionHandoffKind, batch.items[1].Kind)
-		} else {
-			require.Len(t, batch.items, 1)
-		}
+		require.Len(t, batch.items, 1)
 		require.Equal(t, id, batch.items[0].ID)
 		attempt := sessionpkg.Attempt{ID: "attempt-" + id, Status: "delivered"}
 		require.NoError(t, store.admitInternalBatch(ctx, current, batch, attempt.ID))
@@ -410,17 +435,26 @@ func TestIssueTicketLateReplyGeneration(t *testing.T) {
 		return dispatchID
 	}
 	send("A", 2)
+	require.Equal(t, map[string]deliveryState{"A": pending, marker: {kind: sessionHandoffKind, status: "pending"}}, readEvents())
 	dispatch("A")
+	summary := deliveryState{kind: sessionHandoffKind, summarized: true}
+	require.Equal(t, map[string]deliveryState{"A": sent, marker: summary}, readEvents())
 	require.Equal(t, "A", waiting())
 	// B exists before A's reply but has not reached the Session yet.
 	send("B", 3)
 	late := []byte(`{"operationId":"reply-A","content":{"type":"markdown","data":{"text":"A done"}}}`)
+	waitingForB := map[string]deliveryState{"A": sent, "B": pending, marker: summary}
+	require.Equal(t, waitingForB, readEvents())
 	require.Equal(t, "A", reply(late))
+	_, err = store.ticket.Reply(ctx, old, late)
+	require.Equal(t, "stale_binding", errorCode(err))
+	require.Equal(t, waitingForB, readEvents())
 	dispatch("B")
 	_, err = store.ticket.Reply(ctx, old, late)
 	require.Equal(t, "stale_binding", errorCode(err))
 	require.Equal(t, "A", reply(late))
 	require.Equal(t, "B", waiting(), "older dispatch reply closed new work")
+	require.Equal(t, map[string]deliveryState{"A": sent, "B": sent, marker: summary}, readEvents())
 	require.Equal(t, "B", reply([]byte(`{"operationId":"reply-B","content":{"type":"markdown","data":{"text":"B done"}}}`)))
 	require.Empty(t, waiting())
 }

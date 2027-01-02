@@ -199,7 +199,7 @@ func TestClientSessionAnnotations(t *testing.T) {
 	require.Equal(t, request.Metadata.Annotations, created.Metadata.Annotations)
 	require.Equal(t, request.Metadata.Labels, created.Metadata.Labels)
 
-	initial := runtime.Input{Content: []events.ContentBlock{events.Text("explicit initial input")}}
+	initial := runtime.PromptInput{Content: []events.ContentBlock{events.Text("explicit initial input")}}
 	request.Metadata.Name = "two"
 	withInput, receipt, err := fixture.CreateThenPrompt(ctx, wsClient, request, initial)
 	require.NoError(t, err)
@@ -269,7 +269,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	wsClient := newTestClient(t, websocketURL(httpServer), "test-token")
 	t.Cleanup(func() { _ = wsClient.Close() })
 
-	initial := runtime.Input{Content: []events.ContentBlock{events.Text("create input")}}
+	initial := runtime.PromptInput{Content: []events.ContentBlock{events.Text("create input")}}
 	created, firstReceipt, err := fixture.CreateThenPrompt(t.Context(), wsClient, resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "one"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", Cwd: "/work"},
@@ -373,7 +373,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.Len(t, driver.resumeInputs, 1)
 	driver.mu.Unlock()
 
-	resumeInput := runtime.Input{Content: []events.ContentBlock{events.Text("resume input")}}
+	resumeInput := runtime.PromptInput{Content: []events.ContentBlock{events.Text("resume input")}}
 	resumed, err := wsClient.ResumeSessionV7(t.Context(), idRef, resource.SessionResumeV7{})
 	require.NoError(t, err)
 	require.Equal(t, created.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
@@ -533,7 +533,7 @@ func TestResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 		}},
 	})))
 	ref := resource.SessionRef{NativeID: session.Status.Agent.SessionID}
-	input := runtime.Input{InputID: uuid.NewString(), Purpose: agent.UserInputPurposeUser, Content: []events.ContentBlock{events.Text("new input")}}
+	input := runtime.PromptInput{InputID: uuid.NewString(), Content: []events.ContentBlock{events.Text("new input")}}
 	for index, prompt := range []*string{new("one-time instruction"), new(""), nil} {
 		require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(ctx, ref, nil)))
 		resumed, err := c.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{SystemPrompt: prompt})
@@ -552,7 +552,9 @@ func TestResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	driver.mu.Lock()
 	defer driver.mu.Unlock()
 	require.Equal(t, []string{"one-time instruction", "", "saved instruction"}, driver.resumePrompts)
-	require.Equal(t, []runtime.Input{input}, driver.resumeInputs)
+	require.Equal(t, []runtime.Input{{
+		InputID: input.InputID, Purpose: agent.UserInputPurposeUser, Content: input.Content,
+	}}, driver.resumeInputs)
 }
 
 func (d *typedSessionDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
@@ -578,7 +580,7 @@ func TestClientPromptResultsAfterIndependentResume(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ref.NativeID, resumed.Status.Agent.SessionID)
 	for _, tc := range []struct{ text, reason string }{{"rejected", "refused"}, {"success", ""}, {"missing", "input_unverified"}, {"timeout", "timeout"}} {
-		input := (runtime.Input{Content: []events.ContentBlock{events.Text(tc.text)}}).WithID()
+		input := (runtime.PromptInput{Content: []events.ContentBlock{events.Text(tc.text)}}).WithID()
 		receipt, err := ws.SendPromptV7(t.Context(), ref, input, nil)
 		require.Equal(t, input.InputID, receipt.PromptID)
 		if tc.reason == "" {

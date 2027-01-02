@@ -121,7 +121,7 @@ func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
 				input := runtime.Input{InputID: "question", Content: []agent.ContentBlock{events.Text("the original")}}
 				receipt, err := svc.SendPrompt(t.Context(), ref, input)
 				byNative := resource.SessionRef{NativeID: session.Status.NativeID}
-				v7Receipt, v7Err := svc.SendPromptV7(t.Context(), byNative, input, nil)
+				v7Receipt, v7Err := svc.SendPromptV7(t.Context(), byNative, runtime.PromptInput{InputID: input.InputID, Content: input.Content}, nil)
 				require.Equal(t, receipt, v7Receipt)
 				for _, denied := range []error{err, v7Err} {
 					var problem *runtime.OperationError

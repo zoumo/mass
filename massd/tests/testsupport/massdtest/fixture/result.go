@@ -13,7 +13,7 @@ func RefV7(ref resource.SessionRef) rpcwire.SessionRefV7 {
 	return rpcwire.SessionRefV7{Namespace: ref.Namespace, Name: ref.Name, SessionID: ref.NativeID}
 }
 
-func CreateThenPrompt(ctx context.Context, api *client.Client, request resource.Session, input runtime.Input) (rpcwire.SessionV7, rpcwire.PromptReceipt, error) {
+func CreateThenPrompt(ctx context.Context, api *client.Client, request resource.Session, input runtime.PromptInput) (rpcwire.SessionV7, rpcwire.PromptReceipt, error) {
 	session, err := api.CreateSessionV7(ctx, request)
 	if err != nil {
 		return session, rpcwire.PromptReceipt{}, err

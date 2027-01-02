@@ -102,8 +102,8 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		require.Empty(t, page.Next)
 		return page
 	}
-	input := func(text string) runtime.Input {
-		return runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
+	input := func(text string) runtime.PromptInput {
+		return runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}
 	}
 	audit := func() []fixture.NativeCall {
 		t.Helper()

@@ -70,7 +70,7 @@ func TestSessionV7LifecycleDoesNotSend(t *testing.T) {
 	first := nextLifecycleV7Open(t, driver)
 	require.Empty(t, first.ResumeID)
 
-	input := runtime.Input{InputID: "earlier", Content: []events.ContentBlock{events.Text("previous input")}}
+	input := runtime.PromptInput{InputID: "earlier", Content: []events.ContentBlock{events.Text("previous input")}}
 	receipt, err := ws.SendPromptFromSessionV7(ctx, created, input)
 	require.NoError(t, err)
 	require.Equal(t, input.InputID, receipt.PromptID)

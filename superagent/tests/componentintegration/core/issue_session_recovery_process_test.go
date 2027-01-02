@@ -57,7 +57,7 @@ func (api *coldPromptDelivery) GetSession(ref resource.SessionRef) (resource.Ses
 	return found, err
 }
 
-func (api *coldPromptDelivery) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+func (api *coldPromptDelivery) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.PromptInput, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
 	if api.targeted(ref) {
 		api.prompts.Add(1)
 		if api.reject == "generic-conflict" {

@@ -680,9 +680,11 @@ generation is historical evidence, not authority to retry.
 For Issues and Tickets, when later input settles or becomes obsolete, its
 deferral is removed. An [Operator retry](../api/core.md#operator-reconciliation)
 can explicitly enable same-Session replay of context supplements or Router
-input on the verified binding. This starts a new Prompt ID; retrying the
-original Prompt ID instead can only reuse the recorded result or preserve its
-uncertainty. Inspect the original input and its effects before approving a
+input on the verified binding. This starts a new Prompt ID. Retrying the original
+Prompt ID reuses its result or uncertainty only while the original massd process
+still holds the matching record. Expiry, eviction or process restart can allow
+another dispatch even with the original ID. Inspect the original input and its
+effects before approving a
 retry. Replacement retains uncertain
 attempts as evidence and does not send them as work to the successor. A successor
 cannot use a history-only `triggerEventId` to authorize a new Role MCP

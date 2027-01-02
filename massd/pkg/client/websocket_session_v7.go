@@ -173,12 +173,12 @@ func (c *Client) HandoffSessionV7(ctx context.Context, ref resource.SessionRef, 
 	return result, nil
 }
 
-func (c *Client) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *rpcwire.PromptPrecondition) (rpcwire.PromptReceipt, error) {
+func (c *Client) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.PromptInput, expected *rpcwire.PromptPrecondition) (rpcwire.PromptReceipt, error) {
 	target, err := encodeSessionRefV7(ref)
 	if err != nil {
 		return rpcwire.PromptReceipt{}, err
 	}
-	if err := runtime.ValidateInput(input); err != nil {
+	if err := input.Validate(); err != nil {
 		return rpcwire.PromptReceipt{}, err
 	}
 	params := struct {
@@ -211,7 +211,7 @@ func validEvidence(value rpcwire.EvidenceValue) bool {
 
 // SendPromptFromSessionV7 fences a separate prompt to the ready snapshot. Retain
 // the snapshot and input ID for retries; this call never creates or resumes.
-func (c *Client) SendPromptFromSessionV7(ctx context.Context, snapshot rpcwire.SessionV7, input runtime.Input) (rpcwire.PromptReceipt, error) {
+func (c *Client) SendPromptFromSessionV7(ctx context.Context, snapshot rpcwire.SessionV7, input runtime.PromptInput) (rpcwire.PromptReceipt, error) {
 	input = input.WithID()
 	unsent := rpcwire.PromptReceipt{PromptID: input.InputID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown}}
 	if !validSegment(snapshot.Status.Agent.RuntimeRef.Name) || resource.ValidateSessionID(snapshot.Status.Agent.SessionID) != nil {

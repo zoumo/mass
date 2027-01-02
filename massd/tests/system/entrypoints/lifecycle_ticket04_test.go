@@ -26,7 +26,7 @@ func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 	}
 	ref, _, _ := s.open(kind, mode)
 	_, scan := s.observer(ref)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	running := false
 	for scan.Scan() {
 		var eEnvelope rpcwire.ObservedEvent

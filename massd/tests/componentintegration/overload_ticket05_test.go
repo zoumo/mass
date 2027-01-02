@@ -160,7 +160,7 @@ func testTicket05NativeProviderIsolation(t *testing.T, mixed bool) {
 					slowStream <- got
 				}()
 			}
-			input := runtime.Input{Content: []events.ContentBlock{events.Text("synthetic")}}
+			input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("synthetic")}}
 			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(observation, wireRefs["damaged"], input.WithID(), nil)))
 			select {
 			case <-gate.entered:

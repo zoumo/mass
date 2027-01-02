@@ -328,6 +328,12 @@ func TestStandaloneCoreDispatchDuringShutdown(t *testing.T) {
 }
 
 func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
+	t.Run("core-only", func(t *testing.T) { testStandaloneCoreRestartAfterLostSettlement(t, false) })
+	t.Run("core-and-massd", func(t *testing.T) { testStandaloneCoreRestartAfterLostSettlement(t, true) })
+}
+
+func testStandaloneCoreRestartAfterLostSettlement(t *testing.T, restartMASS bool) {
+	t.Helper()
 	peer := newNativeSubmitPeer(t)
 	f, config, _, data, _, stopMASS := nativeProcessFixture(t, peer)
 	gate := t.TempDir()
@@ -335,30 +341,52 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	nativeID := peer.nativeID(t, router.SessionID)
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("external-mass-crash"))
 	first := peer.next(t, "turn/start")
-	require.Equal(t, peer.nativeID(t, router.SessionID), first.session)
+	require.Equal(t, nativeID, first.session)
 	decodeInternalBatch(t, first, receipt.EventID)
 	const original = "native output before Core settlement"
+	firstAccepted := time.Now()
 	first.answer <- nativeSubmitAnswer{workID: "before-crash", complete: true, final: original}
 	waitWorkGate(t, gate, stage)
 	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
 	requireBindingHistory(t, p, router.ID, original)
 	peer.quiet(t, 300*time.Millisecond)
 	p.Stop(t, true)
-	crashNativeMASS(t, peer, stopMASS)
-	mass, _ := configureNativeMASS(t, f, config, data)
-	requireUnconfirmedNativeSession(t, mass, router)
+	if restartMASS {
+		crashNativeMASS(t, peer, stopMASS)
+		mass, _ := configureNativeMASS(t, f, config, data)
+		requireUnconfirmedNativeSession(t, mass, router)
+		peer.mass = mass
+	}
 	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
 
 	p = f.Start()
 	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.ID, rebound.ID)
+	require.Equal(t, router.Generation, rebound.Generation)
 	require.Equal(t, router.SessionID, rebound.SessionID)
 	require.Equal(t, router.Namespace+"/"+router.Name, rebound.Namespace+"/"+rebound.Name)
-	require.True(t, rebound.PreviousOwnerUnknown)
+	require.Equal(t, nativeID, peer.nativeID(t, rebound.SessionID))
+	db := issueRecoveryDB(t, f)
+	if restartMASS {
+		require.True(t, rebound.PreviousOwnerUnknown)
+		second := peer.next(t, "turn/start")
+		require.Equal(t, nativeID, second.session)
+		decodeInternalBatch(t, second, receipt.EventID)
+		require.Equal(t, first.blocks, second.blocks)
+		rows := internalRows(t, f, "event_id=?", receipt.EventID)
+		require.Len(t, rows, 1)
+		require.Equal(t, "dispatching", rows[0].Status)
+		require.Empty(t, rows[0].SentAt, "a retry without a native response is not sent")
+		second.answer <- nativeSubmitAnswer{workID: "after-crash", complete: true}
+	}
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
-	requirePromptRetrySettlement(t, issueRecoveryDB(t, f), receipt.EventID, router)
+	promptID := requirePromptRetrySettlement(t, db, receipt.EventID, router)
+	if !restartMASS {
+		require.Less(t, time.Since(firstAccepted), 5*time.Minute, "Core-only retry must exercise the live MASS cache")
+	}
 	requireBindingHistory(t, p, rebound.ID, original)
 	peer.quiet(t, 300*time.Millisecond)
 	p.Stop(t, false)
@@ -368,10 +396,10 @@ func TestStandaloneCoreRestartAfterLostSettlement(t *testing.T) {
 	require.Equal(t, router.SessionID, rebound.SessionID)
 	require.Equal(t, router.Namespace+"/"+router.Name, rebound.Namespace+"/"+rebound.Name)
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
-	requirePromptRetrySettlement(t, issueRecoveryDB(t, f), receipt.EventID, router)
+	require.Equal(t, promptID, requirePromptRetrySettlement(t, db, receipt.EventID, router))
 	requireBindingHistory(t, p, rebound.ID, original)
 	peer.quiet(t, 400*time.Millisecond)
-	t.Log("Recovered the original native submission using the persisted MASS receipt without issuing a second native turn")
+	t.Logf("Settled retry of Prompt %s on %s generation %d (massd restarted: %t)", promptID, nativeID, router.Generation, restartMASS)
 }
 
 func requirePromptRetrySettlement(t *testing.T, db *sql.DB, eventID string, target sessionpkg.SessionBinding) string {

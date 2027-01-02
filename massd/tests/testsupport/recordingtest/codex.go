@@ -509,7 +509,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		h.diagnostic.report.Boundaries["sdk"] = "runtime_started"
 		h.diagnostic.phase("native-open")
 	}
-	input := (runtime.Input{Content: []events.ContentBlock{events.Text(c.prompt)}}).WithID()
+	input := (runtime.PromptInput{Content: []events.ContentBlock{events.Text(c.prompt)}}).WithID()
 	session, err := api.CreateSessionV7(h.ctx, resource.Session{
 		Metadata: resource.Metadata{Name: c.name, Namespace: "default"},
 		Spec:     resource.SessionSpec{RuntimeRef: "recording", SessionSpec: runtime.SessionSpec{Cwd: c.project, Config: c.sessionConfig}},
@@ -989,7 +989,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 	return session
 }
 
-func sendReplayPrompt(ctx context.Context, api *client.Client, session rpcwire.SessionV7, input runtime.Input) (rpcwire.PromptReceipt, error) {
+func sendReplayPrompt(ctx context.Context, api *client.Client, session rpcwire.SessionV7, input runtime.PromptInput) (rpcwire.PromptReceipt, error) {
 	ref := resource.SessionRef{Namespace: session.Metadata.Namespace, Name: session.Metadata.Name}
 	expected := rpcwire.PromptPrecondition{SessionID: session.Status.Agent.SessionID}
 	return api.SendPromptV7(ctx, ref, input, &expected)

@@ -153,8 +153,8 @@ func (d *behaviorDriver) startDaemon(name string) {
 	require.Equal(t, "running", rt.Status.State)
 }
 
-func behaviorInput(prompt string) runtime.Input {
-	return runtime.Input{Content: []events.ContentBlock{events.Text(prompt)}}
+func behaviorInput(prompt string) runtime.PromptInput {
+	return runtime.PromptInput{Content: []events.ContentBlock{events.Text(prompt)}}
 }
 
 func behaviorInstruction(reply string) string {
@@ -192,7 +192,7 @@ func (d *behaviorDriver) create(spec resource.SessionSpec, initial string) resou
 	return resource.SessionRef{Namespace: metadata.Namespace, Name: metadata.Name}
 }
 
-func (d *behaviorDriver) sent(receipt rpcwire.PromptReceipt, input runtime.Input) {
+func (d *behaviorDriver) sent(receipt rpcwire.PromptReceipt, input runtime.PromptInput) {
 	d.t.Helper()
 	require.NotEmpty(d.t, receipt.Submission)
 	require.Equal(d.t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
@@ -210,7 +210,7 @@ func (d *behaviorDriver) sent(receipt rpcwire.PromptReceipt, input runtime.Input
 	}
 }
 
-func (d *behaviorDriver) sendToSnapshot(session rpcwire.SessionV7, input runtime.Input) {
+func (d *behaviorDriver) sendToSnapshot(session rpcwire.SessionV7, input runtime.PromptInput) {
 	d.t.Helper()
 	receipt, err := sendReplayPrompt(d.ctx, d.api, session, input)
 	require.NoError(d.t, err)
@@ -332,7 +332,7 @@ func (d *behaviorDriver) setConfig(ref resource.SessionRef, id agent.ConfigID, v
 	}
 }
 
-func (d *behaviorDriver) resume(ref resource.SessionRef, spec resource.SessionSpec, options resource.SessionResumeV7, input runtime.Input) {
+func (d *behaviorDriver) resume(ref resource.SessionRef, spec resource.SessionSpec, options resource.SessionResumeV7, input runtime.PromptInput) {
 	d.t.Helper()
 	resumed, err := d.api.ResumeSessionV7(d.ctx, ref, options)
 	require.NoError(d.t, err)

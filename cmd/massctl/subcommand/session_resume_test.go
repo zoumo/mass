@@ -90,6 +90,31 @@ func TestResumeCLIPromptID(t *testing.T) {
 	}
 }
 
+func TestSessionLifecycleCLIRejectsLegacyPromptPurpose(t *testing.T) {
+	for _, command := range []struct{ action, target string }{{"create", "review"}, {"resume", "original"}} {
+		for _, purpose := range []string{"user", "internal", "command", "context"} {
+			t.Run(command.action+"/"+purpose, func(t *testing.T) {
+				var calls atomic.Int32
+				endpoint := newRPCService(t, "", func(call *rpcTestCall) {
+					calls.Add(1)
+					call.respond(json.RawMessage(readySession))
+				})
+				args := []string{"--url", endpoint, "-o", "json", "session", command.action, command.target, "--input-file=-"}
+				if command.action == "create" {
+					args = append(args, "--namespace=demo", "--runtime=agent", "--cwd=/work")
+				}
+				input := fmt.Sprintf(`{"purpose":%q,"content":[{"type":"text","text":"not public work"}]}`, purpose)
+				var out, stderr bytes.Buffer
+				code := subcommand.Run(t.Context(), args, strings.NewReader(input), &out, &stderr)
+				require.Equal(t, 2, code, stderr.String())
+				require.Contains(t, stderr.String(), "Invalid SessionInput")
+				require.Empty(t, out.String())
+				require.Zero(t, calls.Load(), "legacy input reached a business RPC")
+			})
+		}
+	}
+}
+
 func TestResumeCLISeparatesSnapshotAndPromptEvidence(t *testing.T) {
 	for _, test := range []struct{ name, receipt, reason string }{
 		{"missing", `{}`, "operation_unconfirmed"},

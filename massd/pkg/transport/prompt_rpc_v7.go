@@ -26,7 +26,7 @@ func (c *rpcConnection) preparePromptV7Call(raw *json.RawMessage) (rpcCall, erro
 	if err != nil {
 		return nil, err
 	}
-	input := runtime.Input{Content: params.Content, Purpose: agent.UserInputPurposeUser}
+	input := runtime.PromptInput{Content: params.Content}
 	if len(params.PromptID) != 0 {
 		id, err := decodeNonemptyString(params.PromptID)
 		if err != nil || !runtime.ValidInputID(id) {
@@ -34,7 +34,7 @@ func (c *rpcConnection) preparePromptV7Call(raw *json.RawMessage) (rpcCall, erro
 		}
 		input.InputID = id
 	}
-	if runtime.ValidateInput(input) != nil {
+	if input.Validate() != nil {
 		return nil, errInvalidRPCParams
 	}
 	var expected *resource.SessionPromptPrecondition

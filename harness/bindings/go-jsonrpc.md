@@ -20,9 +20,9 @@ generated:
 
 `Client.ListRuntimeModels(ctx, ref, refresh, out)` 调用 [模型目录方法](jsonrpc.md#v7-runtime-绑定)，将成功目录解入 `out`（可用 `*resource.RuntimeModelCatalog`），`refresh=false` 时省略该参数。目录不支持由业务结果状态表达，不自动重试。
 
-Go 调用者在开始请求前保留 `input := input.WithID()` 的结果或显式提供稳定 ID。丢回包后重新校验稳定名称与原生目标，再对相同目标重投同一 Prompt；没有只读输入证据方法。create 本身不承诺按输入 ID 幂等。
+两个 Go Prompt 方法使用 `runtime.PromptInput`，仅含内容与可选 ID，不接受来源。首次发送前保留 `input.WithID()` 的返回值或显式提供稳定 ID。丢回包后先核实已发生的效果、稳定名称与原生目标；没有只读输入证据方法。只有原 massd 进程仍保留匹配记录时，相同 ID 与内容的重试才去重；记录到期、被淘汰或进程重启后可能再次派发。create 本身不承诺按输入 ID 幂等。
 
-`Client.CreateSessionV7` 与 `Client.ResumeSessionV7` 返回 `jsonrpc.SessionV7` 快照，不发送输入。`resource.SessionRef.NativeID` 对应 wire 的原生 `sessionId`，内部 `SessionID` 不能作为 v7 引用。`Client.SendPromptFromSessionV7` 仅从同一 idle 快照选择永久名称与原生目标，并调用一次 `Client.SendPromptV7`。可靠重试在首发前保留 `input.WithID()` 的结果和原快照，第二步失败时只处理 Prompt。客户端同时返回错误与已有的 `PromptReceipt`，没有可靠证据时返回零值回执，不自动重发。
+`Client.CreateSessionV7` 与 `Client.ResumeSessionV7` 返回 `jsonrpc.SessionV7` 快照，不发送输入。`resource.SessionRef.NativeID` 对应 wire 的原生 `sessionId`，内部 `SessionID` 不能作为 v7 引用。`Client.SendPromptFromSessionV7` 仅从同一 idle 快照选择永久名称与原生目标，并调用一次 `Client.SendPromptV7`。第二步失败时只处理 Prompt，不重复生命周期操作。客户端同时返回错误与已有的 `PromptReceipt`，没有可靠证据时返回零值回执，不自动重发。
 
 Go Service 的创建和恢复只返回 `resource.Session`。Runtime 附着也没有输入或输入回执；驱动在独立 Prompt 路径校验与提交。历史账本仍可读取既有输入事实。
 

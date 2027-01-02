@@ -104,7 +104,7 @@ func (api *ticketResumeBoundary) ResumeSessionV7(ctx context.Context, ref resour
 	return api.API.ResumeSessionV7(ctx, ref, options)
 }
 
-func (api *ticketResumeBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.Input, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+func (api *ticketResumeBoundary) SendPromptV7(ctx context.Context, ref resource.SessionRef, input runtime.PromptInput, expected *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
 	if api.targeted(ref) {
 		found, err := api.API.GetSession(ref)
 		if err == nil && found.Status.State == events.Running {

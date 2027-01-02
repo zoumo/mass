@@ -440,7 +440,7 @@ func (f *fixture) turn(ctx context.Context, s session, job workload, turn string
 	}
 	rpcCtx, cancel := context.WithTimeout(ctx, f.cfg.RPCTimeout)
 	start := time.Now()
-	receipt, err := f.client.SendPromptV7(rpcCtx, s.ref, (runtime.Input{Content: []events.ContentBlock{events.Text(string(input))}}).WithID(), nil)
+	receipt, err := f.client.SendPromptV7(rpcCtx, s.ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text(string(input))}}).WithID(), nil)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("session/prompt: %w", err)

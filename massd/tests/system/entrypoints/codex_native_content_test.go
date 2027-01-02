@@ -14,7 +14,7 @@ import (
 func (s *entrypointSuite) TestCodexNativeUserContent() {
 	ref, opened, _ := s.open("codex", "native-content")
 	_, scan := s.observer(ref)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	var user events.SessionEvent
 	var answerID string
 	for scan.Scan() {

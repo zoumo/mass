@@ -393,7 +393,7 @@ func TestSharedResumeDoesNotDispatchPrompt(t *testing.T) {
 	require.Zero(t, calls.Load())
 	require.EqualValues(t, 1, driver.opens.Load())
 
-	refused := (runtime.Input{Content: []events.ContentBlock{events.Text("refused")}}).WithID()
+	refused := (runtime.PromptInput{Content: []events.ContentBlock{events.Text("refused")}}).WithID()
 	receipt, err := svc.SendPromptV7(ctx, ref, refused, nil)
 	require.Equal(t, agent.InputNotApplied, receipt.Result)
 	require.Equal(t, new(false), receipt.Acceptance.NativeAccepted)
@@ -401,7 +401,7 @@ func TestSharedResumeDoesNotDispatchPrompt(t *testing.T) {
 	require.EqualValues(t, 1, calls.Load(), "retry replayed a settled prompt")
 	require.Equal(t, receipt, replayed)
 	require.Equal(t, err, retryErr)
-	accepted, err := svc.SendPromptV7(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("accepted")}}, nil)
+	accepted, err := svc.SendPromptV7(ctx, ref, runtime.PromptInput{Content: []events.ContentBlock{events.Text("accepted")}}, nil)
 	require.NoError(t, err)
 	require.Equal(t, "accepted", accepted.Submission)
 	require.EqualValues(t, 1, driver.opens.Load())

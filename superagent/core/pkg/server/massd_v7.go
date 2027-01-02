@@ -127,7 +127,7 @@ func (c *coreMASS) ListRuntimes(ctx context.Context, query resource.RuntimeQuery
 	}
 }
 
-func (c *coreMASS) prompt(ctx context.Context, snapshot resource.Session, input runtime.Input) (rpcwire.PromptReceipt, error) {
+func (c *coreMASS) prompt(ctx context.Context, snapshot resource.Session, input runtime.PromptInput) (rpcwire.PromptReceipt, error) {
 	ref := resource.SessionRef{Namespace: snapshot.Metadata.Namespace, Name: snapshot.Metadata.Name}
 	if snapshot.Status.NativeID == "" || snapshot.Spec.RuntimeRef == "" {
 		return rpcwire.PromptReceipt{}, runtime.FailedPrecondition("Session native target is unconfirmed")

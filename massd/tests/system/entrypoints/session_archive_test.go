@@ -26,7 +26,7 @@ func (s *entrypointSuite) TestArchiveWhileRunning() {
 	s.False(created.Spec.Archived)
 	named := resource.SessionRef{Namespace: created.Metadata.Namespace, Name: created.Metadata.Name}
 
-	input := runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}
+	input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}
 	pending := sendDaemonPrompt(t, c, ref, input)
 	call := peer.Next(t)
 	s.Require().Equal("turn/start", call.Method)
@@ -174,7 +174,7 @@ func (s *entrypointSuite) TestClaudeArchiveResume() {
 	s.call("session.resume", workflowParams{Session: ref}, &resumed)
 	s.Require().Equal(ref.NativeID, resumed.Status.Agent.SessionID)
 	var receipt rpcwire.PromptReceipt
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("first")}}}, &receipt)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("first")}}}, &receipt)
 	s.Require().NotEmpty(receipt.Submission)
 	s.Require().Eventually(func() bool {
 		data, err := os.ReadFile(evidence)

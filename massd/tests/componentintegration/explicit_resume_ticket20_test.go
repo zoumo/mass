@@ -201,7 +201,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			got, err := c.ResumeSessionV7(fixture.Context(t), wireRef, resource.SessionResumeV7{})
 			require.NoError(t, err)
 			require.Equal(t, wireRef.NativeID, got.Status.Agent.SessionID)
-			receipt, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}).WithID(), nil)
+			receipt, err := c.SendPromptV7(fixture.Context(t), wireRef, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("new resume input")}}).WithID(), nil)
 			require.NoError(t, err)
 			require.NotEmpty(t, receipt.Submission)
 			require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
@@ -466,7 +466,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			receipt := readCLIPromptReceipt(t, stderr.String())
 			before := ticket20Wait(t, f, 2)
 			require.Equal(t, events.Text("new explicit input"), before.Events[1].Payload().(events.AgentMessage).Content[0])
-			var original runtime.Input
+			var original runtime.PromptInput
 			require.NoError(t, json.Unmarshal([]byte(input), &original))
 			original.InputID = receipt.PromptID
 			retry := fixture.NewRPCClient(t, server.URL, "")
@@ -511,7 +511,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			c := fixture.NewRPCClient(t, server2.URL, "")
 			wireRef := resource.SessionRef{NativeID: f.nativeID}
 			require.NoError(t, fixture.DiscardResult(c.ResumeSessionV7(fixture.Context(t), wireRef, resource.SessionResumeV7{})))
-			receipt, err = c.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}).WithID(), nil)
+			receipt, err = c.SendPromptV7(fixture.Context(t), wireRef, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("second opt-in")}}).WithID(), nil)
 			require.NoError(t, err)
 			require.NotEmpty(t, receipt.PromptID)
 			ticket20Wait(t, f, 4)

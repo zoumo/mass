@@ -107,7 +107,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session/handoff` | sessionRef、target | session、warnings? |
 | `session/close` | sessionRef、precondition? | Session |
 | `session/archive` | sessionRef、force? | Session |
-| `session/prompt` | sessionRef、promptId?、purpose?、content、precondition? | PromptReceipt |
+| `session/prompt` | sessionRef、promptId?、content、precondition? | PromptReceipt |
 | `session/inject` | sessionRef、content | InjectReceipt |
 | `session/answer` | sessionRef、interaction、answer | AnswerReceipt |
 | `session/cancel` | sessionRef | CancelReceipt |

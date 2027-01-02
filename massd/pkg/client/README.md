@@ -12,7 +12,7 @@ Set `client.Options.SocketPath` to dial an explicitly configured [local Unix soc
 
 An explicit clean `subscription/closed` notification yields `io.EOF`. An unexpected disconnect or queue overflow yields an error. Reconnect explicitly and query history if you need events from the gap. A connection failure or expired request context ends your wait. Reconcile an unknown side effect before repeating the call. The [WebSocket contract](../../../harness/bindings/websocket.md#连接与订阅隔离) defines isolation and closure behavior.
 
-Before sending input, keep the value returned by `Input.WithID()` or set a stable `InputID` yourself. `SendPromptV7` can ask the server to allocate one, but an ID-less request cannot be retried as the same attempt. If the response is lost, verify the same target and retry with the exact prepared input. Creating the Session itself is not idempotent by input ID.
+Both Prompt methods take `runtime.PromptInput`, which has content and an optional ID, not a source selector. Keep the value returned by `PromptInput.WithID()` or supply a stable `InputID`. An ID-less request cannot be retried as the same attempt. If a response is lost, verify the target and reconcile the outcome before retrying the exact prepared input. Reusing the ID deduplicates only while the original massd process retains the matching record; expiry, eviction or restart can permit another dispatch. Creating the Session itself is not idempotent by input ID.
 
 ## Address, open, and switch Sessions
 

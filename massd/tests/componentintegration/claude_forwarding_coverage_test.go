@@ -122,7 +122,7 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, page.Events)
 	var receipt rpcwire.PromptReceipt
-	require.NoError(t, fixture.SaveResult(&receipt)(client.SendPromptV7(fixture.Context(t), wireRef, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
+	require.NoError(t, fixture.SaveResult(&receipt)(client.SendPromptV7(fixture.Context(t), wireRef, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
 	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 	answered := false
 	for {

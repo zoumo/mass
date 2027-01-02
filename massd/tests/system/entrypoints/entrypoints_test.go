@@ -319,7 +319,7 @@ func (s *entrypointSuite) nativeSessionID(ref resource.SessionRef) string {
 func (s *entrypointSuite) runWork(ref resource.SessionRef, text string, question bool) []events.SessionEvent {
 	_, scan := s.observer(ref)
 	var receipt rpcwire.PromptReceipt
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
 	s.NotEmpty(receipt.Submission)
 	return s.readWork(ref, text, question, scan)
 }
@@ -417,7 +417,7 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp, syste
 		// Unsupported input after settlement still rejects before dispatch. Actual
 		// repeated text input uses the dedicated continuity peer below this suite.
 		audio := events.ContentBlock{Audio: &events.ContentBlockAudio{Data: "AA==", MIMEType: "audio/wav"}}
-		e = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{audio}}}, nil)
+		e = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{audio}}}, nil)
 		var public *transport.Error
 		s.Require().ErrorAs(e, &public)
 		s.Equal("unsupported", public.Code)
@@ -466,7 +466,7 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp, syste
 		s.call("runtime.start", workflowParams{Name: "agent"}, nil)
 	}
 	var resumed rpcwire.SessionV7
-	resumeInput := runtime.Input{}
+	resumeInput := runtime.PromptInput{}
 	if kind == "claude" && !s.coldRuntime {
 		resumeInput.Content = []events.ContentBlock{events.Text("continue")}
 	}
@@ -484,7 +484,7 @@ func (s *entrypointSuite) basic(kind string, catchUp fixture.CodexCatchUp, syste
 		s.runWork(ref, "continue", false)
 	} else {
 		if kind == "codex" {
-			s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}}, nil)
+			s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("continue")}}}, nil)
 		}
 		live := s.readWork(ref, "continue", false, scan)
 		if kind == "codex" {
@@ -575,7 +575,7 @@ func (s *entrypointSuite) TestClaudeQuestion() { s.question("claude") }
 func (s *entrypointSuite) cancel(kind string) {
 	ref, _, _ := s.open(kind, "cancel")
 	_, scan := s.observer(ref)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	for scan.Scan() {
 		var observed rpcwire.ObservedEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &observed))
@@ -728,7 +728,7 @@ func (s *entrypointSuite) TestDualAgentDirectory() {
 
 func (s *entrypointSuite) unsupportedMedia(kind string) {
 	ref, _, _ := s.open(kind, "basic")
-	var input runtime.Input
+	var input runtime.PromptInput
 	err := json.Unmarshal([]byte(`{"content":[{"type":"resource_link","uri":"https://example.test/archive.zip","name":"archive.zip","mimeType":"application/zip"}]}`), &input)
 	s.Require().NoError(err)
 	_, err = fixture.NewRPCClient(s.T(), s.url, "").SendPromptV7(fixture.Context(s.T()), ref, input.WithID(), nil)

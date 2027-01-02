@@ -169,7 +169,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			created, _, err := fixture.CreateThenPrompt(ctx, client, resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: "original"},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}},
-			}, runtime.Input{Content: []events.ContentBlock{events.Text("original durable fact")}})
+			}, runtime.PromptInput{Content: []events.ContentBlock{events.Text("original durable fact")}})
 			require.NoError(t, err)
 			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {

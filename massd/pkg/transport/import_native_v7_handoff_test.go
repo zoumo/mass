@@ -180,7 +180,7 @@ func TestImportNativeV7ClaudeHandoffAfterRestart(t *testing.T) {
 		result, err := client.HandoffSessionV7(t.Context(), ref, resource.SessionHandoffTarget{RuntimeRef: "dest"})
 		require.NoError(t, err)
 		require.Empty(t, target.sent)
-		_, err = client.SendPromptFromSessionV7(t.Context(), result.Session, runtime.Input{Content: []agent.ContentBlock{events.Text("New question")}})
+		_, err = client.SendPromptFromSessionV7(t.Context(), result.Session, runtime.PromptInput{Content: []agent.ContentBlock{events.Text("New question")}})
 		require.NoError(t, err)
 		offered := <-target.sent
 		require.Equal(t, result.Session.Status.Agent.SessionID, offered.nativeID)
