@@ -172,7 +172,7 @@ func TestSessionV7CLISequencesLifecycleAndPrompt(t *testing.T) {
 			if scenario.prompt && !scenario.changed {
 				prompt := <-requests
 				require.Equal(t, "session/prompt", prompt.Method)
-				require.JSONEq(t, `{"sessionRef":{"namespace":"demo","name":"review"},"promptId":"fixed","content":[{"type":"text","text":"hello"}],"precondition":{"namespace":"demo","name":"review","agent":{"runtimeRef":{"name":"agent"},"sessionId":"original"}}}`, string(prompt.Params))
+				require.JSONEq(t, `{"sessionRef":{"namespace":"demo","name":"review"},"promptId":"fixed","content":[{"type":"text","text":"hello"}],"precondition":{"sessionId":"original"}}`, string(prompt.Params))
 			}
 		})
 	}

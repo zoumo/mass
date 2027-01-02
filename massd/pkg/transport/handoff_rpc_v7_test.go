@@ -171,9 +171,9 @@ func handoffV7Switch(t *testing.T, socket *websocket.Conn, ref, target string) r
 	return result
 }
 
-func handoffV7Prompt(t *testing.T, socket *websocket.Conn, id, purpose, text string) promptV7TestReply {
+func handoffV7Prompt(t *testing.T, socket *websocket.Conn, id, text string) promptV7TestReply {
 	t.Helper()
-	params := fmt.Sprintf(`{%s,"promptId":%q,"purpose":%q,"content":[{"type":"text","text":%q}]}`, handoffV7Named, id, purpose, text)
+	params := fmt.Sprintf(`{%s,"promptId":%q,"content":[{"type":"text","text":%q}]}`, handoffV7Named, id, text)
 	return callPromptV7Test(t, socket, "session/prompt", params)
 }
 
@@ -265,30 +265,36 @@ func requireWarningCode(t *testing.T, warnings []resource.SessionWarning) string
 }
 
 func TestHandoffV7ContextOnEligiblePrompt(t *testing.T) {
-	socket, _, _, history, source, target := openHandoffV7Fixture(t, "sqlite")
+	socket, svc, _, history, source, target := openHandoffV7Fixture(t, "sqlite")
 	handoffV7Snapshot(t, callPromptV7Test(t, socket, "session/create", sessionV7CreateParams("review", "source")))
 	const protectedText = "fixture-sensitive"
-	for _, seed := range []struct{ id, purpose, text string }{
-		{"goal", "user", "Continue migration with a small diff"},
-		{"private", "internal", "Unshareable internal task"},
-		{"command", "user", "/local command"},
-		{"credential", "user", "password=" + protectedText},
+	internal := func(id, text string) {
+		t.Helper()
+		receipt, err := svc.SendPrompt(t.Context(), resource.SessionRef{Namespace: "demo", Name: "review"}, runtime.Input{
+			InputID: id, Purpose: agent.UserInputPurposeInternal, Content: []events.ContentBlock{events.Text(text)},
+		})
+		require.NoError(t, err)
+		require.Equal(t, id, receipt.InputID)
+	}
+	for _, seed := range []struct{ id, text string }{
+		{"goal", "Continue migration with a small diff"},
+		{"command", "/local command"},
+		{"credential", "password=" + protectedText},
 	} {
-		promptV7Success(t, handoffV7Prompt(t, socket, seed.id, seed.purpose, seed.text), seed.id)
+		promptV7Success(t, handoffV7Prompt(t, socket, seed.id, seed.text), seed.id)
 		<-source.sent
 	}
+	internal("private", "Unshareable internal task")
+	<-source.sent
 	result := handoffV7Switch(t, socket, handoffV7Named, "target")
 	require.Empty(t, result.Warnings)
 	require.Empty(t, target.sent)
-	for _, ignored := range []struct{ id, purpose, text string }{
-		{"ignored", "internal", "Internal update"},
-		{"tool-command", "user", "/help"},
-	} {
-		promptV7Success(t, handoffV7Prompt(t, socket, ignored.id, ignored.purpose, ignored.text), ignored.id)
-		require.Equal(t, ignored.text, (<-target.sent).input.Content[0].Text.Text)
-	}
+	internal("ignored", "Internal update")
+	require.Equal(t, "Internal update", (<-target.sent).input.Content[0].Text.Text)
+	promptV7Success(t, handoffV7Prompt(t, socket, "tool-command", "/help"), "tool-command")
+	require.Equal(t, "/help", (<-target.sent).input.Content[0].Text.Text)
 	for _, id := range []string{"not-sent", "rejected", "unknown"} {
-		first := handoffV7Prompt(t, socket, id, "user", "New question")
+		first := handoffV7Prompt(t, socket, id, "New question")
 		require.NotNil(t, first.Error)
 		offered := <-target.sent
 		require.Equal(t, "second-1", offered.nativeID)
@@ -297,7 +303,7 @@ func TestHandoffV7ContextOnEligiblePrompt(t *testing.T) {
 		require.NotContains(t, offered.input.Content[0].Text.Text, "Unshareable internal task")
 		require.NotContains(t, offered.input.Content[0].Text.Text, "/local command")
 		require.NotContains(t, offered.input.Content[0].Text.Text, protectedText)
-		retry := handoffV7Prompt(t, socket, id, "user", "New question")
+		retry := handoffV7Prompt(t, socket, id, "New question")
 		require.NotNil(t, retry.Error)
 		require.Empty(t, target.sent)
 		if id == "not-sent" || id == "unknown" {
@@ -308,7 +314,7 @@ func TestHandoffV7ContextOnEligiblePrompt(t *testing.T) {
 			require.Empty(t, target.sent)
 		}
 	}
-	promptV7Success(t, handoffV7Prompt(t, socket, "plain", "user", "No repeated context"), "plain")
+	promptV7Success(t, handoffV7Prompt(t, socket, "plain", "No repeated context"), "plain")
 	require.Equal(t, "No repeated context", (<-target.sent).input.Content[0].Text.Text)
 
 	history.fail.Store(true)
@@ -316,16 +322,16 @@ func TestHandoffV7ContextOnEligiblePrompt(t *testing.T) {
 	require.Equal(t, resource.SessionWarningHistoryUnavailable, requireWarningCode(t, switched.Warnings))
 	require.Empty(t, source.sent)
 	history.fail.Store(false)
-	promptV7Success(t, handoffV7Prompt(t, socket, "no-window", "user", "Use only my question"), "no-window")
+	promptV7Success(t, handoffV7Prompt(t, socket, "no-window", "Use only my question"), "no-window")
 	require.Equal(t, "Use only my question", (<-source.sent).input.Content[0].Text.Text)
 	unused := handoffV7Switch(t, socket, handoffV7Named, "target")
 	require.Empty(t, unused.Warnings)
 	fresh := handoffV7Switch(t, socket, handoffV7Named, "source")
 	require.Empty(t, fresh.Warnings)
 	require.Empty(t, target.sent)
-	require.NotNil(t, handoffV7Prompt(t, socket, "unknown", "user", "New question").Error)
+	require.NotNil(t, handoffV7Prompt(t, socket, "unknown", "New question").Error)
 	require.Empty(t, source.sent)
-	promptV7Success(t, handoffV7Prompt(t, socket, "fresh-window", "user", "Continue from here"), "fresh-window")
+	promptV7Success(t, handoffV7Prompt(t, socket, "fresh-window", "Continue from here"), "fresh-window")
 	require.Contains(t, (<-source.sent).input.Content[0].Text.Text, "Use only my question")
 }
 
@@ -369,9 +375,7 @@ func TestHandoffV7FencesConcurrentPromptAndOldEvents(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ref := resource.SessionRef{Namespace: "demo", Name: "review"}
-	expected := &resource.SessionPromptPrecondition{
-		Namespace: ref.Namespace, Name: ref.Name, RuntimeRef: "source", NativeID: created.Status.Agent.SessionID,
-	}
+	expected := &resource.SessionPromptPrecondition{NativeID: created.Status.Agent.SessionID}
 	done := make(chan error, 1)
 	go func() {
 		_, err := svc.SendPromptV7(ctx, ref, runtime.Input{
@@ -388,7 +392,7 @@ func TestHandoffV7FencesConcurrentPromptAndOldEvents(t *testing.T) {
 	switched := handoffV7Switch(t, socket, handoffV7Named, "source")
 	require.Equal(t, "first-2", switched.Session.Status.Agent.SessionID)
 	require.Equal(t, resource.SessionWarningSourceCleanupUnconfirmed, requireWarningCode(t, switched.Warnings))
-	stale := callPromptV7Test(t, socket, "session/prompt", `{`+handoffV7Named+`,"promptId":"stale","content":[{"type":"text","text":"Do not retarget"}],"precondition":{"namespace":"demo","name":"review","agent":{"runtimeRef":{"name":"source"},"sessionId":"first-1"}}}`)
+	stale := callPromptV7Test(t, socket, "session/prompt", `{`+handoffV7Named+`,"promptId":"stale","content":[{"type":"text","text":"Do not retarget"}],"precondition":{"sessionId":"first-1"}}`)
 	promptV7Failure(t, stale, "conflict", "prompt_precondition_failed", "stale", rpcwire.DispatchEvidence{
 		Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown,
 	})
@@ -425,7 +429,7 @@ func TestHandoffV7FencesConcurrentPromptAndOldEvents(t *testing.T) {
 	current := handoffV7Snapshot(t, callPromptV7Test(t, socket, "session/get", "{"+handoffV7Named+"}"))
 	require.Equal(t, switched.Session.Status.Agent, current.Status.Agent)
 	require.Equal(t, events.Idle, current.Status.State)
-	promptV7Success(t, handoffV7Prompt(t, socket, "fresh", "user", "New route"), "fresh")
+	promptV7Success(t, handoffV7Prompt(t, socket, "fresh", "New route"), "fresh")
 	require.Equal(t, "first-2", (<-source.sent).nativeID)
 	newEvent, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), ItemID: "new-answer", Namespace: "demo", SessionName: "review", SessionID: "first-2", Time: time.Now(),

@@ -49,7 +49,7 @@ func projectClaudeUser(session resource.Session, history *dialogueHistory, event
 			row.Kind != agent.DialogueUserKindHuman && row.Kind != agent.DialogueUserKindUnverified {
 			return nil, nil
 		}
-		entry := history.inputs[inputID]
+		entry := history.inputs[attempt]
 		if row.Root != entry.NativeID || entry.Request.InputID != inputID || entry.Request.AttemptID != attempt ||
 			entry.Result != nil && entry.Result.Acceptance.Sent != nil && !*entry.Result.Acceptance.Sent ||
 			entry.WireDigest == "" || entry.WireDigest != dialogueContentDigest(row.Content) {

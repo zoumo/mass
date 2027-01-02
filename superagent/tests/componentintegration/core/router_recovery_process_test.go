@@ -402,10 +402,7 @@ func testRouterReplacementBeforeReady(t *testing.T, loseReceipt bool) {
 			require.NoError(t, json.Unmarshal(exchange.params, &request))
 			require.NoError(t, json.Unmarshal(exchange.response, &response))
 			require.Equal(t, replacementRef, request.Ref)
-			require.Equal(t, rpcwire.PromptPrecondition{
-				Namespace: replacement.Namespace, Name: replacement.Name,
-				Agent: rpcwire.SessionAgentV7{RuntimeRef: rpcwire.RuntimeRef{Name: replacement.RuntimeRef}, SessionID: replacement.SessionID},
-			}, request.Precondition)
+			require.Equal(t, rpcwire.PromptPrecondition{SessionID: replacement.SessionID}, request.Precondition)
 			require.Contains(t, string(exchange.params), waiting.EventID)
 			require.Empty(t, response.Error)
 			require.NotNil(t, response.Result)

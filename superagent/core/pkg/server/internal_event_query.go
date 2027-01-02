@@ -12,13 +12,14 @@ import (
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 // Expansion choices belong to delivery. Public reads retain order and duplicates.
 const publicEventRefs = `(SELECT json_group_array(json_object('kind',value->>'$.kind','id',value->>'$.id'))
  FROM json_each(refs))`
 
-// Project only collaboration facts. Neither query reads internal_info.
+// Project only collaboration facts, without trusted diagnostics or summaries.
 const agentEventColumns = `seq,json_object('seq',seq,'event_id',event_id,'kind',kind,'created_at',created_at,
  'sender_kind',sender_kind,'sender_id',sender_id,'receiver_kind',receiver_kind,'receiver_id',receiver_id,
  'content',json(content),'refs',` + publicEventRefs + `,'requires_delivery',json(CASE WHEN requires_delivery THEN 'true' ELSE 'false' END),
@@ -111,6 +112,27 @@ func (s *Store) queryEvents(ctx context.Context, b sessionpkg.SessionBinding, id
 		}
 		if err != nil {
 			return nil, storageError()
+		}
+		if replacement && id == handoffEventID(current) {
+			var summary sql.NullString
+			if err := tx.QueryRowContext(ctx, `SELECT internal_info->>'$.replacementSummary' FROM internal_events
+ WHERE event_id=? AND kind=? AND receiver_kind=? AND receiver_id=?`,
+				id, sessionHandoffKind, participant.Kind, participant.ID).Scan(&summary); err != nil {
+				return nil, storageError()
+			}
+			if !summary.Valid || !fitsReplacementPrompt(summary.String) {
+				return nil, model.Problem("unavailable", "replacement summary is not ready")
+			}
+			var event map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &event); err != nil {
+				return nil, storageError()
+			}
+			content, err := json.Marshal(ticketpkg.Markdown(summary.String))
+			if err != nil {
+				return nil, storageError()
+			}
+			event["content"] = content
+			return event, nil
 		}
 		if s.telemetry.tracesEnabled {
 			addTraceLinks(ctx, internalEnqueue.links(ctx, tx, nil, id, 0))

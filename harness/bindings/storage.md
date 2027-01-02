@@ -58,7 +58,7 @@ SQLite 后端正常打开要求权威标记与数据库均为格式 6，并校�
 
 SQLite 的 `event` 表以 `(session_id, type, item_id)` 唯一定位条目，`position` 固定为首次出现的 WAL 位置，`latest_position` 标识当前完整事件的 WAL 位置。`sync_progress` 保存已消费的 WAL 位置和对应 eventId，与条目更新在同一事务提交。历史游标使用稳定位置，重建后仍然有效。追加与增量同步失败、重建和只读打开的保证见 [EventStore](../modules/eventstore/design.md#打开重建与只读)，业务发布见[会话历史](../modules/service/history.md#提交与发布)。
 
-私有 `input.intent` 记录仅追加到 S 的 WAL，与公共事件同序、不同 eventId；保存 SDK 请求、原生目标、配置代次以及可选的回执、补录事实和稳定失败分类。SQL 消费私有位置但不创建公共行，也不把私有 eventId 作为公共同步水位。
+旧私有 `input.intent` 仍可解码、投影原有用户历史和识别旧交接记录，但不产生新记录，也不从 WAL 或旧 `inputJournalHead` 恢复 Prompt 去重。新记录只保存独立历史事实：`dialogue.correlation` 保存去除原生包装所需的尝试关联及原话；`dialogue.submission` 暂存已证实写出的用户历史投影，以便按事件顺序发布或在崩溃后按同一事件 ID 补录，不保存回执；没有 SDK 补录时，`handoff.user` 保留可供交接筛选的已写出原话，不保存 Prompt ID 或回执。SQL 消费私有位置但不创建公共行，也不把私有 eventId 作为公共同步水位。私有记录不能作 Prompt 重试证据。
 
 编码失败须报错，不静默丢字段，不额外限制容量或隐式转换格式。除启动状态校正外，存储不自动迁移数据。
 

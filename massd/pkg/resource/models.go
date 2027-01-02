@@ -271,10 +271,7 @@ type SessionClosePrecondition struct {
 }
 
 type SessionPromptPrecondition struct {
-	Namespace  string
-	Name       string
-	RuntimeRef string
-	NativeID   string
+	NativeID string
 }
 
 type RuntimeQuery struct {

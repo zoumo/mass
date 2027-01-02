@@ -133,8 +133,7 @@ func (c *coreMASS) prompt(ctx context.Context, snapshot resource.Session, input 
 		return rpcwire.PromptReceipt{}, runtime.FailedPrecondition("Session native target is unconfirmed")
 	}
 	receipt, err := c.SendPromptV7(ctx, ref, input, &rpcwire.PromptPrecondition{
-		Namespace: ref.Namespace, Name: ref.Name,
-		Agent: rpcwire.SessionAgentV7{RuntimeRef: rpcwire.RuntimeRef{Name: snapshot.Spec.RuntimeRef}, SessionID: snapshot.Status.NativeID},
+		SessionID: snapshot.Status.NativeID,
 	})
 	if err == nil && !confirmedPromptSend(input.InputID, receipt) {
 		err = &runtime.OperationError{Code: "outcome_unknown", Reason: promptSendUnconfirmed, Message: "Prompt delivery could not be confirmed"}

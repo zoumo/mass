@@ -146,9 +146,9 @@ Session 的 `spec.runtimeRef` 与 `status.agent.runtimeRef` 为 `{name}`。当�
 
 ## v7 独立 Prompt
 
-[PromptMethods](jsonrpc-session-v7.tsp) 的 `session/prompt` 直接接收 `{sessionRef, content, promptId?, purpose?, precondition?}`。只接受上节的两种互斥引用；不接受 v6 的 `session` 或 `input` 包装。内容为非空有序内容块数组。省略 `promptId` 时分配新 ID；显式 ID 必须满足 `[A-Za-z0-9_-]{1,128}`。省略 `purpose` 时为 `user`；显式值须为 `user`、`internal`、`command` 或 `context`。固定参数及前置条件不接受显式 null、空值、未知键或大小写变体；无效 wire 形状在准入前返回 Invalid params。
+[PromptMethods](jsonrpc-session-v7.tsp) 的 `session/prompt` 直接接收 `{sessionRef, content, promptId?, precondition?}`，提交普通工作输入。只接受上节的两种互斥引用；不接受旧 `purpose`、`session` 或 `input`。内容为非空有序内容块数组。省略 `promptId` 时分配新 ID；显式 ID 必须满足 `[A-Za-z0-9_-]{1,128}`。固定参数及前置条件不接受显式 null、空值、未知键或大小写变体；无效 wire 形状在准入前返回 Invalid params。
 
-`precondition` 从同一快照取得，提供时须完整包含 `{namespace, name, agent: {runtimeRef: {name}, sessionId}}`。两种寻址形式都先解析 Session，再同时核对永久名称和当前原生目标；前置条件不是备用引用。值不匹配时返回 `conflict/prompt_precondition_failed`。省略前置条件时仍固定本次解析的路由，不能转投并发换入的目标。
+`precondition` 若提供，只含非空 `{sessionId}`，核对解析出来的 Session 的当前原生 ID；前置条件不是备用引用，不含 `resourceVersion` 或其他键。两步调用须从同一快照取永久名称作为 `sessionRef`，取 `status.agent.sessionId` 作为前置条件，避免旧原生 ID 释放后被另名导入而错投。值不匹配时返回 `conflict/prompt_precondition_failed`。有无前置条件都固定本次解析的路由，不能转投并发换入的目标。
 
 成功直接返回 `result: {promptId, evidence, submission?}`。已取得回执的确定失败或结果未知走 `error.data: {code, reason, message, receipt}`，其中 `receipt` 与成功结构相同。回执不含 outcome、result、内嵌 error 或 nativeRecorded。仅保留已知的原生提交 ID，未知时省略。
 

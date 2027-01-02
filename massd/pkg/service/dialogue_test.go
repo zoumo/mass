@@ -21,7 +21,15 @@ import (
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
-func TestPromptV7RetainsObservedEvidenceWhenResultCannotCommit(t *testing.T) {
+func (s *Service) writeInputJournal(session resource.Session, entry events.InputJournal) (string, error) {
+	base := dialogueBase(session, uuid.NewString(), entry.Request.InputID)
+	if entry.Submitted != nil {
+		base.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: entry.NativeID}
+	}
+	return base.EventID, s.commitDialogueFact(base, entry)
+}
+
+func TestPromptV7RetainsObservedEvidenceWhenHistoryCannotCommit(t *testing.T) {
 	history, err := eventfile.Open(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, history.Close()) })
@@ -32,7 +40,7 @@ func TestPromptV7RetainsObservedEvidenceWhenResultCannotCommit(t *testing.T) {
 	})
 	resultFailure := errors.New("fixture result commit failure")
 	svc := NewWithOptions(meta, retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
-		if journal, ok := batch[0].Payload().(events.InputJournal); ok && journal.Result != nil {
+		if _, ok := batch[0].Payload().(events.HandoffUser); ok {
 			return nil, resultFailure
 		}
 		return history.Append(id, batch)
@@ -40,22 +48,26 @@ func TestPromptV7RetainsObservedEvidenceWhenResultCannotCommit(t *testing.T) {
 	var dispatches int
 	active := &lane{
 		session: session, ledger: &dialogueState{}, queue: newDeliveryQueue(4),
-		binding: &sessionBinding{Session: dialogueSubmitter{sent: func(agent.UserSubmitRequest) { dispatches++ }}},
+		binding: &sessionBinding{Session: dialogueOverloadSubmitter{dialogueSubmitter: dialogueSubmitter{sent: func(agent.UserSubmitRequest) { dispatches++ }}, withoutFact: true}},
 	}
 	input := runtime.Input{InputID: "observed", Purpose: agent.UserInputPurposeUser, Content: []agent.ContentBlock{events.Text("review")}}
+	key, pending, _, err := svc.prompts.begin(session, input, time.Now())
+	require.NoError(t, err)
+	require.True(t, pending)
 	receipt, err := svc.submitDialogue(t.Context(), active, session, input)
-	require.ErrorContains(t, err, "input_result_not_committed")
+	require.ErrorContains(t, err, "input_history_not_committed")
+	svc.prompts.finish(key, receipt, err, time.Now())
 	require.Equal(t, "observed", receipt.InputID)
 	require.Equal(t, new(true), receipt.Acceptance.Sent)
 
 	replay, err := svc.SendPromptV7(t.Context(), resource.SessionRef{NativeID: "native"}, input, nil)
-	require.ErrorContains(t, err, "input_unverified")
+	require.ErrorContains(t, err, "input_history_not_committed")
 	require.Equal(t, "observed", replay.InputID)
-	require.Nil(t, replay.Acceptance.Sent, "an intent alone does not carry the observed result")
+	require.Equal(t, new(true), replay.Acceptance.Sent, "history failure must not erase the observed result")
 	require.Equal(t, 1, dispatches)
 }
 
-func TestPromptRetryWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
+func TestPromptRetryIgnoresLegacyIntentAndDoesNotOpenNativeSession(t *testing.T) {
 	release := make(chan struct{})
 	close(release)
 	driver := &plainResumeDriver{
@@ -88,14 +100,14 @@ func TestPromptRetryWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
 	require.Zero(t, driver.opens.Load())
 	var problem *runtime.OperationError
 	require.ErrorAs(t, err, &problem)
-	require.Equal(t, "input_unverified", problem.Reason)
+	require.Equal(t, "session_resume_required", problem.Reason)
 	require.Equal(t, input.InputID, result.InputID)
 	_, err = svc.ResumeSession(ctx, ref)
 	require.Error(t, err)
 	require.EqualValues(t, 1, driver.opens.Load(), "resume must not consult a previous prompt receipt")
 }
 
-func TestInputJournalRejectsRestoredEventPrefix(t *testing.T) {
+func TestPromptDoesNotTreatOldEventPrefixAsDeduplicationLedger(t *testing.T) {
 	for _, backendName := range []string{"file", "sqlite"} {
 		for _, snapshot := range []string{"empty", "short", "unused"} {
 			t.Run(backendName+"/"+snapshot, func(t *testing.T) {
@@ -143,12 +155,12 @@ func TestInputJournalRejectsRestoredEventPrefix(t *testing.T) {
 				session, err = restarted.GetSession(resource.SessionRef{SessionID: dialogueCrashID})
 				require.NoError(t, err)
 				_, err = restarted.submitDialogue(t.Context(), attach(session), session, input)
-				require.Equal(t, 1, writes, "reopening an older EventStore must not turn a previously sent ID into a new request")
+				require.NoError(t, err)
+				require.NoError(t, restarted.Prepare(t.Context()))
 				if snapshot == "unused" {
-					require.NoError(t, err)
+					require.Equal(t, 1, writes)
 				} else {
-					require.Error(t, err)
-					require.Error(t, restarted.Prepare(t.Context()))
+					require.Equal(t, 2, writes)
 				}
 			})
 		}
@@ -188,11 +200,8 @@ func TestNativeDialogueUsesOccurrenceNotTextOrClaimedClientID(t *testing.T) {
 	require.Equal(t, agent.DialogueUserKindUnverified, remote.Payload().(agent.DialogueUser).Kind)
 
 	input := runtime.Input{InputID: "first", Purpose: agent.UserInputPurposeUser, Content: []agent.ContentBlock{events.Text("same")}}
-	first, err := svc.submitDialogue(t.Context(), active, session, input)
+	_, err = svc.submitDialogue(t.Context(), active, session, input)
 	require.NoError(t, err)
-	retry, err := svc.submitDialogue(t.Context(), active, session, input)
-	require.NoError(t, err)
-	require.Equal(t, first, retry)
 	require.Len(t, writes, 1)
 	projected, err := commitTestSubmission(svc, active, *dequeueDialogueForTest(t, active).submitted)
 	require.NoError(t, err)

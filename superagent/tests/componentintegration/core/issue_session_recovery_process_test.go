@@ -663,7 +663,7 @@ func TestSessionChatArchiveBeforePrompt(t *testing.T) {
 			promptParams := func(content []events.ContentBlock) string {
 				return encode(map[string]any{
 					"sessionRef": wireRef, "promptId": promptID, "content": content,
-					"precondition": rpcwire.PromptPrecondition{Namespace: ref.Namespace, Name: ref.Name, Agent: before.Status.Agent},
+					"precondition": rpcwire.PromptPrecondition{SessionID: before.Status.Agent.SessionID},
 				})
 			}
 			require.False(t, before.Spec.Archived)
@@ -673,7 +673,7 @@ func TestSessionChatArchiveBeforePrompt(t *testing.T) {
 			require.Equal(t, b.SessionID, native)
 			require.Len(t, baseInputs[native], 1)
 			initial := baseInputs[native][0]
-			require.Equal(t, agent.UserInputPurposeInternal, initial.Purpose)
+			require.Equal(t, agent.UserInputPurposeUser, initial.Purpose)
 			require.NotEmpty(t, initial.InputID)
 			require.NotEqual(t, promptID, initial.InputID)
 			require.Contains(t, encode(initial.Content), "Original input work-boundary")

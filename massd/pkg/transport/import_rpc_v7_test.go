@@ -330,6 +330,16 @@ func assertHandoffThenImportV7RPC(t *testing.T, authority string) {
 	require.Equal(t, events.SessionState("offline"), imported.Status.State)
 	require.Equal(t, oldNative, imported.Status.Agent.SessionID)
 	require.EqualValues(t, 2, reader.reads.Load())
+	stalePrompt, err := json.Marshal(map[string]any{
+		"sessionRef":   rpcwire.SessionRefV7{Namespace: review.Namespace, Name: review.Name},
+		"precondition": rpcwire.PromptPrecondition{SessionID: oldNative},
+		"promptId":     "before-handoff",
+		"content":      []events.ContentBlock{events.Text("must not reach either bound Session")},
+	})
+	require.NoError(t, err)
+	promptV7Failure(t, callPromptV7Test(t, importSocket, "session/prompt", string(stalePrompt)),
+		"conflict", "prompt_precondition_failed", "before-handoff",
+		rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown})
 	saved, err := restarted.GetSession(nativeRef)
 	require.NoError(t, err)
 	require.NotEqual(t, before.Metadata.UID, saved.Metadata.UID)

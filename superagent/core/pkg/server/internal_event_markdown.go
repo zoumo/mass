@@ -23,7 +23,6 @@ type markdownInputBatch struct {
 	sections           strings.Builder
 	attachments        []events.ContentBlock
 	size               int
-	handoff            string
 }
 
 type markdownInputHeader struct {
@@ -188,7 +187,7 @@ func (batch *markdownInputBatch) input() (runtime.Input, error) {
 	if err != nil {
 		return runtime.Input{}, err
 	}
-	text := batch.title + markdownHeaderStart + string(header) + markdownHeaderEnd + batch.handoff + batch.sections.String()
+	text := batch.title + markdownHeaderStart + string(header) + markdownHeaderEnd + batch.sections.String()
 	return runtime.Input{Content: append([]events.ContentBlock{events.Text(text)}, batch.attachments...)}, nil
 }
 

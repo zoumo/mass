@@ -67,6 +67,12 @@ func (e SessionEvent) Type() string {
 		return HistoryCoverageType
 	case InputJournal:
 		return inputJournalType
+	case UserCorrelation:
+		return userCorrelationType
+	case UserSubmission:
+		return userSubmissionType
+	case HandoffUser:
+		return handoffUserType
 	default:
 		return ""
 	}
@@ -119,6 +125,25 @@ func (e SessionEvent) Validate() error {
 	case InputJournal:
 		if payload.Request.Validate() != nil || payload.NativeID == "" || payload.Generation == 0 || e.ItemID == "" || e.Native != nil || e.Replay != nil {
 			return errors.New("invalid input journal record")
+		}
+		return nil
+	case UserCorrelation:
+		if payload.Request.Validate() != nil || payload.NativeID == "" || payload.Generation == 0 ||
+			payload.WireDigest == "" && payload.CodexHandoffDigest == "" || e.ItemID != payload.Request.AttemptID ||
+			e.Native != nil || e.Replay != nil {
+			return errors.New("invalid user correlation record")
+		}
+		return nil
+	case UserSubmission:
+		if uuid.Validate(payload.EventID) != nil || payload.Row.Key == "" || payload.Row.Root == "" || payload.Row.Kind == "" ||
+			e.Agent == nil || e.Agent.SessionID != payload.Row.Root || e.Native != nil || e.Replay != nil {
+			return errors.New("invalid staged user projection")
+		}
+		return nil
+	case HandoffUser:
+		if (agent.Input{Content: payload.Content}).Validate() != nil || e.Agent == nil || uuid.Validate(e.ItemID) != nil ||
+			e.Native != nil || e.Replay != nil {
+			return errors.New("invalid handoff user record")
 		}
 		return nil
 	case HistoryCoverage:
@@ -216,6 +241,24 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		local = payload
+	case userCorrelationType:
+		var payload UserCorrelation
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
+	case userSubmissionType:
+		var payload UserSubmission
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
+	case handoffUserType:
+		var payload HandoffUser
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
 	case HistoryCoverageType:
 		var payload HistoryCoverage
 		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
@@ -290,7 +333,7 @@ func (e SessionEvent) Clone() (SessionEvent, error) {
 
 // ValidType recognizes public and internal Session event types.
 func ValidType(kind string) bool {
-	if kind == DialogueUserType || kind == HistoryCoverageType || kind == inputJournalType {
+	if kind == DialogueUserType || kind == HistoryCoverageType || privateType(kind) {
 		return true
 	}
 	switch agent.EventType(kind) {

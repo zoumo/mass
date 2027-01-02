@@ -61,7 +61,7 @@ func TestResumeCLIPromptID(t *testing.T) {
 					if test.id != "generated" {
 						assert.Equal(t, test.id, params.PromptID)
 					}
-					assert.JSONEq(t, fmt.Sprintf(`{"sessionRef":{"namespace":"demo","name":"review"},"promptId":%q,%s,"precondition":{"namespace":"demo","name":"review","agent":{"runtimeRef":{"name":"agent"},"sessionId":"original"}}}`, params.PromptID, content), string(call.Params))
+					assert.JSONEq(t, fmt.Sprintf(`{"sessionRef":{"namespace":"demo","name":"review"},"promptId":%q,%s,"precondition":{"sessionId":"original"}}`, params.PromptID, content), string(call.Params))
 					call.respond(rpcwire.PromptReceipt{PromptID: params.PromptID, Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}})
 				default:
 					t.Error("unexpected additional RPC")

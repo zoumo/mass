@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"mime"
 	"net/http"
 	"reflect"
@@ -579,17 +580,27 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 		if err := chat.requirePromptCurrent(owner); err != nil {
 			return err
 		}
-		if chat.binding.Role == "issue" {
-			if err := scheduleFollowupArchive(owner, chat.server.store.database(), chat.binding.ID, model.NewID("chat")); err != nil {
+		scheduled := false
+		submit := func(snapshot resource.Session) error {
+			if err := chat.admitReplacementSummary(owner, snapshot); err != nil {
 				return err
 			}
+			if chat.binding.Role == "issue" && !scheduled {
+				if err := scheduleFollowupArchive(owner, chat.server.store.database(), chat.binding.ID, model.NewID("chat")); err != nil {
+					return err
+				}
+				scheduled = true
+			}
+			var err error
+			receipt, err = chat.client.prompt(owner, snapshot, input)
+			return err
 		}
 		snapshot, err := chat.promptSnapshot(owner)
 		if err != nil {
 			return err
 		}
 		if snapshot.Status.State != "offline" && !snapshot.Spec.Archived && chat.binding.State != "pending" {
-			receipt, err = chat.client.prompt(owner, snapshot, input)
+			err = submit(snapshot)
 			if !promptRequiresResume(receipt, err) {
 				return err
 			}
@@ -601,10 +612,42 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 		if err := chat.requirePromptCurrent(owner); err != nil {
 			return err
 		}
-		receipt, err = chat.client.prompt(owner, snapshot, input)
-		return err
+		return submit(snapshot)
 	})
 	return receipt, err
+}
+
+func (chat chatSession) admitReplacementSummary(ctx context.Context, session resource.Session) error {
+	if !needsReplacementSummary(chat.binding) {
+		return nil
+	}
+	store := chat.server.store
+	tx, err := store.beginTx(ctx, nil)
+	if err != nil {
+		return storageError()
+	}
+	defer func() { _ = tx.Rollback() }()
+	target, err := store.readDispatchTarget(ctx, tx, chat.binding)
+	if err != nil {
+		return err
+	}
+	missing := chat.server.config.missingReplacementGuide(target.binding, session)
+	admitErr := store.prepareReplacementSummary(ctx, tx, target.binding, math.MaxInt64, missing, false)
+	if code := errorCode(admitErr); code == replacementGuideMissing {
+		target.binding.State, target.binding.LastError, target.binding.NextAttemptAt = "blocked", code, ""
+		if err := saveBinding(ctx, tx, target.binding); err != nil {
+			return err
+		}
+	} else if admitErr != nil {
+		return admitErr
+	}
+	if err := tx.Commit(); err != nil {
+		return storageError()
+	}
+	if admitErr != nil {
+		return model.Problem("failed_precondition", "Replacement Session needs explicit replacement before work can continue")
+	}
+	return nil
 }
 
 func (chat chatSession) resume(ctx context.Context, previous resource.Session) (resource.Session, error) {

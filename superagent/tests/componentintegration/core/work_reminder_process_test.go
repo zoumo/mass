@@ -921,16 +921,13 @@ func TestReminderRecoveryWithCommittedInputHistory(t *testing.T) {
 			SessionRef   rpcwire.SessionRefV7       `json:"sessionRef"`
 			Precondition rpcwire.PromptPrecondition `json:"precondition"`
 			PromptID     string                     `json:"promptId"`
-			Purpose      string                     `json:"purpose"`
+			Purpose      json.RawMessage            `json:"purpose"`
 			Content      []events.ContentBlock      `json:"content"`
 		}
 		require.NoError(t, json.Unmarshal(exchange.params, &request))
 		require.Equal(t, *ticket.Load(), request.SessionRef)
-		require.Equal(t, rpcwire.PromptPrecondition{
-			Namespace: b.Namespace, Name: b.Name,
-			Agent: rpcwire.SessionAgentV7{RuntimeRef: rpcwire.RuntimeRef{Name: b.RuntimeRef}, SessionID: call.session},
-		}, request.Precondition)
-		require.Equal(t, string(agent.UserInputPurposeInternal), request.Purpose)
+		require.Equal(t, rpcwire.PromptPrecondition{SessionID: call.session}, request.Precondition)
+		require.Empty(t, request.Purpose)
 		require.Equal(t, []events.ContentBlock{events.Text(call.text)}, request.Content)
 		var response struct {
 			Result rpcwire.PromptReceipt `json:"result"`

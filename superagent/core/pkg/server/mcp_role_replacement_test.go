@@ -135,7 +135,7 @@ func TestMCPRoleReplacementReplay(t *testing.T) {
 	require.NoError(t, read.Commit())
 
 	var admission error
-	attempt, _ := srv.dispatchSessionInput(ctx, old, sessionpkg.Attempt{ID: "late"}, batch, func() error {
+	attempt, _ := srv.dispatchSessionInput(ctx, old, sessionpkg.Attempt{ID: "late"}, batch, func(resource.Session) error {
 		admission = store.admitInternalBatch(ctx, old, batch, "late")
 		return admission
 	})

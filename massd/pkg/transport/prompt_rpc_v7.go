@@ -16,7 +16,6 @@ func (c *rpcConnection) preparePromptV7Call(raw *json.RawMessage) (rpcCall, erro
 	var params struct {
 		sessionRefV7Params
 		PromptID     json.RawMessage   `json:"promptId"`
-		Purpose      json.RawMessage   `json:"purpose"`
 		Content      promptwire.Blocks `json:"content"`
 		Precondition json.RawMessage   `json:"precondition"`
 	}
@@ -34,13 +33,6 @@ func (c *rpcConnection) preparePromptV7Call(raw *json.RawMessage) (rpcCall, erro
 			return nil, errInvalidRPCParams
 		}
 		input.InputID = id
-	}
-	if len(params.Purpose) != 0 {
-		purpose, err := decodeNonemptyString(params.Purpose)
-		if err != nil {
-			return nil, errInvalidRPCParams
-		}
-		input.Purpose = agent.UserInputPurpose(purpose)
 	}
 	if runtime.ValidateInput(input) != nil {
 		return nil, errInvalidRPCParams
@@ -62,23 +54,11 @@ func (c *rpcConnection) preparePromptV7Call(raw *json.RawMessage) (rpcCall, erro
 }
 
 func decodePromptV7Precondition(raw *json.RawMessage) (*resource.SessionPromptPrecondition, error) {
-	var fields struct {
-		Namespace string          `json:"namespace"`
-		Name      string          `json:"name"`
-		Agent     json.RawMessage `json:"agent"`
-	}
-	var target struct {
-		RuntimeRef rpcwire.RuntimeRef `json:"runtimeRef"`
-		SessionID  string             `json:"sessionId"`
-	}
-	if decodeFixedObject(raw, &fields) != nil || decodeFixedObject(&fields.Agent, &target) != nil ||
-		fields.Namespace == "" || fields.Name == "" || target.RuntimeRef.Name == "" ||
-		resource.ValidateSessionID(target.SessionID) != nil {
+	var target rpcwire.PromptPrecondition
+	if decodeFixedObject(raw, &target) != nil || resource.ValidateSessionID(target.SessionID) != nil {
 		return nil, errInvalidRPCParams
 	}
-	return &resource.SessionPromptPrecondition{
-		Namespace: fields.Namespace, Name: fields.Name, RuntimeRef: target.RuntimeRef.Name, NativeID: target.SessionID,
-	}, nil
+	return &resource.SessionPromptPrecondition{NativeID: target.SessionID}, nil
 }
 
 func promptV7Error(receipt runtime.InputReceipt, err error) error {

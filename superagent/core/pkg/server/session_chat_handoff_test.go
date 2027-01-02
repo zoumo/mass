@@ -292,9 +292,7 @@ func TestChatV7ObservesPermanentRefAndOriginalAgent(t *testing.T) {
 				require.EqualValues(t, 1, peer.controls.Load())
 				target := peer.promptTarget.Load()
 				require.NotNil(t, target)
-				require.Equal(t, "ns", target.Namespace)
-				require.Equal(t, "ticket", target.Name)
-				require.Equal(t, stage.nativeID, target.Agent.SessionID)
+				require.Equal(t, stage.nativeID, target.SessionID)
 			}
 		})
 	}

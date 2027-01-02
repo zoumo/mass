@@ -130,14 +130,9 @@ interface SessionIdentityMethods {
   `session/unarchive`(sessionRef: SessionRef): Session;
 }
 
-/** 调用者从同一 Session 快照保留永久名称与当前原生目标。 */
+/** 使用 Session 的永久名称寻址，并从同一快照保留原生目标。 */
 model PromptPrecondition {
-  `namespace`: NamespaceName;
-  name: ResourceName;
-  agent: {
-    runtimeRef: RuntimeRef;
-    sessionId: AgentSDK.NonEmptyString;
-  };
+  sessionId: AgentSDK.NonEmptyString;
 }
 
 alias EvidenceValue = "yes" | "no" | "unknown";
@@ -166,7 +161,6 @@ interface PromptMethods {
     sessionRef: SessionRef,
     @minItems(1) content: ContentBlock[],
     promptId?: InputId,
-    purpose?: AgentSDK.UserInputPurpose = "user",
     precondition?: PromptPrecondition,
   ): PromptReceipt | PromptFailure;
 }

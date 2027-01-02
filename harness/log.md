@@ -2,6 +2,7 @@
 
 ## 2027-01-02
 
+- [TypeSpec v0.3.69](typespec/README.md)：[Prompt](bindings/jsonrpc.md#v7-独立-prompt) 只接受普通输入；前置条件仅含原生 `sessionId`，去重限当前进程的有界近期记录。旧账本只读，不恢复去重；保留历史与三态回执，不改变方法集。
 - [同步导入](modules/service/import.md#原生读取)持久保存用户来源；Claude 回放、摘要及其他非原话标记优先于人工来源标签，旧无分类的用户正文仍可查但不进入交接首问。
 - [同步导入](modules/service/import.md#原生读取)持久保存助手来源；交接首问只引用来源已证实为主线的导入助手正文，不改变实时历史规则。
 - [Core 批次结算](modules/service/session.md#输入身份与证据)：匹配的成功 Prompt 响应可证明写出，不由此推断接纳。自动恢复复用原 Prompt ID；经 Operator 授权的重新派发使用新 ID。不变更 MASS wire 或持久格式。

@@ -36,7 +36,6 @@ type sessionWorkOptions struct {
 	route                *resource.Session
 	operation            string
 	input                bool
-	promptID             string
 	canceling            bool
 	allowObservedUnknown bool
 }
@@ -44,6 +43,16 @@ type sessionWorkOptions struct {
 // Admission pins the resolved identity and original run until dispatch settles.
 // Caller cancellation ends only the wait after dispatch begins.
 func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef, opts sessionWorkOptions, rejected T, dispatch func(context.Context, *runBinding, *lane) (T, error)) (T, error) {
+	return sessionWorkOwned(ctx, s, ref, opts, rejected, nil, dispatch)
+}
+
+func sessionWorkOwned[T any](ctx context.Context, s *Service, ref resource.SessionRef, opts sessionWorkOptions, rejected T, settled func(T, error), dispatch func(context.Context, *runBinding, *lane) (T, error)) (value T, err error) {
+	started := false
+	defer func() {
+		if !started && settled != nil {
+			settled(value, err)
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return rejected, err
 	}
@@ -67,11 +76,15 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 		err   error
 	}
 	done := make(chan result, 1)
+	started = true
 	go func() {
 		owner, span := s.telemetry.start(context.WithoutCancel(ctx), opts.operation)
 		span.SetAttributes(providerAttribute(run.provider))
 		value, err := dispatch(owner, run, l)
 		s.settleWork(owner, run, l, opts)
+		if settled != nil {
+			settled(value, err)
+		}
 		finishOperation(span, err, "")
 		done <- result{value, err}
 	}()
@@ -93,7 +106,6 @@ func (s *Service) settleWork(ctx context.Context, run *runBinding, l *lane, opts
 	s.mu.Lock()
 	if opts.input {
 		l.inputInFlight = false
-		l.promptInFlight = ""
 	}
 	s.releaseLaneAdmissionLocked(ctx, run, l)
 	s.mu.Unlock()

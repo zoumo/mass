@@ -278,10 +278,7 @@ func requireSystemPromptWritten(t *testing.T, db *sql.DB, observed []systemPromp
 		exchanges++
 		require.Contains(t, params.Content[0].Text.Text, text)
 		require.Equal(t, rpcwire.SessionRefV7{Namespace: target.Namespace, Name: target.Name}, params.Ref)
-		require.Equal(t, rpcwire.PromptPrecondition{
-			Namespace: target.Namespace, Name: target.Name,
-			Agent: rpcwire.SessionAgentV7{RuntimeRef: rpcwire.RuntimeRef{Name: target.RuntimeRef}, SessionID: target.SessionID},
-		}, params.Precondition)
+		require.Equal(t, rpcwire.PromptPrecondition{SessionID: target.SessionID}, params.Precondition)
 		require.Equal(t, promptID, params.PromptID)
 		var response struct {
 			Result *rpcwire.PromptReceipt `json:"result"`

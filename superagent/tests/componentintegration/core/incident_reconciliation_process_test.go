@@ -182,9 +182,8 @@ func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
 	api.mu.Unlock()
 	require.Equal(t, append([]string{oldInput[0]}, ids[0]...), incidentEventIDs(t, samePrompts))
 	require.Equal(t, ids[1], incidentEventIDs(t, replacementPrompts))
-	require.Contains(t, replacementPrompts[0], "你正在接替前一个 Session")
-	require.Contains(t, replacementPrompts[0], "list_internal_events({})")
-	require.Contains(t, replacementPrompts[0], unknownID)
+	require.NotContains(t, replacementPrompts[0], "你正在接替前一个 Session")
+	require.NotContains(t, replacementPrompts[0], unknownID)
 	ref := resource.SessionRef{Namespace: retired.Namespace, Name: retired.Name}
 	archived, err := boundary.Svc.GetSession(ref)
 	require.NoError(t, err)
@@ -196,7 +195,10 @@ func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
 	process = fixture.Start()
 	corefixture.WaitBinding(t, process, "ticket", replacement.ID, "ready")
 	corefixture.WaitBinding(t, process, "issue", owner.OwnerID, "ready")
-	checkReplacementHistoryTools(t, fixture, process, replacement, oldReply.EventID)
+	summary := checkReplacementHistoryTools(t, fixture, process, replacement, oldReply.EventID)
+	require.Contains(t, summary, "你正在接替前一个 Session")
+	require.Contains(t, summary, "list_internal_events({})")
+	require.Contains(t, summary, unknownID)
 	status, reply := corefixture.RequestMCPTool(t, process.Endpoint, "get_internal_event", corefixture.RoleToken(t, fixture, replacement),
 		map[string]any{"event_id": oldInput[0]})
 	errorCode(t, status, reply, http.StatusNotFound, "not_found")

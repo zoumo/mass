@@ -365,7 +365,21 @@ func testCoordinateTicketReplacement(t *testing.T, recovery *offlineCreateRecove
 	first := check("first-work", "sent", 1)
 	require.NotEmpty(t, first)
 	require.Equal(t, first, check("second-work", "sent", 1))
-	require.Equal(t, first, check(handoffEventID(next), "sent", 1))
+	checkSummary := func() {
+		t.Helper()
+		result, err := store.queryEvents(ctx, next, handoffEventID(next), eventListArgs{})
+		require.NoError(t, err)
+		raw, err := json.Marshal(result)
+		require.NoError(t, err)
+		require.Contains(t, string(raw), "## 接替说明")
+		require.NotContains(t, string(raw), "late-work")
+		require.NotContains(t, string(raw), "internal_info")
+		var delivered bool
+		require.NoError(t, store.database().QueryRowContext(ctx, `SELECT sent_at IS NOT NULL OR json_array_length(attempts)>0
+ FROM internal_events WHERE event_id=?`, handoffEventID(next)).Scan(&delivered))
+		require.False(t, delivered, "making the summary readable must not record delivery")
+	}
+	checkSummary()
 	check("late-work", "pending", 0)
 
 	// Retirement also schedules the predecessor's archive on the next scan.
@@ -373,7 +387,7 @@ func testCoordinateTicketReplacement(t *testing.T, recovery *offlineCreateRecove
 	lane.slots = make(chan struct{}, 2)
 	scan(store.internalEventScanEnd(ctx))
 	require.NotEqual(t, first, check("late-work", "sent", 1))
-	check(handoffEventID(next), "sent", 1)
+	checkSummary()
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	require.Equal(t, 1, peer.creates)
@@ -383,7 +397,7 @@ func testCoordinateTicketReplacement(t *testing.T, recovery *offlineCreateRecove
 	target := resource.SessionRef{Namespace: next.Namespace, Name: next.Name}
 	require.Equal(t, []resource.SessionRef{target, target}, peer.promptTargets)
 	prompt := peer.prompts[0].Content[0].Text.Text
-	require.Equal(t, 1, strings.Count(prompt, "## 接替说明"))
+	require.NotContains(t, prompt, "## 接替说明")
 	require.Contains(t, prompt, `"event_id":"first-work"`)
 	require.Contains(t, prompt, `"event_id":"second-work"`)
 	require.Less(t, strings.Index(prompt, "first-work"), strings.Index(prompt, "second-work"))

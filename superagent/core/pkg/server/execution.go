@@ -312,6 +312,9 @@ const rolePromptTemplatesHeading = "\nConfigured Ticket Agent templates\n"
 
 func makeSpec(c Config, b sessionpkg.SessionBinding) (resource.SessionSpec, error) {
 	prompt := bindingSystemPrompt(b)
+	if needsReplacementSummary(b) {
+		prompt += "\n\n" + replacementReadGuide(b, c.Features.CodeModeCoreTools)
+	}
 	if b.Role == "issue" {
 		raw, err := json.Marshal(c.Sessions.Ticket.templateSummaries())
 		if err != nil {
@@ -1442,6 +1445,8 @@ func (s *Server) updateBindingAfterDispatch(ctx context.Context, b sessionpkg.Se
 	case a.ErrorCode == "session_configuration_conflict":
 		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
 	case a.ErrorCode == codeModeConfigurationChanged:
+		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
+	case a.ErrorCode == replacementGuideMissing:
 		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
 	case a.ErrorCode == remoteComputerConfigurationChanged:
 		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, after(15*time.Second)

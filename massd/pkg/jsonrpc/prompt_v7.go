@@ -1,9 +1,7 @@
 package jsonrpc
 
 type PromptPrecondition struct {
-	Namespace string         `json:"namespace"`
-	Name      string         `json:"name"`
-	Agent     SessionAgentV7 `json:"agent"`
+	SessionID string `json:"sessionId"`
 }
 
 type EvidenceValue string

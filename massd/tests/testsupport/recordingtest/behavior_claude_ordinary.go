@@ -207,13 +207,10 @@ func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 			checkTurns(after)
 			require.Equal(t, ordinaryClaudeFactIDs(beforeFacts), ordinaryClaudeFactIDs(ordinaryClaudeFacts(after)))
 			driver.stop()
-			ids := driver.checkClaudeWAL(ref, after, externalIDs...)
+			driver.checkClaudeWAL(ref, after, inputs, externalIDs...)
 			afterEvidence, err := os.ReadFile(evidence)
 			require.NoError(t, err)
 			require.Equal(t, data, afterEvidence, "reopening must not send or regenerate any input")
-			for index, input := range inputs {
-				require.Equal(t, ids[index], input.ID)
-			}
 		})
 	}
 }

@@ -95,7 +95,7 @@ func compareBehaviorClaudeHistory(history []events.SessionEvent, nativeID string
 	return assistants, nil
 }
 
-func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events.SessionEvent, externalIDs ...string) []string {
+func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events.SessionEvent, wire []behaviorClaudeWireInput, externalIDs ...string) {
 	t := d.t
 	t.Helper()
 	data := filepath.Join(d.root, "original", "data")
@@ -112,25 +112,21 @@ func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events
 	defer func() { require.NoError(t, history.Close()) }()
 	_, tail, err := history.CommittedBounds(uid, "")
 	require.NoError(t, err)
-	intents := make(map[string]events.InputJournal)
-	results := make(map[string]events.InputJournal)
-	rows := make(map[string]events.SessionEvent)
+	rows := make(map[string][]events.SessionEvent)
+	var written []events.HandoffUser
 	var external []events.SessionEvent
 	for position := uint64(1); position <= tail; position++ {
 		event, err := history.ReadCommitted(uid, position)
 		require.NoError(t, err)
 		switch payload := event.Payload().(type) {
 		case events.InputJournal:
-			id := payload.Request.InputID
-			if payload.Result == nil {
-				require.NotContains(t, intents, id)
-				intents[id] = payload
-			} else {
-				require.NotContains(t, results, id)
-				results[id] = payload
-			}
+			t.Fatal("new Prompt wrote a deprecated input journal record")
+		case events.HandoffUser:
+			require.NotNil(t, event.Agent)
+			require.Equal(t, d.facts.SessionID, event.Agent.SessionID)
+			written = append(written, payload)
 		case agent.DialogueUser:
-			rows[event.EventID] = event
+			rows[payload.InputID] = append(rows[payload.InputID], event)
 			if slices.Contains(externalIDs, payload.NativeItemID) {
 				external = append(external, event)
 			}
@@ -142,42 +138,48 @@ func (d *behaviorDriver) checkClaudeWAL(ref resource.SessionRef, public []events
 			return item.EventID == event.EventID && reflect.DeepEqual(item.Payload(), event.Payload())
 		}), "committed independent human fact is missing from public history")
 	}
-	require.Len(t, intents, len(d.claudeInputs))
-	require.Len(t, results, len(d.claudeInputs))
+	require.Empty(t, session.Recovery.InputJournalHead)
 	var attempts []string
+	writtenIndex := 0
 	for index, expected := range d.claudeInputs {
-		intent := intents[expected.input.InputID]
-		result := results[expected.input.InputID]
-		require.NotNil(t, result.Result)
-		require.Equal(t, intent.Request, result.Request)
-		require.NotEmpty(t, result.Request.AttemptID)
-		require.NotContains(t, attempts, result.Request.AttemptID)
-		attempts = append(attempts, result.Request.AttemptID)
-		require.Equal(t, agent.UserInputPurposeUser, result.Request.Purpose)
-		require.Equal(t, expected.input.Content, result.Request.Original)
-		require.Equal(t, d.facts.SessionID, result.NativeID)
-		require.Equal(t, agent.InputApplied, result.Result.Result)
-		require.Equal(t, new(true), result.Result.Acceptance.Sent)
-		t.Logf("Claude input %d: committed intent and applied/sent result, SDK submitted=%t", index+1, result.Submitted != nil)
-		if !expected.local {
-			require.Nil(t, result.Submitted)
-			if expected.native {
-				require.True(t, slices.ContainsFunc(public, func(event events.SessionEvent) bool {
-					row, ok := event.Payload().(agent.DialogueUser)
-					return ok && row.Source == agent.DialogueUserSourceNative && row.InputID == expected.input.InputID &&
-						row.NativeItemID == result.Request.AttemptID && row.Link == result.Request.AttemptID
-				}), "native echo is not bound to the committed attempt")
+		if expected.local {
+			require.Len(t, rows[expected.input.InputID], 1)
+		} else {
+			require.Less(t, writtenIndex, len(written))
+			require.Equal(t, expected.input.Content, written[writtenIndex].Content)
+			writtenIndex++
+		}
+		if !expected.local && !expected.native {
+			require.Empty(t, rows[expected.input.InputID], "unverified echo must not synthesize a public user row")
+			if wire != nil {
+				require.NotEmpty(t, wire[index].ID)
+				require.NotContains(t, attempts, wire[index].ID)
+				attempts = append(attempts, wire[index].ID)
 			}
 			continue
 		}
-		require.NotNil(t, result.Submitted, "Claude input %d lacks SDK submission evidence in the committed journal", index+1)
-		require.Equal(t, result.Request.InputID, result.Submitted.InputID)
-		require.Equal(t, result.Request.AttemptID, result.Submitted.AttemptID)
-		event, ok := rows[result.Submitted.EventID]
-		require.True(t, ok, "SDK submitted fact %d was not committed as a user event", index+1)
+		require.Len(t, rows[expected.input.InputID], 1)
+		event := rows[expected.input.InputID][0]
+		row := event.Payload().(agent.DialogueUser)
+		require.Equal(t, expected.input.Content, row.Content)
+		require.Equal(t, d.facts.SessionID, row.Root)
+		require.True(t, row.CountsAsMainlineHuman())
+		require.NotEmpty(t, row.Link)
+		require.NotContains(t, attempts, row.Link)
+		attempts = append(attempts, row.Link)
+		if wire != nil {
+			require.Equal(t, wire[index].ID, row.Link)
+		}
+		if expected.local {
+			require.Equal(t, agent.DialogueUserSourceLocal, row.Source)
+			require.Equal(t, "written", row.Evidence)
+		} else {
+			require.Equal(t, agent.DialogueUserSourceNative, row.Source)
+			require.Equal(t, row.Link, row.NativeItemID)
+		}
 		require.True(t, slices.ContainsFunc(public, func(projected events.SessionEvent) bool {
 			return projected.EventID == event.EventID && reflect.DeepEqual(projected.Payload(), event.Payload())
 		}), "committed user event %d is missing from the public projection", index+1)
 	}
-	return attempts
+	require.Len(t, written, writtenIndex)
 }

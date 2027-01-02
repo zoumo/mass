@@ -6,8 +6,6 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/zoumo/agent-sdk-go/agent"
-
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -22,7 +20,7 @@ const (
 )
 
 func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionBinding, a sessionpkg.Attempt,
-	batch internalEventBatch, admit func() error,
+	batch internalEventBatch, admit func(resource.Session) error,
 ) (sessionpkg.Attempt, *ticketWatch) {
 	c, err := s.massClient()
 	if err != nil {
@@ -95,7 +93,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		return a, nil
 	}
 	method, input := batch.method, batch.input
-	input.InputID, input.Purpose = a.PromptID, agent.UserInputPurposeInternal
+	input.InputID = a.PromptID
 	var watch *ticketWatch
 	if b.Role == "ticket" {
 		for _, item := range slices.Backward(batch.items) {
@@ -106,9 +104,12 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 			}
 		}
 	}
-	if err := admit(); err != nil {
+	if err := admit(session); err != nil {
 		watch.close()
 		a.Status, a.ErrorCode = "pending", "dispatch_no_longer_admitted"
+		if code := errorCode(err); code == replacementGuideMissing {
+			a.Status, a.ErrorCode = "blocked", code
+		}
 		return a, nil
 	}
 	if method == "inject" {

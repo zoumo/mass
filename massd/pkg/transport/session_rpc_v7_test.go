@@ -23,7 +23,12 @@ import (
 
 func openSessionV7Service(t *testing.T, dir string, factories map[string]runtime.CoreFactory) (*rpcConnection, backend.Store, func()) {
 	t.Helper()
-	metadata, err := backend.Open(dir, metastore.Config{}, false)
+	return openSessionV7ServiceWithBackend(t, dir, "", factories)
+}
+
+func openSessionV7ServiceWithBackend(t *testing.T, dir, metadataBackend string, factories map[string]runtime.CoreFactory) (*rpcConnection, backend.Store, func()) {
+	t.Helper()
+	metadata, err := backend.Open(dir, metastore.Config{Backend: metadataBackend}, false)
 	require.NoError(t, err)
 	history, err := eventfile.Open(dir, false)
 	require.NoError(t, err)

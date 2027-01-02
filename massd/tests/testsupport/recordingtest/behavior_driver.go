@@ -531,7 +531,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 		d.close(ref)
 		history = d.events(ref)
 		d.stop()
-		d.checkClaudeWAL(ref, history)
+		d.checkClaudeWAL(ref, history, nil)
 	}
 	if d.claudeProfile != "" {
 		var replies []string

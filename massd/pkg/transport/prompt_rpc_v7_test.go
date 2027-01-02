@@ -209,7 +209,7 @@ func TestPromptV7WireValidationAndDeduplication(t *testing.T) {
 	driver := newPromptV7TestDriver("original")
 	target := newPromptV7TestDriver("next")
 	separate := newPromptV7TestDriver("separate")
-	connection, _, _ := openSessionV7Service(t, t.TempDir(), map[string]runtime.CoreFactory{
+	connection, metadata, _ := openSessionV7Service(t, t.TempDir(), map[string]runtime.CoreFactory{
 		"agent": promptV7TestFactory{driver}, "claude": promptV7TestFactory{target},
 		"separate": promptV7TestFactory{separate},
 	})
@@ -221,10 +221,12 @@ func TestPromptV7WireValidationAndDeduplication(t *testing.T) {
 		`"promptId":""`, `"promptId":null`, `"promptId":17`, `"promptId":"bad id"`,
 		`"promptId":"` + strings.Repeat("a", 129) + `"`,
 		`"purpose":""`, `"purpose":null`, `"purpose":"User"`, `"purpose":"invented"`,
+		`"purpose":"user"`, `"purpose":"internal"`,
 		`"input":{}`, `"promptid":"wrong-case"`, `"precondition":null`, `"precondition":{}`,
 		`"promptId":"correct","promptid":"wrong-case"`, `"promptid":"wrong-case","promptId":"correct"`,
-		`"precondition":{"namespace":"demo","name":"review","agent":{"runtimeRef":{"Name":"agent"},"sessionId":"original"}}`,
-		`"precondition":{"namespace":"demo","name":"review","agent":{"runtimeRef":{"name":"agent"},"sessionId":null}}`,
+		`"precondition":{"namespace":"demo","name":"review","agent":{"runtimeRef":{"name":"agent"},"sessionId":"original"}}`,
+		`"precondition":{"sessionId":""}`, `"precondition":{"sessionId":null}`,
+		`"precondition":{"sessionId":"original","resourceVersion":"1"}`, `"precondition":{"SessionId":"original"}`,
 	} {
 		reply := callPromptV7Test(t, socket, "session/prompt", "{"+promptV7Named+","+promptV7Content+","+fields+"}")
 		require.NotNil(t, reply.Error, fields)
@@ -246,29 +248,28 @@ func TestPromptV7WireValidationAndDeduplication(t *testing.T) {
 	}
 	require.Zero(t, driver.Calls.Load())
 
-	const precondition = `,"precondition":{"namespace":"demo","name":"review","agent":{"runtimeRef":{"name":"agent"},"sessionId":"original"}}`
+	const precondition = `,"precondition":{"sessionId":"original"}`
 	original := promptV7Params(promptV7Named, "fixed")
 	first := promptV7Success(t, callPromptV7Test(t, socket, "session/prompt", strings.TrimSuffix(original, "}")+precondition+"}"), "fixed")
+	current, err := metadata.GetSession(resource.SessionRef{Namespace: "demo", Name: "review"})
+	require.NoError(t, err)
+	current.Spec.SystemPrompt = "configuration-only change"
+	updated, err := metadata.UpdateSession(current)
+	require.NoError(t, err)
+	require.Greater(t, updated.Metadata.Generation, current.Metadata.Generation)
+	require.Equal(t, current.Status.NativeID, updated.Status.NativeID)
 	retry := promptV7Params(promptV7Native, "fixed")
-	retry = strings.TrimSuffix(retry, "}") + `,"purpose":"user"}`
 	require.Equal(t, first, promptV7Success(t, callPromptV7Test(t, socket, "session/prompt", retry), "fixed"))
 	notSent := rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown}
-	for _, changed := range []string{strings.ReplaceAll(original, "same text", "different text"), strings.ReplaceAll(retry, `"user"`, `"internal"`)} {
-		promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", changed), "conflict", "input_identity_conflict", "fixed", notSent)
-	}
-	for _, stale := range []string{
-		strings.ReplaceAll(precondition, `"review"`, `"other"`),
-		strings.ReplaceAll(precondition, `"demo"`, `"other"`),
-		strings.ReplaceAll(precondition, `"agent"}`, `"target"}`),
-		strings.ReplaceAll(precondition, `"original"`, `"next"`),
-	} {
-		query := strings.TrimSuffix(promptV7Params(promptV7Native, "not-yet-sent"), "}") + stale + "}"
-		promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", query), "conflict", "prompt_precondition_failed", "not-yet-sent", notSent)
-	}
+	changed := strings.ReplaceAll(original, "same text", "different text")
+	promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", changed), "conflict", "input_identity_conflict", "fixed", notSent)
+	stale := strings.ReplaceAll(precondition, `"original"`, `"next"`)
+	query := strings.TrimSuffix(promptV7Params(promptV7Native, "not-yet-sent"), "}") + stale + "}"
+	promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", query), "conflict", "prompt_precondition_failed", "not-yet-sent", notSent)
 	require.EqualValues(t, 1, driver.Calls.Load())
 	allocated := promptV7Success(t, callPromptV7Test(t, socket, "session/prompt", "{"+promptV7Named+","+promptV7Content+"}"), "")
 	require.NotEqual(t, first.PromptID, allocated.PromptID)
-	require.EqualValues(t, 2, driver.Calls.Load(), "identical text without a matching logical ID is new input")
+	require.EqualValues(t, 2, driver.Calls.Load(), "ordinary configuration change does not fence new input")
 
 	require.Nil(t, callPromptV7Test(t, socket, "session/handoff", `{"sessionRef":{"namespace":"demo","name":"review"},"target":{"runtimeRef":{"name":"target"}}}`).Error)
 	promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", original), "conflict", "input_identity_conflict", "fixed", notSent)
@@ -291,6 +292,13 @@ func TestPromptV7WireValidationAndDeduplication(t *testing.T) {
 }
 
 func TestPromptV7LostReplyAndRestart(t *testing.T) {
+	for _, backendName := range []string{"file", "sqlite"} {
+		t.Run(backendName, func(t *testing.T) { testPromptV7LostReplyAndRestart(t, backendName) })
+	}
+}
+
+func testPromptV7LostReplyAndRestart(t *testing.T, backendName string) {
+	t.Helper()
 	dir := t.TempDir()
 	driver := newPromptV7TestDriver("original")
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -300,7 +308,7 @@ func TestPromptV7LostReplyAndRestart(t *testing.T) {
 		<-release
 		return promptV7TestApplied(), nil
 	}
-	connection, _, shutdown := openSessionV7Service(t, dir, map[string]runtime.CoreFactory{"agent": promptV7TestFactory{driver}})
+	connection, _, shutdown := openSessionV7ServiceWithBackend(t, dir, backendName, map[string]runtime.CoreFactory{"agent": promptV7TestFactory{driver}})
 	t.Cleanup(func() { unblock.Do(func() { close(release) }) })
 	addPromptV7TestRuntime(t, connection.api, "agent", "agent")
 	endpoint := servePromptV7Test(t, connection.api)
@@ -331,9 +339,11 @@ func TestPromptV7LostReplyAndRestart(t *testing.T) {
 	shutdown()
 
 	restartedDriver := newPromptV7TestDriver("original")
-	restarted, _, _ := openSessionV7Service(t, dir, map[string]runtime.CoreFactory{"agent": promptV7TestFactory{restartedDriver}})
+	restarted, _, _ := openSessionV7ServiceWithBackend(t, dir, backendName, map[string]runtime.CoreFactory{"agent": promptV7TestFactory{restartedDriver}})
 	socket = dialPromptV7Test(t, servePromptV7Test(t, restarted.api))
-	require.Equal(t, receipt, promptV7Success(t, callPromptV7Test(t, socket, "session/prompt", promptV7Params(promptV7Native, "lost")), "lost"))
+	replay := promptV7Params(promptV7Native, "lost")
+	promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", replay), "conflict", "session_resume_required", "lost",
+		rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown})
 	missing := promptV7Params(promptV7Native, "unrecorded")
 	promptV7Failure(t, callPromptV7Test(t, socket, "session/prompt", missing), "conflict", "session_resume_required", "unrecorded",
 		rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceNo, Accepted: rpcwire.EvidenceUnknown})
@@ -343,8 +353,10 @@ func TestPromptV7LostReplyAndRestart(t *testing.T) {
 	require.Nil(t, callPromptV7Test(t, socket, "session/resume", `{"sessionRef":{"sessionId":"original"}}`).Error)
 	require.EqualValues(t, 1, restartedDriver.opens.Load())
 	require.Zero(t, restartedDriver.Calls.Load(), "explicit resume does not replay a prompt")
+	require.Equal(t, receipt, promptV7Success(t, callPromptV7Test(t, socket, "session/prompt", replay), "lost"))
+	require.EqualValues(t, 1, restartedDriver.Calls.Load(), "the same ID is dispatched again after process restart")
 	promptV7Success(t, callPromptV7Test(t, socket, "session/prompt", missing), "unrecorded")
-	require.EqualValues(t, 1, restartedDriver.Calls.Load())
+	require.EqualValues(t, 2, restartedDriver.Calls.Load())
 }
 
 func TestPromptV7FailureEvidence(t *testing.T) {

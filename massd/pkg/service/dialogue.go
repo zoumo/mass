@@ -54,31 +54,12 @@ type dialogueHistory struct {
 }
 
 type dialogueSubmission struct {
-	inputID string
-	origin  *events.AgentOrigin
-}
-
-func (s *Service) findInput(session resource.Session, id string) (events.InputJournal, bool, error) {
-	s.mu.Lock()
-	shared := s.sessionDialogueLocked(session.Status.SessionID)
-	s.mu.Unlock()
-	if shared == nil {
-		shared = &dialogueState{}
-	}
-	shared.mu.Lock()
-	defer shared.mu.Unlock()
-	history, err := s.sessionDialogue(shared, session)
-	if err != nil {
-		return events.InputJournal{}, false, err
-	}
-	entry, found := history.inputs[id]
-	return entry, found, nil
+	attempt    string
+	origin     *events.AgentOrigin
+	projection *events.UserSubmission
 }
 
 func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, error) {
-	if err := s.validateInputJournalHead(session); err != nil {
-		return nil, err
-	}
 	history := &dialogueHistory{inputs: make(map[string]events.InputJournal), attempts: make(map[string]string), rows: make(map[string]agent.DialogueUser)}
 	id := session.Status.SessionID
 	_, end, err := s.history.CommittedBounds(id, "")
@@ -93,9 +74,16 @@ func (s *Service) readDialogue(session resource.Session) (*dialogueHistory, erro
 		switch payload := event.Payload().(type) {
 		case events.InputJournal:
 			if payload.Submitted != nil {
-				history.results = append(history.results, dialogueSubmission{payload.Request.InputID, event.Agent})
+				history.results = append(history.results, dialogueSubmission{attempt: payload.Request.AttemptID, origin: event.Agent})
 			}
 			history.recordInput(payload)
+		case events.UserCorrelation:
+			history.recordInput(events.InputJournal{
+				Request: payload.Request, NativeID: payload.NativeID, Generation: payload.Generation,
+				WireDigest: payload.WireDigest, CodexHandoffDigest: payload.CodexHandoffDigest,
+			})
+		case events.UserSubmission:
+			history.results = append(history.results, dialogueSubmission{origin: event.Agent, projection: &payload})
 		case agent.DialogueUser:
 			history.rows[payload.Key] = payload
 		}
@@ -110,7 +98,7 @@ func (history *dialogueHistory) recordInput(entry events.InputJournal) {
 	} else {
 		history.attempts[attempt] = id
 	}
-	history.inputs[id] = entry
+	history.inputs[attempt] = entry
 }
 
 func (s *Service) laneDialogue(lane *lane) (*dialogueHistory, error) {
@@ -135,39 +123,6 @@ func dialogueBase(session resource.Session, eventID, itemID string) events.Event
 	}
 }
 
-func (s *Service) writeInputJournal(session resource.Session, entry events.InputJournal) (string, error) {
-	base := dialogueBase(session, uuid.NewString(), entry.Request.InputID)
-	if entry.Submitted != nil {
-		base.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: entry.NativeID}
-	}
-	event, err := events.NewEvent(base, entry, events.Source{})
-	if err != nil {
-		return "", err
-	}
-	return event.EventID, s.commitHistory(event)
-}
-
-func (s *Service) validateInputJournalHead(session resource.Session) error {
-	if session.Recovery.InputJournalHead == "" {
-		return nil
-	}
-	id := session.Status.SessionID
-	position, err := s.history.CommittedPosition(id, session.Recovery.InputJournalHead)
-	if err == nil {
-		var event events.SessionEvent
-		event, err = s.history.ReadCommitted(id, position)
-		if entry, ok := event.Payload().(events.InputJournal); err == nil && ok &&
-			entry.Result == nil && event.SessionID == id &&
-			event.Namespace == session.Metadata.Namespace && event.SessionName == session.Metadata.Name {
-			return nil
-		}
-	}
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return &historyReadFailure{err}
-	}
-	return errors.Join(runtime.FailedPrecondition("durable input intent missing or invalid"), err)
-}
-
 func sameContent(left, right []agent.ContentBlock) bool {
 	first, firstErr := json.Marshal(left)
 	second, secondErr := json.Marshal(right)
@@ -183,38 +138,13 @@ func dialogueContentDigest(content []agent.ContentBlock) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func inputResult(entry events.InputJournal, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
-	receipt := runtime.InputReceipt{InputID: input.InputID}
-	if entry.NativeID != session.Status.NativeID || entry.Generation != session.Metadata.Generation ||
-		entry.Request.Purpose != input.Purpose || !sameContent(entry.Request.Original, input.Content) {
-		return receipt, &runtime.OperationError{Code: "conflict", Reason: "input_identity_conflict", Message: "Input ID belongs to a different request"}
-	}
-	if entry.Result == nil {
-		return receipt, unknownOutcome("input_unverified", "Original input result is unconfirmed; do not resend")
-	}
-	receipt = agentrelay.MapInputReceipt(*entry.Result)
-	receipt.InputID = input.InputID
-	if entry.ErrorCode != "" {
-		return receipt, &runtime.OperationError{Code: entry.ErrorCode, Reason: entry.ErrorReason, Message: "Original input did not complete successfully"}
-	}
-	return receipt, nil
-}
-
 func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
 	unsent := runtime.InputReceipt{InputID: input.InputID, Acceptance: runtime.Acceptance{Sent: new(false)}}
 	lane.ledger.mu.Lock()
-	if err := s.validateInputJournalHead(session); err != nil {
-		lane.ledger.mu.Unlock()
-		return unsent, err
-	}
 	history, err := s.laneDialogue(lane)
 	if err != nil {
 		lane.ledger.mu.Unlock()
 		return unsent, err
-	}
-	if entry, exists := history.inputs[input.InputID]; exists {
-		lane.ledger.mu.Unlock()
-		return inputResult(entry, session, input)
 	}
 	sdk, projects := lane.binding.Session.(runtime.UserInputSession)
 	var provider string
@@ -274,33 +204,41 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 			entry.CodexHandoffDigest = codexHandoffDigest(encoded)
 		}
 	}
-	head, err := s.writeInputJournal(session, entry)
-	if err != nil {
-		lane.ledger.mu.Unlock()
-		return unsent, err
-	}
-	history.recordInput(entry)
-	updated, err := s.updateSession(resource.SessionRef{SessionID: session.Status.SessionID}, func(current *resource.Session) bool {
-		if !sameSessionRoute(session, *current) {
-			return false
+	if prefix != "" || input.Purpose != agent.UserInputPurposeUser && provider == "claude" {
+		fact := events.UserCorrelation{
+			Request: entry.Request, NativeID: entry.NativeID, Generation: entry.Generation,
+			WireDigest: entry.WireDigest, CodexHandoffDigest: entry.CodexHandoffDigest,
 		}
-		current.Recovery.InputJournalHead = head
-		if prefix != "" {
-			if freshHandoff {
-				current.Recovery.HandoffHistory.AttemptID = entry.Request.AttemptID
-			} else {
-				current.Recovery.HandoffHistory.After = window.Through
+		if fact.WireDigest != "" || fact.CodexHandoffDigest != "" {
+			base := dialogueBase(session, uuid.NewString(), entry.Request.AttemptID)
+			if err := s.commitDialogueFact(base, fact); err != nil {
+				lane.ledger.mu.Unlock()
+				return unsent, err
 			}
 		}
-		return true
-	})
+	}
+	if entry.WireDigest != "" || entry.CodexHandoffDigest != "" {
+		history.recordInput(entry)
+	}
+	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	if prefix != "" {
+		updated, err := s.updateSession(ref, func(current *resource.Session) bool {
+			if !sameSessionRoute(session, *current) || current.Recovery.HandoffHistory != window {
+				return false
+			}
+			current.Recovery.HandoffHistory.AttemptID = entry.Request.AttemptID
+			return true
+		})
+		if err != nil {
+			lane.ledger.mu.Unlock()
+			return unsent, err
+		}
+		if updated.Recovery.HandoffHistory.AttemptID != entry.Request.AttemptID {
+			lane.ledger.mu.Unlock()
+			return unsent, runtime.FailedPrecondition("input target changed before dispatch")
+		}
+	}
 	lane.ledger.mu.Unlock()
-	if err != nil {
-		return unsent, err
-	}
-	if updated.Recovery.InputJournalHead != head {
-		return unsent, runtime.FailedPrecondition("input target changed before dispatch")
-	}
 
 	var result agent.UserSubmitResult
 	var dispatchErr error
@@ -324,37 +262,69 @@ func (s *Service) submitDialogue(ctx context.Context, lane *lane, session resour
 		result.Receipt.Acceptance.Sent != nil && *result.Receipt.Acceptance.Sent {
 		entry.Submitted = result.Submitted
 	}
-	if dispatchErr != nil {
-		entry.ErrorCode = "outcome_unknown"
-		entry.ErrorReason = "input_unverified"
-		if classified, ok := errors.AsType[*runtime.OperationError](dispatchErr); ok {
-			entry.ErrorCode, entry.ErrorReason = classified.Code, classified.Reason
-		}
-	}
 	receipt := agentrelay.MapInputReceipt(result.Receipt)
 	receipt.InputID = input.InputID
 	lane.ledger.mu.Lock()
 	defer lane.ledger.mu.Unlock()
-	if _, err := s.writeInputJournal(session, entry); err != nil {
-		s.fail(lane, err)
-		return receipt, unknownOutcome("input_result_not_committed", "Input result was not durably committed; do not resend")
+	if entry.WireDigest != "" || entry.CodexHandoffDigest != "" {
+		history.recordInput(entry)
 	}
-	history.recordInput(entry)
+	if prefix != "" && handoffNotDelivered(entry.Result) {
+		if _, err := s.updateSession(ref, func(current *resource.Session) bool {
+			if !sameSessionRoute(session, *current) || current.Recovery.HandoffHistory.AttemptID != entry.Request.AttemptID {
+				return false
+			}
+			current.Recovery.HandoffHistory.AttemptID = ""
+			return true
+		}); err != nil {
+			s.fail(lane, err)
+		}
+	}
 	if entry.Submitted != nil {
 		submitted = &entry
+		row, err := submittedUserRow(session, entry)
+		if err == nil {
+			base := dialogueBase(session, uuid.NewString(), entry.Request.AttemptID)
+			base.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: session.Status.NativeID}
+			err = s.commitDialogueFact(base, events.UserSubmission{EventID: entry.Submitted.EventID, Row: *row})
+		}
+		if err != nil {
+			s.fail(lane, err)
+			return receipt, unknownOutcome("input_history_not_committed", "Input history could not be committed; do not resend")
+		}
+	} else if dispatchErr == nil && result.Receipt.Result == agent.InputApplied && receipt.Acceptance.Sent != nil &&
+		*receipt.Acceptance.Sent && input.Purpose == agent.UserInputPurposeUser {
+		base := dialogueBase(session, uuid.NewString(), entry.Request.AttemptID)
+		base.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: session.Status.NativeID}
+		if err := s.commitDialogueFact(base, events.HandoffUser{Content: input.Content}); err != nil {
+			s.fail(lane, err)
+			return receipt, unknownOutcome("input_history_not_committed", "Input history could not be committed; do not resend")
+		}
 	}
 	return receipt, dispatchErr
 }
 
 func (history *dialogueHistory) handoffAttemptNotDelivered(attemptID string) bool {
-	entry := history.inputs[history.attempts[attemptID]]
-	if entry.Request.AttemptID != attemptID || entry.Result == nil || entry.Result.Result == agent.InputApplied {
+	entry := history.inputs[attemptID]
+	return entry.Request.AttemptID == attemptID && handoffNotDelivered(entry.Result)
+}
+
+func handoffNotDelivered(result *agent.InputReceipt) bool {
+	if result == nil || result.Result == agent.InputApplied {
 		return false
 	}
-	evidence := entry.Result.Acceptance
+	evidence := result.Acceptance
 	return (evidence.NativeAccepted == nil || !*evidence.NativeAccepted) &&
 		(evidence.Sent != nil && !*evidence.Sent ||
-			entry.Result.Result == agent.InputNotApplied && evidence.NativeAccepted != nil && !*evidence.NativeAccepted)
+			result.Result == agent.InputNotApplied && evidence.NativeAccepted != nil && !*evidence.NativeAccepted)
+}
+
+func (s *Service) commitDialogueFact(base events.EventBase, payload events.Payload) error {
+	event, err := events.NewEvent(base, payload, events.Source{})
+	if err != nil {
+		return err
+	}
+	return s.commitHistory(event)
 }
 
 func (s *Service) finishDialogueReservation(ctx context.Context, lane *lane, submitted *events.InputJournal) {
@@ -402,22 +372,35 @@ func (s *Service) projectSubmitted(session resource.Session, history *dialogueHi
 	if fact == nil {
 		return nil, nil
 	}
-	if fact.Root != entry.NativeID || fact.AttemptID != entry.Request.AttemptID || fact.InputID != entry.Request.InputID || fact.Purpose != entry.Request.Purpose {
-		return nil, errors.New("SDK submission fact does not match the persisted intent")
-	}
 	if _, err := s.history.CommittedPosition(session.Status.SessionID, fact.EventID); !errors.Is(err, store.ErrNotFound) {
 		if err != nil {
 			return nil, &historyReadFailure{err}
 		}
 		return nil, nil
 	}
-	row, err := agent.ProjectUser(agent.UserObservation{Submitted: fact, Original: entry.Request.Original, NativeDomain: session.Recovery.RuntimeUID}, nil)
+	row, err := submittedUserRow(session, entry)
 	if err != nil {
 		return nil, err
 	}
 	base := dialogueBase(session, fact.EventID, "")
 	base.Agent = origin
 	return s.projectDialogue(session, history, base, events.Source{}, *row)
+}
+
+func submittedUserRow(session resource.Session, entry events.InputJournal) (*agent.DialogueUser, error) {
+	fact := entry.Submitted
+	if fact.Root != entry.NativeID || fact.AttemptID != entry.Request.AttemptID || fact.InputID != entry.Request.InputID || fact.Purpose != entry.Request.Purpose {
+		return nil, errors.New("SDK submission fact does not match the input")
+	}
+	row, err := agent.ProjectUser(agent.UserObservation{Submitted: fact, Original: entry.Request.Original, NativeDomain: session.Recovery.RuntimeUID}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, errors.New("SDK submission fact has no history projection")
+	}
+	row.Key += ":" + fact.AttemptID
+	return row, nil
 }
 
 func (s *Service) projectDialogue(session resource.Session, history *dialogueHistory, base events.EventBase, source events.Source, row agent.DialogueUser) (*events.SessionEvent, error) {
@@ -492,25 +475,37 @@ func (s *Service) recoverDialogue(session resource.Session) error {
 		return err
 	}
 	for _, submission := range history.results {
-		entry := history.inputs[submission.inputID]
+		entry := history.inputs[submission.attempt]
+		nativeID := entry.NativeID
+		if submission.projection != nil {
+			nativeID = submission.projection.Row.Root
+		}
 		original := session
-		if entry.NativeID != session.Status.NativeID {
+		if nativeID != session.Status.NativeID {
 			for _, target := range session.Recovery.Retired {
-				if target.NativeID == entry.NativeID {
+				if target.NativeID == nativeID {
 					original.Status.NativeID = target.NativeID
 					original.Recovery.RuntimeUID = target.RuntimeUID
 					break
 				}
 			}
 			for _, target := range session.Recovery.Previous {
-				if target.NativeID == entry.NativeID {
+				if target.NativeID == nativeID {
 					original.Status.NativeID = target.NativeID
 					original.Recovery.RuntimeUID = target.RuntimeUID
 					break
 				}
 			}
 		}
-		event, err := s.projectSubmitted(original, history, entry, submission.origin)
+		var event *events.SessionEvent
+		var err error
+		if staged := submission.projection; staged != nil {
+			base := dialogueBase(original, staged.EventID, "")
+			base.Agent = submission.origin
+			event, err = s.projectDialogue(original, history, base, events.Source{}, staged.Row)
+		} else {
+			event, err = s.projectSubmitted(original, history, entry, submission.origin)
+		}
 		if err != nil {
 			return err
 		}

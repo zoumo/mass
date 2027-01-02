@@ -991,7 +991,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 
 func sendReplayPrompt(ctx context.Context, api *client.Client, session rpcwire.SessionV7, input runtime.Input) (rpcwire.PromptReceipt, error) {
 	ref := resource.SessionRef{Namespace: session.Metadata.Namespace, Name: session.Metadata.Name}
-	expected := rpcwire.PromptPrecondition{Namespace: ref.Namespace, Name: ref.Name, Agent: session.Status.Agent}
+	expected := rpcwire.PromptPrecondition{SessionID: session.Status.Agent.SessionID}
 	return api.SendPromptV7(ctx, ref, input, &expected)
 }
 

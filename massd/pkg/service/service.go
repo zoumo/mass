@@ -182,7 +182,6 @@ type lane struct {
 	route               uint64
 	binding             *sessionBinding
 	inputInFlight       bool // protected by Service.mu
-	promptInFlight      string
 	pendingRequests     map[agent.InteractionRef]struct{}
 	configMu            sync.Mutex
 	unconfirmedConfig   map[agent.ConfigID]struct{}
@@ -244,6 +243,7 @@ type Service struct {
 	closing            bool
 	resumes            map[string]*resumeAttempt
 	resumeSlots        chan struct{}
+	prompts            promptCache
 	idleTimeout        time.Duration
 	clock              Clock
 	telemetry          serviceTelemetry
@@ -855,47 +855,37 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err != nil {
 		return notSent, err
 	}
-	return s.sendPrompt(ctx, r, input, false)
+	return s.sendPrompt(ctx, r, input)
 }
 
-func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input, v7 bool) (runtime.InputReceipt, error) {
+func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
 	input = input.WithID()
 	if input.Purpose == "" {
 		input.Purpose = agent.UserInputPurposeUser
 	}
 	notSent := runtime.InputReceipt{InputID: input.InputID, Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	id := session.Status.SessionID
-	entry, found, err := s.findInput(session, input.InputID)
-	if err != nil {
-		if v7 {
-			return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_journal_unavailable", "Original input evidence could not be checked")
-		}
-		return notSent, err
+	key, pending, receipt, err := s.prompts.begin(session, input, time.Now())
+	if !pending {
+		return receipt, err
 	}
-	if found {
-		return inputResult(entry, session, input)
+	settled := func(receipt runtime.InputReceipt, err error) {
+		s.prompts.finish(key, receipt, err, time.Now())
 	}
 	opts := sessionWorkOptions{
 		operation: "mass.session.prompt", input: true,
 		allowObservedUnknown: session.Recovery.Route != 0, route: &session,
 	}
-	if v7 {
-		opts.promptID = input.InputID
-	}
-	receipt, err := sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
+	return sessionWorkOwned(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, settled, func(owner context.Context, _ *runBinding, lane *lane) (runtime.InputReceipt, error) {
 		current, err := s.readSession(resource.SessionRef{SessionID: id})
 		if err != nil {
 			return notSent, err
 		}
-		if current.Metadata.Generation != session.Metadata.Generation || !sameSessionRoute(session, current) {
+		if !sameSessionRoute(session, current) {
 			return notSent, runtime.FailedPrecondition("input target changed before admission")
 		}
 		return s.submitDialogue(owner, lane, current, input)
 	})
-	if v7 && errors.Is(err, errSamePromptInFlight) {
-		return runtime.InputReceipt{InputID: input.InputID}, unknownOutcome("input_unverified", "Original input is still in flight")
-	}
-	return receipt, err
 }
 
 func (s *Service) ListHistoryEvents(ref resource.SessionRef, q store.HistoryQuery) (store.HistoryPage, error) {

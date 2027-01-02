@@ -184,10 +184,9 @@ func (c *Client) SendPromptV7(ctx context.Context, ref resource.SessionRef, inpu
 	params := struct {
 		SessionRef   sessionRefV7                `json:"sessionRef"`
 		PromptID     string                      `json:"promptId,omitempty"`
-		Purpose      string                      `json:"purpose,omitempty"`
 		Content      []events.ContentBlock       `json:"content"`
 		Precondition *rpcwire.PromptPrecondition `json:"precondition,omitempty"`
-	}{target, input.InputID, string(input.Purpose), input.Content, expected}
+	}{target, input.InputID, input.Content, expected}
 	var receipt rpcwire.PromptReceipt
 	var rawReceipt json.RawMessage
 	err = c.callWith(ctx, "session/prompt", params, &receipt, true, &rawReceipt)
@@ -219,10 +218,10 @@ func (c *Client) SendPromptFromSessionV7(ctx context.Context, snapshot rpcwire.S
 		return unsent, &runtime.OperationError{Code: "failed_precondition", Reason: "prompt_target_unavailable", Message: "The Session has no confirmed native target"}
 	}
 	ref := resource.SessionRef{Namespace: snapshot.Metadata.Namespace, Name: snapshot.Metadata.Name}
-	expected := rpcwire.PromptPrecondition{Namespace: ref.Namespace, Name: ref.Name, Agent: snapshot.Status.Agent}
+	expected := rpcwire.PromptPrecondition{SessionID: snapshot.Status.Agent.SessionID}
 	if snapshot.Status.State == events.Unknown {
 		var err error
-		snapshot, err = c.waitForPromptSnapshot(ctx, ref, expected.Agent)
+		snapshot, err = c.waitForPromptSnapshot(ctx, ref, snapshot.Status.Agent)
 		if err != nil {
 			return unsent, err
 		}

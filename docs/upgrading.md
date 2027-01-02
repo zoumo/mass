@@ -64,6 +64,31 @@ MASS UID into a native ID.
 `session resume` and a separate prompt to continue. See the
 [v7 contract](../harness/bindings/jsonrpc.md#方法与寻址).
 
+The v7 Prompt contract has no `purpose` field and accepts only `sessionId`
+inside `precondition`. Follow-up prompts address the Session by its stable
+name and use the native ID from the same snapshot as the precondition. After a
+restart or cache eviction, submitting the same Prompt ID may send it again.
+Reconcile uncertain work before retrying. Keep matched backups and binaries
+even when rolling back between v7 builds: earlier builds do not decode the
+new private history records.
+
+Core now makes the replacement Issue or Ticket summary available through the
+current binding's Role MCP `get_internal_event`, not in the work Prompt. A
+replacement Session that was already created with the old role instructions
+may become `blocked` with `replacement_summary_guide_missing` when it has work
+that needs an unconfirmed summary. Its pending work stays queued across a
+restart. This does not block original bindings, standalone reminders, or a
+binding with evidence that its old summary was already sent.
+
+To recover, verify the current binding and inspect any uncertain effects.
+Use the operator's explicit replacement action on that binding
+(`POST /apis/core/v1/session-bindings/{id}/replacements` with a new
+`operationId` and current `expectedConfigRevision`). If Core requires
+reconciliation, acknowledge possible duplication only after inspecting the
+evidence. Wait for confirmed release and the new binding; it can read its
+own summary before working the queued items. Do not use a blind retry or edit
+the saved binding's system prompt or identity digest.
+
 ## Cut over from MASS JSON-RPC v4 to v6
 
 This release changes both the wire protocol and the MASS storage identity.

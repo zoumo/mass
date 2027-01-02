@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -100,11 +101,15 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	require.NoError(t, tx.Commit())
 	batch, err := store.selectInternalBatch(ctx, current, allEventSequences)
 	require.NoError(t, err)
-	require.Len(t, batch.items, 2)
+	require.Len(t, batch.items, 1)
 	require.Equal(t, "update", batch.items[0].ID)
-	require.Equal(t, sessionHandoffKind, batch.items[1].Kind)
-	require.Contains(t, batch.input.Content[0].Text.Text, "Core 历史存在缺失")
+	require.NotContains(t, batch.input.Content[0].Text.Text, "Core 历史存在缺失")
 	require.NoError(t, store.admitInternalBatch(ctx, current, batch, "second-attempt"))
+	summary, err := store.queryEvents(ctx, current, handoffEventID(current), eventListArgs{})
+	require.NoError(t, err)
+	raw, err := json.Marshal(summary)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "Core 历史存在缺失")
 	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "second-attempt", Status: "delivered"}))
 	_, err = store.ticket.Reply(ctx, ticketBindingFromCore(current), []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"done"}}}`))
 	require.NoError(t, err)

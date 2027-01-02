@@ -100,6 +100,11 @@ func (s *Service) handoffPrefixFor(session resource.Session, target string, wind
 				return "", "", false
 			}
 			return "User", handoffUserText(payload.Request.Original), true
+		case events.HandoffUser:
+			if event.Agent == nil || event.Agent.SessionID == target {
+				return "", "", false
+			}
+			return "User", handoffUserText(payload.Content), true
 		case events.AgentMessage:
 			if event.ItemID == "" || payload.Phase != "" && payload.Phase != "final_answer" {
 				return "", "", false

@@ -6,6 +6,9 @@ const (
 	DialogueUserType    = "dialogue.user"
 	HistoryCoverageType = "session.history_coverage"
 	inputJournalType    = "input.intent"
+	userCorrelationType = "dialogue.correlation"
+	userSubmissionType  = "dialogue.submission"
+	handoffUserType     = "handoff.user"
 )
 
 type HistoryCoverage struct {
@@ -25,10 +28,31 @@ type InputJournal struct {
 	ErrorReason        string                    `json:"errorReason,omitempty"`
 }
 
-func (e SessionEvent) Private() bool { return e.Type() == inputJournalType }
+type UserCorrelation struct {
+	Request            agent.UserSubmitRequest `json:"request"`
+	NativeID           string                  `json:"nativeId"`
+	Generation         uint64                  `json:"generation"`
+	WireDigest         string                  `json:"wireDigest,omitempty"`
+	CodexHandoffDigest string                  `json:"codexHandoffDigest,omitempty"`
+}
+
+type HandoffUser struct {
+	Content []agent.ContentBlock `json:"content"`
+}
+
+type UserSubmission struct {
+	EventID string             `json:"eventId"`
+	Row     agent.DialogueUser `json:"row"`
+}
+
+func (e SessionEvent) Private() bool { return privateType(e.Type()) }
+
+func privateType(kind string) bool {
+	return kind == inputJournalType || kind == userCorrelationType || kind == userSubmissionType || kind == handoffUserType
+}
 
 func PublicType(kind string) bool {
-	return kind != inputJournalType && kind != string(agent.EventUserMessage) && ValidType(kind)
+	return !privateType(kind) && kind != string(agent.EventUserMessage) && ValidType(kind)
 }
 
 func (e SessionEvent) NativeUser() *agent.Event { return e.user }
