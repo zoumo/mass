@@ -242,10 +242,11 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 					<-target.relay.Done()
 				}
 				if tc.name == "session_route_ack" {
-					require.NoError(t, pipe.SendLoadControl(t.Context(), events.LoadControl{
-						Namespace: "one", SessionName: "target", SessionID: "native", Source: target.source,
-						LoadID: secret, Phase: "failed",
-					}))
+					fact, err := events.NewEvent(events.EventBase{
+						EventID: "9f4d48e0-8c33-4f2c-bfac-343b6d2a2cd3", Namespace: "one", SessionName: "target", SessionID: "native", Time: time.Now(),
+					}, events.SessionError{Reason: "fixture", Message: secret}, target.source)
+					require.NoError(t, err)
+					require.NoError(t, pipe.Send(t.Context(), fact))
 					_, err = pipe.Next(t.Context())
 					require.NoError(t, err, "hold the last fact without acknowledging its routing")
 				}
@@ -368,15 +369,16 @@ func TestExitedSessionRequiresReleaseProof(t *testing.T) {
 	require.Zero(t, native.closes)
 }
 
-func TestExitedReplaySeparatesReadFailureFromReleaseProof(t *testing.T) {
+func TestExitedSessionSeparatesReadFailureFromReleaseProof(t *testing.T) {
 	native := &exitedResumeSession{process: exitedProcess{released: make(chan struct{})}}
 	close(native.process.released)
 	core := NewCore(&lifecycleProvider{}, Options{})
 	session := heldSession(core, native)
-	relay, err := Start(t.Context(), Config{Session: native, Address: session.address, Sink: session.pipe.Send, Replay: &ReplayConfig{Context: t.Context(), LoadID: "load", Complete: func(context.Context) error { t.Error("replay without marker"); return nil }}})
+	relay, err := Start(t.Context(), Config{Session: native, Address: session.address, Sink: session.pipe.Send, ExpectedEOF: func() bool { return false }})
 	require.NoError(t, err)
 	session.relay = relay
-	require.Error(t, relay.WaitReplay())
+	<-relay.Done()
+	require.Error(t, relay.Err())
 	require.NoError(t, relay.DeliveryErr())
 	require.NoError(t, session.Close(t.Context()))
 	require.NoError(t, core.Stop(t.Context()))
@@ -385,7 +387,7 @@ func TestExitedReplaySeparatesReadFailureFromReleaseProof(t *testing.T) {
 
 func TestResumeMismatchRequiresCleanupBeforeFirstInput(t *testing.T) {
 	native := &exitedResumeSession{process: exitedProcess{released: make(chan struct{})}}
-	core := NewCore(failedResumeProvider{native: native}, Options{Validate: runtime.ValidateTextInput, Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
+	core := NewCore(failedResumeProvider{native: native}, Options{Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
 	core.started = true
 	session := core.NewSession(runtime.Address{Namespace: "one", SessionName: "original"})
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -420,7 +422,7 @@ func (session *failedInputSession) StartOrSteer(ctx context.Context, input agent
 func TestResumeFailedFirstInputRetainsSessionUntilRelease(t *testing.T) {
 	native := &failedInputSession{returned: make(chan struct{})}
 	native.process.released = make(chan struct{})
-	core := NewCore(failedResumeProvider{native: native}, Options{Validate: runtime.ValidateTextInput, Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
+	core := NewCore(failedResumeProvider{native: native}, Options{Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
 	core.started = true
 	session := core.NewSession(runtime.Address{Namespace: "one", SessionName: "original"})
 	info, err := session.Open(t.Context(), runtime.OpenRequest{ResumeID: native.ID(), Spec: runtime.SessionSpec{Cwd: t.TempDir()}})

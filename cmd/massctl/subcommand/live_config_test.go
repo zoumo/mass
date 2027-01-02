@@ -19,12 +19,12 @@ func TestLiveSessionConfigurationCLI(t *testing.T) {
 			endpoint := newRPCService(t, "", func(call *rpcTestCall) {
 				calls++
 				assert.Equal(t, "session/setConfig", call.Method)
-				expected := `{"session":{"sessionId":"target"},"change":{"id":"model","value":" Native Model "}}`
+				expected := `{"sessionRef":{"sessionId":"target"},"change":{"id":"model","value":" Native Model "}}`
 				if namespace != "" {
-					expected = `{"session":{"namespace":"demo","name":"target"},"change":{"id":"model","value":" Native Model "}}`
+					expected = `{"sessionRef":{"namespace":"demo","name":"target"},"change":{"id":"model","value":" Native Model "}}`
 				}
 				assert.JSONEq(t, expected, string(call.Params))
-				call.respond(json.RawMessage(`{"session":{"metadata":{"namespace":"demo","name":"target"},"spec":{"runtimeRef":"agent","cwd":"/work","archived":false},"status":{"sessionId":"target","state":"idle"}},"receipt":{"change":{"id":"model","value":" Native Model "},"acceptance":{"sent":true,"nativeAccepted":true},"persistence":"committed"}}`))
+				call.respond(json.RawMessage(`{"session":{"metadata":{"namespace":"demo","name":"target"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work","archived":false},"status":{"agent":{"runtimeRef":{"name":"agent"},"sessionId":"target"},"state":"idle"}},"receipt":{"change":{"id":"model","value":" Native Model "},"evidence":{"sent":"yes","accepted":"yes"},"persistence":"committed"}}`))
 			})
 			args := []string{"--url", endpoint, "-o", "json", "session", "set-config", "target", "--id", "model", "--value", " Native Model "}
 			if namespace != "" {
@@ -32,7 +32,7 @@ func TestLiveSessionConfigurationCLI(t *testing.T) {
 			}
 			var out, stderr bytes.Buffer
 			require.Equal(t, 0, subcommand.Run(t.Context(), args, strings.NewReader(""), &out, &stderr), stderr.String())
-			require.JSONEq(t, `{"session":{"metadata":{"namespace":"demo","name":"target"},"spec":{"runtimeRef":"agent","cwd":"/work","archived":false},"status":{"sessionId":"target","state":"idle"}},"receipt":{"change":{"id":"model","value":" Native Model "},"acceptance":{"sent":true,"nativeAccepted":true},"persistence":"committed"}}`, out.String())
+			require.JSONEq(t, `{"session":{"metadata":{"namespace":"demo","name":"target"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/work","archived":false},"status":{"agent":{"runtimeRef":{"name":"agent"},"sessionId":"target"},"state":"idle"}},"receipt":{"change":{"id":"model","value":" Native Model "},"evidence":{"sent":"yes","accepted":"yes"},"persistence":"committed"}}`, out.String())
 			require.Equal(t, 1, calls)
 		})
 	}

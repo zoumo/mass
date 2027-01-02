@@ -22,7 +22,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/internal/httpaddress"
-	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
@@ -313,6 +312,9 @@ const rolePromptTemplatesHeading = "\nConfigured Ticket Agent templates\n"
 
 func makeSpec(c Config, b sessionpkg.SessionBinding) (resource.SessionSpec, error) {
 	prompt := bindingSystemPrompt(b)
+	if needsReplacementSummary(b) {
+		prompt += "\n\n" + replacementReadGuide(b, c.Features.CodeModeCoreTools)
+	}
 	if b.Role == "issue" {
 		raw, err := json.Marshal(c.Sessions.Ticket.templateSummaries())
 		if err != nil {
@@ -422,9 +424,6 @@ func (s *Server) capabilityFile(b sessionpkg.SessionBinding, token string) error
 }
 
 func bindingSessionRef(b sessionpkg.SessionBinding) resource.SessionRef {
-	if b.SessionID != "" {
-		return resource.SessionRef{SessionID: b.SessionID}
-	}
 	return resource.SessionRef{Namespace: b.Namespace, Name: b.Name}
 }
 
@@ -521,8 +520,7 @@ func (s *Store) markBindingFlag(ctx context.Context, b sessionpkg.SessionBinding
 	return err == nil && count == 1, nil
 }
 
-func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding, token string, chatInput *chatResumeInput) (bool, string) {
-	chatPrompt := chatInput != nil
+func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding, token string, chatPrompt bool) (bool, string) {
 	if s.store.telemetry.tracesEnabled {
 		parent := s.store.bindingCreationContext(ctx, b.ID)
 		if parent.IsValid() {
@@ -634,7 +632,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return false
 		}
 		if !s.config.matchesSessionTools(b, observed.Spec) {
-			b.SessionID, b.SessionUID = observed.Status.SessionID, observed.Metadata.UID
+			b.SessionID, b.SessionUID = observed.Status.NativeID, sessionpkg.StableSessionKey(observed)
 			readRuntime(observed)
 			b.State, b.LastError, b.NextAttemptAt = "blocked", s.config.sessionToolsMismatchReason(b, observed.Spec), ""
 			if b.LastError == remoteComputerConfigurationChanged {
@@ -714,7 +712,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	if b.HandoffPending && b.SessionUID == "" {
 		// Resolve an interrupted Create by its reserved name before a handoff.
 		if err == nil {
-			b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+			b.SessionID, b.SessionUID = found.Status.NativeID, sessionpkg.StableSessionKey(found)
 			readRuntime(found)
 			record()
 			return false, retryAt
@@ -839,7 +837,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return false, retryAt
 		}
 		if !sessionPrepared(found) && b.SessionID == "" {
-			b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+			b.SessionID, b.SessionUID = found.Status.NativeID, sessionpkg.StableSessionKey(found)
 			readRuntime(found)
 			if s.store.updateBinding(ctx, b) != nil || begin() != nil {
 				return false, retryAt
@@ -891,7 +889,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		}
 		if b.Role == "ticket" && !chatPrompt && found.Spec.Archived && !sessionpkg.ResumeRecoveryMissing(found) {
 			phase = "unarchive"
-			original := resource.SessionRef{SessionID: found.Status.SessionID}
+			original := bindingSessionRef(b)
 			if !startRecoveryWindow() || s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
 				return false, retryAt
 			}
@@ -921,7 +919,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		}
 		settled := sessionpkg.ResumeRecoveryMissing(found) && (participantReplacement(b.Role) || missingFromDispatch)
 		if (offline || resumeRequired || chatPrompt && found.Spec.Archived) && !settled && found.Status.State != "closing" && found.Status.State != "opening" {
-			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
+			original, uid := bindingSessionRef(b), sessionpkg.StableSessionKey(found)
 			phase = "resume"
 			unknown := ownershipUnconfirmed(found)
 			generation := found.Metadata.Generation
@@ -937,16 +935,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
 				return false, retryAt
 			}
-			if chatPrompt {
-				result, resumeErr := resumeInput(call, c, b, chatInput.input)
-				chatInput.attempted, chatInput.err = true, resumeErr
-				err, resumed = resumeErr, result.Session
-				if err == nil {
-					chatInput.receipt, chatInput.err = resumeInputOutcome(result)
-				}
-			} else {
-				err = c.ResumeSession(call, original, &resumed)
-			}
+			err = c.ResumeSession(call, original, &resumed)
 			if err == nil {
 				if b.Role == "ticket" {
 					if !validateSnapshot(resumed) {
@@ -972,7 +961,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				}
 				missing := b.Recovery.Resume.Classification == "recovery_material_missing"
 				var observed resource.Session
-				if readBack(original, &observed) == nil && sessionpkg.MatchesSessionIdentity(observed, original.SessionID, uid) {
+				if readBack(original, &observed) == nil && sessionpkg.MatchesSessionIdentity(observed, b.SessionID, uid) {
 					applied := sessionpkg.BindingMatches(b, observed)
 					switch {
 					case applied && tryReplacement(observed, missing || sessionpkg.ResumeRecoveryMissing(observed), true):
@@ -1025,14 +1014,14 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	}
 	b.HandoffPending, b.Close = false, nil
 	b.State, b.LastError, b.NextAttemptAt = "ready", "", ""
-	b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+	b.SessionID, b.SessionUID = found.Status.NativeID, sessionpkg.StableSessionKey(found)
 	readRuntime(found)
 	freshReplacement := !chatPrompt && b.Role == "ticket" && revision == 0 && b.PreviousSessionBindingID != ""
 	return record() && (activeTicketRecovery() || freshReplacement), ""
 }
 
 // The local Claude driver waits for process exit. Close only the idle version we observed.
-func closeHandoffSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, found resource.Session) (resource.Session, error) {
+func closeHandoffSession(ctx context.Context, c *coreMASS, b sessionpkg.SessionBinding, found resource.Session) (resource.Session, error) {
 	ref := bindingSessionRef(b)
 	if found.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, found) || !ownedOnlineSession(found) || found.Status.State != "idle" {
 		return found, model.Problem("conflict", "waiting for previous work to settle")
@@ -1220,7 +1209,7 @@ WITH recipients AS MATERIALIZED (
  SELECT DISTINCT receiver_kind AS kind, receiver_id AS owner
  FROM internal_events WHERE delivery_status IN ('pending','dispatching')
  AND receiver_kind IN ('issue','ticket') AND seq<=?6
- AND NOT (kind='` + sessionHandoffKind + `' AND delivery_status='pending')
+ AND kind<>'` + sessionHandoffKind + `'
 ), candidate_ids AS MATERIALIZED (
  SELECT DISTINCT id FROM (
   SELECT id FROM session_bindings WHERE state='pending' AND next_attempt_at<=?1 AND retired_at IS NULL
@@ -1368,7 +1357,7 @@ func (s *Server) reconcileBinding(ctx context.Context, b sessionpkg.SessionBindi
 		}
 		defer unlock()
 		if b.NextAttemptAt <= model.Now() && ctx.Err() == nil && (b.Recovery == nil || b.Recovery.Status != "reconciling") {
-			return s.prepare(ctx, call, b, token, nil)
+			return s.prepare(ctx, call, b, token, false)
 		}
 	case "ready":
 		// Serialize input to the same native Session across bindings.
@@ -1456,6 +1445,8 @@ func (s *Server) updateBindingAfterDispatch(ctx context.Context, b sessionpkg.Se
 	case a.ErrorCode == "session_configuration_conflict":
 		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
 	case a.ErrorCode == codeModeConfigurationChanged:
+		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
+	case a.ErrorCode == replacementGuideMissing:
 		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
 	case a.ErrorCode == remoteComputerConfigurationChanged:
 		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, after(15*time.Second)

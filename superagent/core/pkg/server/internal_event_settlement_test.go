@@ -19,6 +19,28 @@ func TestInternalEventHandoffDoesNotScheduleDelivery(t *testing.T) {
 		handoffEventID(binding), binding.OwnerID, model.Now())
 	require.NoError(t, err)
 	require.Empty(t, server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1, allEventSequences))
+	_, err = server.store.database().ExecContext(t.Context(), `UPDATE internal_events
+ SET delivery_status='dispatching',attempts='[{"id":"legacy-attempt"}]' WHERE event_id=?`, handoffEventID(binding))
+	require.NoError(t, err)
+	require.Empty(t, server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1, allEventSequences))
+	_, err = server.store.database().ExecContext(t.Context(), `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+ VALUES('actual-work','context_supplement','issue',?,'ticket',?,?,1,'pending')`, binding.IssueID, binding.OwnerID, model.Now())
+	require.NoError(t, err)
+	candidates := server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1, allEventSequences)
+	require.Len(t, candidates, 1)
+	require.Equal(t, binding.ID, candidates[0].id)
+	batch, err := server.store.selectInternalBatch(t.Context(), binding, allEventSequences)
+	require.NoError(t, err)
+	require.Len(t, batch.items, 1)
+	require.Equal(t, "actual-work", batch.items[0].ID)
+	require.NoError(t, server.store.admitInternalBatch(t.Context(), binding, batch, "actual-attempt"))
+	require.NoError(t, server.store.finishInternalBatch(t.Context(), batch, sessionpkg.Attempt{ID: "actual-attempt", Status: "delivered"}))
+	var legacyStatus, legacyAttempts string
+	require.NoError(t, server.store.database().QueryRowContext(t.Context(), "SELECT delivery_status,attempts FROM internal_events WHERE event_id=?", handoffEventID(binding)).Scan(&legacyStatus, &legacyAttempts))
+	require.Equal(t, "dispatching", legacyStatus)
+	require.JSONEq(t, `[{"id":"legacy-attempt"}]`, legacyAttempts)
+	require.Empty(t, server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1, allEventSequences))
 	otherTicketID := addBindingOwner(t.Context(), t, server.store.database(), binding.IssueID, "other-ticket")
 	_, err = server.store.database().ExecContext(t.Context(), `INSERT INTO session_bindings
  (id,role,owner_id,state,generation,created_at,token,body)
@@ -190,4 +212,24 @@ func TestInternalEventSettlementIsPerEvent(t *testing.T) {
 		require.Equal(t, expected.outcome, outcome, expected.id)
 		require.Empty(t, deferred, expected.id)
 	}
+}
+
+func TestPromptRecoveryDoesNotSettleReopenedBinding(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	ctx := t.Context()
+	_, err := server.store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+ VALUES ('late-receipt','ticket_session_update','issue',?1,'ticket',?2,?3,1,'dispatching',
+ json_array(json_object('id','prior-attempt','bindingId',?4,'bindingGeneration',?5,'startEventId','old-work',
+ 'sessionId',?6,'sessionUid',?7,'outcome','delivered')))`,
+		binding.IssueID, binding.OwnerID, model.Now(), binding.ID, binding.Generation, binding.SessionID, binding.SessionUID)
+	require.NoError(t, err)
+	binding.StartEventID = "new-work"
+	tx, err := server.store.beginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	require.NoError(t, settleParticipantEvents(ctx, tx, binding))
+	var status string
+	require.NoError(t, tx.QueryRowContext(ctx, `SELECT delivery_status FROM internal_events WHERE event_id='late-receipt'`).Scan(&status))
+	require.Equal(t, "dispatching", status)
 }

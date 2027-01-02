@@ -61,10 +61,6 @@ func (out *Outputs) Send(ctx context.Context, event events.SessionEvent) error {
 	return pipe.Send(ctx, event)
 }
 
-func (out *Outputs) SendLoadControl(ctx context.Context, control events.LoadControl) error {
-	return out.Session(control.Namespace, control.SessionName).SendLoadControl(ctx, control)
-}
-
 type Scenario interface {
 	Start(context.Context) (agent.Capabilities, error)
 	Stop(context.Context) error
@@ -107,18 +103,6 @@ func (core *Core) Wait(ctx context.Context) error {
 	}
 }
 
-func (core *Core) ValidateInitialInput(input runtime.Input) error {
-	return ValidateInitialInput(core.Scenario, input)
-}
-
-// ValidateInitialInput applies the same scenario restrictions before and after startup.
-func ValidateInitialInput(scenario Scenario, input runtime.Input) error {
-	if check, ok := scenario.(interface{ ValidateInitialInput(runtime.Input) error }); ok {
-		return check.ValidateInitialInput(input)
-	}
-	return runtime.Unsupported()
-}
-
 func (core *Core) NewSession(address runtime.Address) runtime.Session {
 	out := core.Outputs()
 	out.mu.Lock()
@@ -141,7 +125,7 @@ type Session struct {
 	stream   events.Stream
 	done     chan struct{}
 	once     sync.Once
-	id, load string
+	id       string
 	source   events.Source
 	latest   atomic.Pointer[events.SessionEvent]
 }
@@ -155,7 +139,7 @@ func (session *Session) Status() agent.SessionStatus {
 		return peer.SessionStatus(session.id, session.source)
 	}
 	if e := session.latest.Load(); e != nil && e.SessionID == session.id &&
-		(session.source.SameRun(e.Source()) || session.load != "") {
+		session.source.SameRun(e.Source()) {
 		return e.Payload().(events.StateUpdate).SessionStatus.Clone()
 	}
 	return (agent.SessionStatus{}).Clone()
@@ -181,19 +165,7 @@ func (session *Session) finish(err error) error {
 }
 
 func (session *Session) Open(ctx context.Context, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	session.id, session.load = request.ResumeID, request.LoadID
-	if session.load != "" {
-		if peer, ok := session.scenario.(interface{ ReplaySource() events.Source }); ok {
-			session.source = peer.ReplaySource()
-		}
-		peer, ok := session.scenario.(interface {
-			Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error
-		})
-		if !ok {
-			return runtime.SessionInfo{}, runtime.Unsupported()
-		}
-		return runtime.SessionInfo{}, peer.Replay(ctx, session.id, session.address, request.Spec, session.load)
-	}
+	session.id = request.ResumeID
 	peer, ok := session.scenario.(interface {
 		Open(context.Context, runtime.Address, runtime.OpenRequest) (runtime.SessionInfo, error)
 	})
@@ -261,19 +233,6 @@ func (session *Session) LocalProcess() (agent.LocalProcess, bool) {
 	return nil, false
 }
 
-func (session *Session) CancelHistoryLoad(ctx context.Context) error {
-	if _, ok := session.scenario.(interface{ ReplaySource() events.Source }); ok {
-		return session.Close(ctx)
-	}
-	peer, ok := session.scenario.(interface {
-		CancelHistoryLoad(context.Context, string, string) error
-	})
-	if !ok {
-		return runtime.Unsupported()
-	}
-	return session.finish(peer.CancelHistoryLoad(ctx, session.id, session.load))
-}
-
 func (session *Session) SendPrompt(ctx context.Context, input runtime.Input) (runtime.InputReceipt, error) {
 	peer, ok := session.scenario.(interface {
 		SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error)
@@ -322,13 +281,16 @@ func (session *Session) SetConfig(ctx context.Context, change runtime.ConfigChan
 	return runtime.ConfigReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, runtime.UnsupportedOption("session_config_unsupported", "Configuration unavailable")
 }
 
-func (session *Session) SetTitle(ctx context.Context, title string) error {
+func (session *Session) SetTitle(ctx context.Context, title string) (runtime.Acceptance, error) {
 	if peer, ok := session.scenario.(interface {
 		SetSessionTitle(context.Context, string, string) error
 	}); ok {
-		return peer.SetSessionTitle(ctx, session.id, title)
+		if err := peer.SetSessionTitle(ctx, session.id, title); err != nil {
+			return runtime.Acceptance{}, err
+		}
+		return runtime.Acceptance{Sent: new(true), NativeAccepted: new(true)}, nil
 	}
-	return runtime.Unsupported()
+	return runtime.Acceptance{Sent: new(false)}, runtime.Unsupported()
 }
 
 func (session *Session) Inject(ctx context.Context, input runtime.Input) (runtime.InjectReceipt, error) {

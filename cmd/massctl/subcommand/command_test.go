@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/zoumo/mass/cmd/massctl/subcommand"
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -25,7 +26,7 @@ func (s *CommandSuite) TestRuntimeCreateUsesResourceRPC() {
 	s.T().Setenv("MASS_TOKEN", "test-token")
 	endpoint := newRPCService(s.T(), "test-token", func(call *rpcTestCall) {
 		s.Equal("runtime/create", call.Method)
-		s.JSONEq(`{"input":{"metadata":{"name":"agent"},"spec":{"type":"codex","config":{}}}}`, string(call.Params))
+		s.JSONEq(`{"metadata":{"name":"agent"},"spec":{"type":"codex","config":{}}}`, string(call.Params))
 		call.respond(json.RawMessage(`{"metadata":{"name":"agent"},"spec":{"type":"codex","config":{}},"status":{"state":"stopped"}}`))
 	})
 	var out, stderr bytes.Buffer
@@ -92,7 +93,7 @@ func (s *CommandSuite) TestResourceJSONOutputIsIndented() {
 }
 
 func (s *CommandSuite) TestWatchJSONOutputRemainsOneEventPerLine() {
-	event := `{"eventId":"10000000-0000-4000-8000-000000000001","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:00Z","itemId":"message","type":"agent.message","payload":{"messageId":"message","content":[{"type":"text","text":"hello"}]}}`
+	event := `{"eventId":"10000000-0000-4000-8000-000000000001","namespace":"demo","sessionName":"test","time":"2026-10-20T00:00:00Z","itemId":"message","type":"agent.message","payload":{"messageId":"message","content":[{"type":"text","text":"hello"}]}}`
 	endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
 		s.Equal("session/subscribe", call.Method)
 		call.respond(map[string]string{"subscriptionId": "1"})
@@ -109,15 +110,15 @@ func (s *CommandSuite) TestWatchJSONOutputRemainsOneEventPerLine() {
 }
 
 func (s *CommandSuite) TestWatchJSONPreservesToolIdentityAcrossFrames() {
-	events := []string{
-		`{"eventId":"10000000-0000-4000-8000-000000000001","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:00Z","itemId":"tool_1","type":"agent.tool_call","payload":{"toolCallId":"tool_1","kind":"read","toolName":"Read","provider":"agent","status":"in_progress","rawInput":{"path":"README.md"}}}`,
-		`{"eventId":"10000000-0000-4000-8000-000000000002","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:01Z","itemId":"tool_1","type":"agent.tool_result","payload":{"toolCallId":"tool_1","kind":"read","toolName":"Read","provider":"agent","status":"completed","rawInput":{"path":"README.md"},"content":[{"type":"text","text":"hello"}]}}`,
+	frames := []string{
+		`{"eventId":"10000000-0000-4000-8000-000000000001","namespace":"demo","sessionName":"test","time":"2026-10-20T00:00:00Z","itemId":"tool_1","type":"agent.tool_call","payload":{"toolCallId":"tool_1","kind":"read","toolName":"Read","provider":"agent","status":"in_progress","rawInput":{"path":"README.md"}}}`,
+		`{"eventId":"10000000-0000-4000-8000-000000000002","namespace":"demo","sessionName":"test","time":"2026-10-20T00:00:01Z","itemId":"tool_1","type":"agent.tool_result","payload":{"toolCallId":"tool_1","kind":"read","toolName":"Read","provider":"agent","status":"completed","rawInput":{"path":"README.md"},"content":[{"type":"text","text":"hello"}]}}`,
 	}
 	endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
 		s.Equal("session/subscribe", call.Method)
-		s.JSONEq(`{"session":{"sessionId":"test"}}`, string(call.Params))
+		s.JSONEq(`{"sessionRef":{"sessionId":"test"}}`, string(call.Params))
 		call.respond(json.RawMessage(`{"subscriptionId":"sub-1"}`))
-		for _, event := range events {
+		for _, event := range frames {
 			call.notify("session/event", map[string]any{
 				"subscriptionId": "sub-1",
 				"event":          json.RawMessage(event),
@@ -129,9 +130,9 @@ func (s *CommandSuite) TestWatchJSONPreservesToolIdentityAcrossFrames() {
 	var out, stderr bytes.Buffer
 	s.Equal(0, subcommand.Run(s.T().Context(), []string{"--url", endpoint, "-ojson", "session", "watch", "test"}, strings.NewReader(""), &out, &stderr), stderr.String())
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	s.Require().Len(lines, len(events))
+	s.Require().Len(lines, len(frames))
 	for i, line := range lines {
-		s.JSONEq(events[i], line)
+		s.JSONEq(frames[i], line)
 		var decoded struct {
 			Type    string         `json:"type"`
 			Payload map[string]any `json:"payload"`
@@ -146,8 +147,8 @@ func (s *CommandSuite) TestWatchJSONPreservesToolIdentityAcrossFrames() {
 
 func (s *CommandSuite) TestWatchRejectsLegacyEventSchemaDistinctly() {
 	for name, event := range map[string]string{
-		"plan":          `{"eventId":"10000000-0000-4000-8000-000000000001","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:00Z","type":"agent.plan","payload":{"title":"legacy"}}`,
-		"tool identity": `{"eventId":"10000000-0000-4000-8000-000000000002","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:00Z","itemId":"tool_1","type":"agent.tool_call","payload":{"id":"tool_1","kind":"read","name":"Read","rawInput":{"path":"README.md"}}}`,
+		"plan":          `{"eventId":"10000000-0000-4000-8000-000000000001","namespace":"demo","sessionName":"test","time":"2026-10-20T00:00:00Z","type":"agent.plan","payload":{"title":"legacy"}}`,
+		"tool identity": `{"eventId":"10000000-0000-4000-8000-000000000002","namespace":"demo","sessionName":"test","time":"2026-10-20T00:00:00Z","itemId":"tool_1","type":"agent.tool_call","payload":{"id":"tool_1","kind":"read","name":"Read","rawInput":{"path":"README.md"}}}`,
 	} {
 		s.Run(name, func() {
 			endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
@@ -184,12 +185,12 @@ func (s *CommandSuite) TestUpdatePreservesTypeAndConfigFlagsOrReplacesCompleteCo
 				methods = append(methods, call.Method)
 				switch call.Method {
 				case "runtime/get":
-					s.JSONEq(`{"runtimeRef":"agent"}`, string(call.Params))
+					s.JSONEq(`{"runtimeRef":{"name":"agent"}}`, string(call.Params))
 					call.respond(json.RawMessage(`{"spec":{"type":"claude","config":{"launch":{"executable":"old","retained":true}},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`))
 				case "runtime/update":
-					expected := `{"runtimeRef":"agent","spec":{"type":"claude","config":{"launch":{"executable":"new","retained":true}},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
+					expected := `{"runtimeRef":{"name":"agent"},"spec":{"type":"claude","config":{"launch":{"executable":"new","retained":true}},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
 					if input[0] == "--config-json" {
-						expected = `{"runtimeRef":"agent","spec":{"type":"claude","config":{"launch":{"executable":"new","large":9007199254740993}},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
+						expected = `{"runtimeRef":{"name":"agent"},"spec":{"type":"claude","config":{"launch":{"executable":"new","large":9007199254740993}},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
 					}
 					s.JSONEq(expected, string(call.Params))
 					call.respond(json.RawMessage(`{"status":{"state":"running"}}`))
@@ -216,9 +217,9 @@ func (s *CommandSuite) TestRuntimeAndSessionCLIForwardSessionOptions() {
 		case "runtime/create":
 			call.respond(json.RawMessage(`{"status":{"state":"stopped"}}`))
 		case "session/create":
-			call.respond(json.RawMessage(`{"status":{"state":"unknown"}}`))
-		case "session/load":
-			call.respond(json.RawMessage(`{"loadId":"load","session":{"status":{"sessionId":"native"}}}`))
+			call.respond(json.RawMessage(`{"metadata":{"namespace":"demo","name":"task"},"status":{"state":"idle","agent":{"runtimeRef":{"name":"agent"},"sessionId":"native"}}}`))
+		case "session/import":
+			call.respond(json.RawMessage(`{"metadata":{"namespace":"demo","name":"task"},"status":{"state":"offline","agent":{"runtimeRef":{"name":"agent"},"sessionId":"native"}}}`))
 		default:
 			s.Fail("unexpected method", call.Method)
 		}
@@ -226,7 +227,7 @@ func (s *CommandSuite) TestRuntimeAndSessionCLIForwardSessionOptions() {
 	for _, args := range [][]string{
 		{"--url", endpoint, "-o", "json", "runtime", "create", "agent", "--type", "codex", "--tools-json", `{"elicitation":false,"disableSubagents":true}`, "--mcp-servers-json", `[{"name":"remote","type":"http","url":"https://example.invalid"}]`},
 		{"--url", endpoint, "-o", "json", "session", "create", "task", "-n", "demo", "--runtime", "agent", "--cwd", "/remote", "--tools-json", `{"elicitation":true,"restrictLocal":false,"disableSubagents":false}`, "--mcp-servers-json", `[{"name":"remote","type":"stdio","command":"/mcp","envFrom":[{"fileRef":{"path":"/secrets/defaults.env"}}],"env":[{"name":"TOKEN","valueFrom":{"fileKeyRef":{"path":"/secrets/auth.env","key":"API_TOKEN"}}}]}]`},
-		{"--url", endpoint, "-o", "json", "session", "load", "task", "-n", "demo", "--runtime", "agent", "--cwd", "/remote", "--session-id", "native", "--tools-json", `{"elicitation":false,"disableSubagents":true}`, "--mcp-servers-json", `[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]`},
+		{"--url", endpoint, "-o", "json", "session", "import", "task", "-n", "demo", "--runtime", "agent", "--cwd", "/remote", "--session-id", "native", "--tools-json", `{"elicitation":false,"disableSubagents":true}`, "--mcp-servers-json", `[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]`},
 	} {
 		var out, stderr bytes.Buffer
 		s.Equal(0, subcommand.Run(s.T().Context(), args, strings.NewReader(""), &out, &stderr), stderr.String())
@@ -234,9 +235,9 @@ func (s *CommandSuite) TestRuntimeAndSessionCLIForwardSessionOptions() {
 	mu.Lock()
 	defer mu.Unlock()
 	s.Require().Len(params, 3)
-	s.JSONEq(`{"input":{"metadata":{"name":"agent"},"spec":{"type":"codex","config":{},"tools":{"elicitation":false,"disableSubagents":true},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid"}]}}}`, string(params["runtime/create"]))
-	s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"task"},"spec":{"runtimeRef":"agent","cwd":"/remote","tools":{"elicitation":true,"restrictLocal":false,"disableSubagents":false},"mcpServers":[{"name":"remote","type":"stdio","command":"/mcp","envFrom":[{"fileRef":{"path":"/secrets/defaults.env"}}],"env":[{"name":"TOKEN","valueFrom":{"fileKeyRef":{"path":"/secrets/auth.env","key":"API_TOKEN"}}}]}]}}}`, string(params["session/create"]))
-	s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"task"},"runtimeRef":"agent","cwd":"/remote","sessionId":"native","tools":{"elicitation":false,"disableSubagents":true},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]}}`, string(params["session/load"]))
+	s.JSONEq(`{"metadata":{"name":"agent"},"spec":{"type":"codex","config":{},"tools":{"elicitation":false,"disableSubagents":true},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid"}]}}`, string(params["runtime/create"]))
+	s.JSONEq(`{"metadata":{"namespace":"demo","name":"task"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/remote","tools":{"elicitation":true,"restrictLocal":false,"disableSubagents":false},"mcpServers":[{"name":"remote","type":"stdio","command":"/mcp","envFrom":[{"fileRef":{"path":"/secrets/defaults.env"}}],"env":[{"name":"TOKEN","valueFrom":{"fileKeyRef":{"path":"/secrets/auth.env","key":"API_TOKEN"}}}]}]}}`, string(params["session/create"]))
+	s.JSONEq(`{"metadata":{"namespace":"demo","name":"task"},"sessionId":"native","spec":{"runtimeRef":{"name":"agent"},"cwd":"/remote","tools":{"elicitation":false,"disableSubagents":true},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]}}`, string(params["session/import"]))
 }
 
 func (s *CommandSuite) TestRuntimeUpdateChangesTypeAndSwitchesToLaunch() {
@@ -245,7 +246,7 @@ func (s *CommandSuite) TestRuntimeUpdateChangesTypeAndSwitchesToLaunch() {
 		case "runtime/get":
 			call.respond(json.RawMessage(`{"spec":{"type":"codex","config":{"connect":{"url":"unix:///tmp/agent.sock"}},"permissionPreset":"manualReview"}}`))
 		case "runtime/update":
-			s.JSONEq(`{"runtimeRef":"agent","spec":{"type":"claude","config":{"launch":{"executable":"/opt/claude"}},"permissionPreset":"manualReview"}}`, string(call.Params))
+			s.JSONEq(`{"runtimeRef":{"name":"agent"},"spec":{"type":"claude","config":{"launch":{"executable":"/opt/claude"}},"permissionPreset":"manualReview"}}`, string(call.Params))
 			call.respond(json.RawMessage(`{"status":{"state":"running"}}`))
 		default:
 			s.Fail("unexpected method", call.Method)
@@ -262,7 +263,7 @@ func (s *CommandSuite) TestRuntimeDefaultsOnlyUpdatePreservesConfiguration() {
 		case "runtime/get":
 			call.respond(json.RawMessage(`{"spec":{"type":"codex","config":{"launch":{"executable":"/agent","retained":true}},"tools":{"elicitation":false,"disableSubagents":true},"mcpServers":[{"name":"old","type":"stdio","command":"/old"}]}}`))
 		case "runtime/update":
-			s.JSONEq(`{"runtimeRef":"agent","spec":{"type":"codex","config":{"launch":{"executable":"/agent","retained":true}},"tools":{"elicitation":true,"disableSubagents":false},"mcpServers":[{"name":"old","type":"stdio","command":"/new"}]}}`, string(call.Params))
+			s.JSONEq(`{"runtimeRef":{"name":"agent"},"spec":{"type":"codex","config":{"launch":{"executable":"/agent","retained":true}},"tools":{"elicitation":true,"disableSubagents":false},"mcpServers":[{"name":"old","type":"stdio","command":"/new"}]}}`, string(call.Params))
 			call.respond(json.RawMessage(`{"status":{"state":"stopped"}}`))
 		default:
 			s.Fail("unexpected method", call.Method)
@@ -324,9 +325,9 @@ func (s *CommandSuite) TestAddressingAndPagination() {
 		method   string
 		expected string
 	}{
-		{[]string{"session", "get", "a/b%2F ?#"}, "session/get", `{"session":{"sessionId":"a/b%2F ?#"}}`},
-		{[]string{"session", "history", "task", "-n", "demo", "--after", "a+/="}, "session/history", `{"session":{"namespace":"demo","name":"task"},"query":{"after":"a+/=","limit":100}}`},
-		{[]string{"session", "list"}, "session/list", `{"query":{"page":{"limit":100}}}`},
+		{[]string{"session", "get", "a/b%2F ?#"}, "session/get", `{"sessionRef":{"sessionId":"a/b%2F ?#"}}`},
+		{[]string{"session", "history", "task", "-n", "demo", "--after", "a+/="}, "session/history", `{"sessionRef":{"namespace":"demo","name":"task"},"page":{"after":"a+/=","limit":100}}`},
+		{[]string{"session", "list"}, "session/list", `{"page":{"limit":100}}`},
 	} {
 		s.Run(strings.Join(test.args, " "), func() {
 			calls := 0
@@ -334,7 +335,11 @@ func (s *CommandSuite) TestAddressingAndPagination() {
 				calls++
 				s.Equal(test.method, call.Method)
 				s.JSONEq(test.expected, string(call.Params))
-				call.respond(json.RawMessage(`{"items":[],"next":"opaque"}`))
+				if test.method == "session/get" {
+					call.respond(json.RawMessage(`{"metadata":{"namespace":"demo","name":"opaque"},"status":{"agent":{"runtimeRef":{"name":"agent"},"sessionId":"a/b%2F ?#"}}}`))
+				} else {
+					call.respond(json.RawMessage(`{"items":[],"next":"opaque"}`))
+				}
 			})
 			s.T().Setenv("MASS_URL", endpoint)
 			var out, stderr bytes.Buffer
@@ -350,14 +355,14 @@ func (s *CommandSuite) TestSessionCloseUsesBothAddressingFormsAndReturnsOffline(
 		args     []string
 		expected string
 	}{
-		{[]string{"session", "close", "a/b%2F ?#"}, `{"session":{"sessionId":"a/b%2F ?#"}}`},
-		{[]string{"session", "close", "task", "-n", "demo"}, `{"session":{"namespace":"demo","name":"task"}}`},
+		{[]string{"session", "close", "a/b%2F ?#"}, `{"sessionRef":{"sessionId":"a/b%2F ?#"}}`},
+		{[]string{"session", "close", "task", "-n", "demo"}, `{"sessionRef":{"namespace":"demo","name":"task"}}`},
 	} {
 		s.Run(strings.Join(test.args, " "), func() {
 			endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
 				s.Equal("session/close", call.Method)
 				s.JSONEq(test.expected, string(call.Params))
-				call.respond(json.RawMessage(`{"metadata":{"namespace":"demo","name":"task"},"spec":{"runtimeRef":"agent","cwd":"/remote"},"status":{"sessionId":"native","state":"offline"}}`))
+				call.respond(json.RawMessage(`{"metadata":{"namespace":"demo","name":"task"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/remote"},"status":{"agent":{"runtimeRef":{"name":"agent"},"sessionId":"a/b%2F ?#"},"state":"offline"}}`))
 			})
 			var out, stderr bytes.Buffer
 			s.Equal(0, subcommand.Run(s.T().Context(), append([]string{"--url", endpoint, "-o", "json"}, test.args...), unreadableInput{}, &out, &stderr), stderr.String())
@@ -476,22 +481,23 @@ func (s *CommandSuite) TestSessionCreationAndPromptDoNotReadImplicitInput() {
 		calls = append(calls, call.Method)
 		switch call.Method {
 		case "session/create":
-			s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"review"},"spec":{"runtimeRef":"agent","cwd":"/remote/work","systemPrompt":"rules\n","additionalDirs":["/remote/a","/remote/b"]}}}`, string(call.Params))
-			call.respond(json.RawMessage(`{"status":{"sessionId":"original"}}`))
+			s.JSONEq(`{"metadata":{"namespace":"demo","name":"review"},"spec":{"runtimeRef":{"name":"agent"},"cwd":"/remote/work","systemPrompt":"rules\n","additionalDirs":["/remote/a","/remote/b"]}}`, string(call.Params))
+			call.respond(json.RawMessage(`{"metadata":{"namespace":"demo","name":"review"},"status":{"agent":{"runtimeRef":{"name":"agent"},"sessionId":"original"}}}`))
 		case "session/prompt":
 			var params struct {
-				Session struct{ Namespace, Name string }
-				Input   runtime.Input
+				SessionRef struct{ Namespace, Name string }
+				PromptID   string
+				Content    []events.ContentBlock
 			}
 			s.Require().NoError(json.Unmarshal(call.Params, &params))
-			inputID = params.Input.InputID
+			inputID = params.PromptID
 			s.True(runtime.ValidInputID(inputID))
-			s.Equal("demo", params.Session.Namespace)
-			s.Equal("review", params.Session.Name)
-			s.Require().Len(params.Input.Content, 1)
-			s.Require().NotNil(params.Input.Content[0].Text)
-			s.Equal("{raw text}", params.Input.Content[0].Text.Text)
-			call.respond(json.RawMessage(`{"submission":"receipt","acceptance":{"sent":true,"nativeAccepted":false}}`))
+			s.Equal("demo", params.SessionRef.Namespace)
+			s.Equal("review", params.SessionRef.Name)
+			s.Require().Len(params.Content, 1)
+			s.Require().NotNil(params.Content[0].Text)
+			s.Equal("{raw text}", params.Content[0].Text.Text)
+			call.respond(map[string]any{"promptId": inputID, "submission": "receipt", "evidence": map[string]string{"sent": "yes", "accepted": "no"}})
 		default:
 			s.Fail("unexpected method", call.Method)
 		}
@@ -503,8 +509,8 @@ func (s *CommandSuite) TestSessionCreationAndPromptDoNotReadImplicitInput() {
 	out.Reset()
 	args = []string{"--url", endpoint, "-o", "json", "session", "prompt", "review", "-n", "demo", "--text", "{raw text}"}
 	s.Equal(0, subcommand.Run(s.T().Context(), args, unreadableInput{}, &out, &stderr), stderr.String())
-	s.JSONEq(`{"submission":"receipt","acceptance":{"sent":true,"nativeAccepted":false}}`, out.String())
-	s.Contains(stderr.String(), "inputId: "+inputID)
+	s.JSONEq(`{"promptId":"`+inputID+`","submission":"receipt","evidence":{"sent":"yes","accepted":"no"}}`, out.String())
+	s.Contains(stderr.String(), "promptId: "+inputID)
 }
 
 type unreadableInput struct{}

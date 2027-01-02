@@ -7,25 +7,20 @@ import (
 	"reflect"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-type runtimeCreateParams struct {
-	Input runtimeCreateInput `json:"input"`
-}
 type runtimeCreateInput struct {
 	Metadata objectCreateMetadata `json:"metadata"`
 	Spec     resource.RuntimeSpec `json:"spec"`
 }
 type runtimeRefParams struct {
-	RuntimeRef string `json:"runtimeRef"`
+	RuntimeRef rpcwire.RuntimeRef `json:"runtimeRef"`
 }
 type runtimeUpdateParams struct {
-	RuntimeRef string               `json:"runtimeRef"`
+	RuntimeRef rpcwire.RuntimeRef   `json:"runtimeRef"`
 	Spec       resource.RuntimeSpec `json:"spec"`
-}
-type runtimeListParams struct {
-	Query *resource.RuntimeQuery `json:"query,omitempty"`
 }
 
 // CreateRuntime registers Runtime metadata and spec without starting a Core.
@@ -36,11 +31,11 @@ func (c *Client) CreateRuntime(ctx context.Context, v resource.Runtime, out any)
 	if err := events.CheckDynamicJSON(map[string]any(v.Spec.Config)); err != nil {
 		return invalid()
 	}
-	params := runtimeCreateParams{Input: runtimeCreateInput{
+	input := runtimeCreateInput{
 		Metadata: createMetadata(v.Metadata),
 		Spec:     v.Spec,
-	}}
-	return c.callWork(ctx, "runtime/create", params, out)
+	}
+	return c.callWork(ctx, "runtime/create", input, out)
 }
 
 // GetRuntime returns one persistent Runtime without side effects.
@@ -48,15 +43,23 @@ func (c *Client) GetRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.call(ctx, "runtime/get", runtimeRefParams{RuntimeRef: name}, out)
+	return c.call(ctx, "runtime/get", runtimeRefParams{RuntimeRef: rpcwire.RuntimeRef{Name: name}}, out)
 }
 
-// ListRuntimes returns all registered Runtimes matching the optional query.
+// ListRuntimes reads the first page matching the optional query.
 func (c *Client) ListRuntimes(ctx context.Context, q resource.RuntimeQuery, out any) error {
-	params := runtimeListParams{}
-	if q != (resource.RuntimeQuery{}) {
-		params.Query = &q
+	return c.ListRuntimePage(ctx, q, resource.PageRequest{}, out)
+}
+
+// ListRuntimePage uses the v7 Runtime list binding and returns items and next.
+func (c *Client) ListRuntimePage(ctx context.Context, q resource.RuntimeQuery, page resource.PageRequest, out any) error {
+	if page.Limit < 0 {
+		return invalid()
 	}
+	params := struct {
+		Query resource.RuntimeQuery `json:"query,omitzero"`
+		Page  resource.PageRequest  `json:"page,omitzero"`
+	}{q, page}
 	return c.call(ctx, "runtime/list", params, out)
 }
 
@@ -68,7 +71,7 @@ func (c *Client) UpdateRuntime(ctx context.Context, name string, spec resource.R
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/update", runtimeUpdateParams{RuntimeRef: name, Spec: spec}, out)
+	return c.callWork(ctx, "runtime/update", runtimeUpdateParams{RuntimeRef: rpcwire.RuntimeRef{Name: name}, Spec: spec}, out)
 }
 
 // StartRuntime starts an unstarted Runtime and returns its current state.
@@ -76,7 +79,7 @@ func (c *Client) StartRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/start", runtimeRefParams{RuntimeRef: name}, out)
+	return c.callWork(ctx, "runtime/start", runtimeRefParams{RuntimeRef: rpcwire.RuntimeRef{Name: name}}, out)
 }
 
 func (c *Client) ListRuntimeModels(ctx context.Context, name string, refresh bool, out any) error {
@@ -84,9 +87,9 @@ func (c *Client) ListRuntimeModels(ctx context.Context, name string, refresh boo
 		return invalid()
 	}
 	return c.callWork(ctx, "runtime/listModels", struct {
-		RuntimeRef string `json:"runtimeRef"`
-		Refresh    bool   `json:"refresh,omitempty"`
-	}{RuntimeRef: name, Refresh: refresh}, out)
+		RuntimeRef rpcwire.RuntimeRef `json:"runtimeRef"`
+		Refresh    bool               `json:"refresh,omitempty"`
+	}{RuntimeRef: rpcwire.RuntimeRef{Name: name}, Refresh: refresh}, out)
 }
 
 // StopRuntime waits for the Runtime's complete release and settlement.
@@ -94,7 +97,7 @@ func (c *Client) StopRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/stop", runtimeRefParams{RuntimeRef: name}, out)
+	return c.callWork(ctx, "runtime/stop", runtimeRefParams{RuntimeRef: rpcwire.RuntimeRef{Name: name}}, out)
 }
 
 // DeleteRuntime removes a stopped, unreferenced Runtime.
@@ -102,7 +105,7 @@ func (c *Client) DeleteRuntime(ctx context.Context, name string) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime/delete", runtimeRefParams{RuntimeRef: name}, nil)
+	return c.callWork(ctx, "runtime/delete", runtimeRefParams{RuntimeRef: rpcwire.RuntimeRef{Name: name}}, nil)
 }
 
 func decodeResult(raw json.RawMessage, out any) error {

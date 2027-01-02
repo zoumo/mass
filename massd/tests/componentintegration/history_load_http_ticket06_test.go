@@ -6,11 +6,11 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -18,45 +18,43 @@ import (
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
-func TestTicket06CLILoadRPCHistoryAndFutureEvents(t *testing.T) {
-	svc, cwd := ticket06Service(t, "")
+func TestTicket06CLIImportRPCHistoryAndFutureEvents(t *testing.T) {
+	svc, cwd := ticket06Service(t, "cold-import")
 	handler, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: "load-token"}))
 	require.NoError(t, err)
 	defer handler.Shutdown()
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	// This is the built CLI against the real HTTP/Service/SDK synthetic peer.
-	cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", fixture.RPCEndpoint(server.URL), "-o", "json", "session", "load", "imported", "-n", "one", "--runtime", "agent", "--cwd", cwd, "--session-id", "native-thread")
+	cmd := exec.CommandContext(fixture.Context(t), ctl, "--url", fixture.RPCEndpoint(server.URL), "-o", "json", "session", "import", "imported", "-n", "one", "--runtime", "agent", "--cwd", cwd, "--session-id", "native-thread")
 	cmd.Env = []string{"MASS_TOKEN=load-token"}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	require.NoError(t, err, stderr.String())
-	var accepted resource.SessionLoadAccepted
-	require.NoError(t, json.Unmarshal(out, &accepted), string(out))
-	require.NotEmpty(t, accepted.LoadID)
-	require.Equal(t, "native-thread", accepted.Session.Status.NativeID)
-	require.NotEqual(t, accepted.Session.Status.NativeID, accepted.Session.Status.SessionID)
+	var imported rpcwire.SessionV7
+	require.NoError(t, json.Unmarshal(out, &imported), string(out))
+	require.Equal(t, "native-thread", imported.Status.Agent.SessionID)
+	require.EqualValues(t, "offline", imported.Status.State)
 	c := fixture.NewRPCClient(t, server.URL, "load-token")
-	ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-	var r resource.Session
-	require.Eventually(t, func() bool {
-		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.Phase == "completed" && r.Status.HistoryLoad.NativeVerified && r.Status.HistoryLoad.NativeResumed && r.Status.HistoryLoad.NativeCompleted && r.Status.HistoryLoad.DeliveryCompleted && !r.Status.HistoryLoad.CleanupCompleted
-	}, 5*time.Second, time.Millisecond)
+	ref := resource.SessionRef{NativeID: imported.Status.Agent.SessionID}
 	// A late observer reads committed history independently; subscriptions are future-only.
-	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 2}, r.Status.HistoryLoad.LastCommittedEventID)
+	page, err := c.HistoryV7(fixture.Context(t), ref, store.HistoryQuery{Limit: 2})
+	require.NoError(t, err)
 	require.Len(t, page.Events, 2)
-	require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
+	require.Equal(t, "first", page.Events[0].Meta["nativeImport"].(map[string]any)["recordId"])
 	require.NotEmpty(t, page.Next)
 	var tail store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{After: page.Next}, &tail))
+	require.NoError(t, fixture.SaveResult(&tail)(c.HistoryV7(fixture.Context(t), ref, store.HistoryQuery{After: page.Next})))
 	require.Len(t, tail.Events, 1)
-	require.Equal(t, "last", tail.Events[0].Replay.NativeRecordID)
+	require.Equal(t, "last", tail.Events[0].Meta["nativeImport"].(map[string]any)["recordId"])
 	observer, err := c.Subscribe(fixture.Context(t), ref)
 	require.NoError(t, err)
 	defer observer.Close()
-	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), &receipt))
+	_, err = c.ResumeSessionV7(fixture.Context(t), ref, resource.SessionResumeV7{})
+	require.NoError(t, err)
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(fixture.Context(t), ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("continue retained native session")}}).WithID(), nil)))
 	require.Equal(t, "continued", receipt.Submission)
 	for {
 		e, nextErr := observer.Next(fixture.Context(t))
@@ -67,6 +65,7 @@ func TestTicket06CLILoadRPCHistoryAndFutureEvents(t *testing.T) {
 			break
 		}
 	}
-	var canceled resource.HistoryLoadStatus
-	require.Error(t, c.CancelHistoryLoad(fixture.Context(t), ref, accepted.LoadID, &canceled), "stale load cancel must not close retained live connection")
+	final, err := c.HistoryV7(fixture.Context(t), ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Equal(t, append(page.Events, tail.Events...), final.Events[:3])
 }

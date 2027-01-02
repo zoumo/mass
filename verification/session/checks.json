@@ -3,8 +3,8 @@
   "package": "./massd/pkg/service",
   "tests": [
     "TestPlainResumeSharesOpeningAndCancellation",
-    "TestResumeInputsShareOnlyOpening",
-    "TestResumeInputLateReplyAndReplacement",
+    "TestSharedResumeDoesNotDispatchPrompt",
+    "TestPromptLateReplyIsNotReplayedAfterResume",
     "TestLateExitAndCloseCannotRetireResumedLane",
     "TestResumeCredentialRotation",
     "TestStateObservationIsBoundToItsOriginalSource"
@@ -28,11 +28,11 @@
     },
     "replay": {
       "error": "Invariant NoReplay is violated",
-      "test": "TestResumeInputsShareOnlyOpening",
-      "file": "lifecycle.go",
-      "old": "return s.submitResumeInput(ctx, result, attempt.lane, *options.InitialInput), nil",
-      "new": "s.submitResumeInput(ctx, result, attempt.lane, *options.InitialInput)\n\treturn s.submitResumeInput(ctx, result, attempt.lane, *options.InitialInput), nil",
-      "message": "replayed resume input"
+      "test": "TestSharedResumeDoesNotDispatchPrompt",
+      "file": "service.go",
+      "old": "input = input.WithID()",
+      "new": "input.InputID = \"\"\n\tinput = input.WithID()",
+      "message": "retry replayed a settled prompt"
     },
     "lost": {
       "error": "Temporal properties were violated",

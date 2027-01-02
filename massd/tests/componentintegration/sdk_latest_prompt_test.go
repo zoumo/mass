@@ -2,7 +2,6 @@ package componentintegration_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +17,7 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
-func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
+func TestLatestSDKClaudeAdditionalPromptOpenAndResume(t *testing.T) {
 	const preflightID = "11111111-1111-4111-8111-111111111111"
 	bin := filepath.Join(t.TempDir(), "claude-prompt-peer")
 	linkFixture(t, bin, "claude-load-peer")
@@ -35,7 +34,7 @@ func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 	require.NoError(t, err)
 	address := runtime.Address{Namespace: "one", SessionName: "prompt"}
 	spec := runtime.SessionSpec{Cwd: cwd, SystemPrompt: "Append instructions.\n保留默认提示词。"}
-	for i, invalid := range []struct{ prompt, reason string }{{string([]byte{0xff}), "additional_system_prompt_invalid_utf8"}, {"bad\x00prompt", "additional_system_prompt_contains_nul"}} {
+	for _, invalid := range []struct{ prompt, reason string }{{string([]byte{0xff}), "additional_system_prompt_invalid_utf8"}, {"bad\x00prompt", "additional_system_prompt_contains_nul"}} {
 		bad := spec
 		bad.SystemPrompt = invalid.prompt
 		rejected, err := driver.Open(fixture.Context(t), address, runtime.OpenRequest{Spec: bad})
@@ -46,10 +45,6 @@ func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 		require.Empty(t, rejected.SessionID)
 		assertPromptValidation(t, err, invalid.reason)
 		require.ErrorIs(t, err, runtime.ErrResourcesReleased)
-		invalidID := fmt.Sprintf("invalid-%d", i)
-
-		_, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: invalidID, Spec: bad, LoadID: "invalid-load"})
-		assertPromptValidation(t, err, invalid.reason)
 	}
 	extra := spec
 	extra.AdditionalDirs = []string{"/extra"}
@@ -63,9 +58,6 @@ func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 	require.ErrorAs(t, err, &unsupported)
 	require.Equal(t, "additional_dirs_unsupported", unsupported.Reason)
 
-	_, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: "invalid-dirs", Spec: extra, LoadID: "invalid-dirs-load"})
-	require.ErrorAs(t, err, &unsupported)
-	require.Equal(t, "additional_dirs_unsupported", unsupported.Reason)
 	require.NoFileExists(t, evidence, "invalid prompt cannot launch the native CLI")
 	opened, err := driver.Open(fixture.Context(t), address, runtime.OpenRequest{Spec: spec})
 	require.NoError(t, err)
@@ -80,9 +72,6 @@ func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 		require.Equal(t, id, opened.SessionID)
 		require.NoError(t, driver.Current.Close(fixture.Context(t)))
 	}
-	_, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: id, Spec: spec, LoadID: "prompt-load"})
-	require.NoError(t, err)
-	require.NoError(t, driver.Current.Close(fixture.Context(t)))
 	data, err := os.ReadFile(evidence)
 	require.NoError(t, err)
 	opens := 0
@@ -102,7 +91,7 @@ func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 			require.Contains(t, record.Args, "--resume="+id)
 		}
 	}
-	require.Equal(t, 4, opens, "open, two independent resumes, and load must repeat the full prompt")
+	require.Equal(t, 3, opens, "open and two independent resumes must repeat the full prompt")
 }
 
 func assertPromptValidation(t *testing.T, err error, reason string) {

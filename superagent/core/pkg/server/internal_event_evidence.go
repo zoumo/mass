@@ -6,13 +6,8 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"slices"
-	"strconv"
-
-	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -22,6 +17,7 @@ import (
 // participant. Store a digest, not another copy of the Session input.
 type eventAttempt struct {
 	ID                string `json:"id"`
+	PromptID          string `json:"promptId,omitempty"`
 	BindingID         string `json:"bindingId"`
 	BindingGeneration int    `json:"bindingGeneration,omitempty"`
 	StartEventID      string `json:"startEventId,omitempty"`
@@ -53,40 +49,33 @@ func (a eventAttempt) approvedContextRetry(b sessionpkg.SessionBinding, item int
 	return item.Kind == contextSupplement && a.approvedRetry(b)
 }
 
-func routerHistoryOnly(b sessionpkg.SessionBinding, attempts []eventAttempt) bool {
-	last := attempts[len(attempts)-1]
-	if last.ID != "" && last.InputHash != "" && last.approvedRetry(b) {
-		return false
+func (a eventAttempt) recoverablePrompt(b sessionpkg.SessionBinding) string {
+	if a.Method != "start_or_steer" || a.RetryApproved || a.DeferredBy != "" || a.InputHash == "" ||
+		a.ErrorReason == "prompt_acceptance_unconfirmed" || a.ErrorReason == promptSendUnconfirmed ||
+		a.BindingGeneration <= 0 || !a.belongsTo(b) || a.StartEventID != b.StartEventID {
+		return ""
 	}
-	// An uncertain resend still carries the earlier unresolved effect. A
-	// new attempt needs its own approval even if it used SendPrompt.
-	return slices.ContainsFunc(attempts, func(a eventAttempt) bool {
-		return a.belongsTo(b) && (a.ResumeInput || a.Outcome == "blocked_unknown")
-	})
-}
-
-func hasUnapprovedDispatch(b sessionpkg.SessionBinding, batch internalEventBatch) bool {
-	for _, item := range batch.items {
-		if item.deliveryStatus != "dispatching" {
-			continue
+	if a.PromptID != "" {
+		if runtime.ValidInputID(a.PromptID) {
+			return a.PromptID
 		}
-		var attempts []eventAttempt
-		if json.Unmarshal([]byte(item.attempts), &attempts) != nil || len(attempts) == 0 {
-			return true
-		}
-		last := attempts[len(attempts)-1]
-		if !runtime.ValidInputID(last.ID) || last.InputHash == "" || !last.approvedRetry(b) {
-			return true
-		}
+		return ""
 	}
-	return false
+	if runtime.ValidInputID(a.ID) {
+		return a.ID
+	}
+	return ""
 }
 
 func settleParticipantEvents(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 	_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=coalesce(sent_at,?3)
  WHERE receiver_kind=?1 AND receiver_id=?2 AND delivery_status IN ('pending','dispatching')
  AND EXISTS (SELECT 1 FROM json_each(attempts)
- WHERE value->>'$.outcome'='delivered' OR value->>'$.confirmedBy' IN ('history','input_evidence'))`, b.Role, b.EventRecipientID(), model.Now())
+ WHERE (value->>'$.outcome'='delivered' OR value->>'$.confirmedBy' IN ('history','input_evidence'))
+ AND (value->>'$.bindingGeneration' IS NULL OR (
+  value->>'$.bindingId'=?4 AND value->>'$.bindingGeneration'=?5
+  AND coalesce(value->>'$.startEventId','')=?6 AND value->>'$.sessionId'=?7 AND value->>'$.sessionUid'=?8
+ )))`, b.Role, b.EventRecipientID(), model.Now(), b.ID, b.Generation, b.StartEventID, b.SessionID, b.SessionUID)
 	if err != nil {
 		return err
 	}
@@ -128,91 +117,4 @@ func deliveryStatus(outcome, gap string) string {
 		// Includes calls interrupted before any receipt was persisted.
 		return "dispatching"
 	}
-}
-
-type unresolvedInput struct {
-	event   *internalEvent
-	index   int
-	attempt eventAttempt
-}
-
-type inputEvidenceReader func(context.Context, resource.SessionRef, string, *runtime.InputEvidence) error
-
-func (s *Store) reconcileEventInput(ctx context.Context, read inputEvidenceReader, b sessionpkg.SessionBinding, session resource.Session, batch internalEventBatch) (bool, error) {
-	pending := make(map[string][]unresolvedInput)
-	for i := range batch.items {
-		item := &batch.items[i]
-		if item.deliveryStatus != "dispatching" {
-			continue
-		}
-		var attempts []eventAttempt
-		if err := json.Unmarshal([]byte(item.attempts), &attempts); err != nil {
-			return false, storageError()
-		}
-		for index, prev := range attempts {
-			if prev.ConfirmedBy != "" || deliveryStatus(prev.Outcome, prev.ObservationGap) != "dispatching" {
-				continue
-			}
-			if !runtime.ValidInputID(prev.ID) || prev.InputHash == "" || prev.Method != "start_or_steer" || !prev.belongsTo(b) {
-				continue
-			}
-			pending[prev.ID] = append(pending[prev.ID], unresolvedInput{item, index, prev})
-		}
-	}
-	for id, matches := range pending {
-		var evidence runtime.InputEvidence
-		err := read(ctx, resource.SessionRef{SessionID: b.SessionID}, id, &evidence)
-		if errorCode(err) == "not_found" {
-			continue
-		}
-		if err != nil {
-			return false, err
-		}
-		if !evidence.Applied || evidence.Purpose != agent.UserInputPurposeInternal ||
-			evidence.NativeID == "" || evidence.NativeID != session.Status.NativeID || evidence.Generation != session.Metadata.Generation ||
-			evidence.Receipt.InputID != id || evidence.Receipt.Result != agent.InputApplied ||
-			evidence.Receipt.Acceptance.Sent == nil || !*evidence.Receipt.Acceptance.Sent {
-			continue
-		}
-		if slices.ContainsFunc(matches, func(match unresolvedInput) bool { return match.attempt.InputHash != evidence.InputHash }) {
-			continue
-		}
-		return true, s.confirmInputEvidence(ctx, b, matches)
-	}
-	return false, nil
-}
-
-func (s *Store) confirmInputEvidence(ctx context.Context, b sessionpkg.SessionBinding, matches []unresolvedInput) error {
-	tx, err := s.beginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := checkBinding(ctx, tx, b); err != nil {
-		return err
-	}
-	var delivered string
-	for _, match := range matches {
-		item := match.event
-		path := "$[" + strconv.Itoa(match.index) + "].confirmedBy"
-		// Fence receipts and retries that changed the ledger during History.
-		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'input_evidence')
- WHERE event_id=? AND delivery_status='dispatching' AND attempts=?`, model.Now(), path, item.ID, item.attempts)
-		if err != nil {
-			return err
-		}
-		changed, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if changed == 1 {
-			delivered = item.ID
-		}
-	}
-	if delivered != "" && b.Role == "issue" {
-		if err := scheduleFollowupArchive(ctx, tx, b.ID, delivered); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
 }

@@ -49,7 +49,7 @@ func rpcMethod(method string) string {
 		"runtime/listModels",
 		"session/create", "session/get", "session/list", "session/resume", "session/close", "session/inject", "session/prompt",
 		"session/archive", "session/unarchive", "session/handoff",
-		"session/answer", "session/setConfig", "session/cancel", "session/load", "session/cancelLoad", "session/history",
+		"session/answer", "session/setConfig", "session/cancel", "session/import", "session/history",
 		"session/subscribe", "session/unsubscribe":
 		return method
 	default:

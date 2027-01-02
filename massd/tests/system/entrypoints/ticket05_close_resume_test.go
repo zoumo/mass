@@ -21,29 +21,30 @@ func (s *entrypointSuite) TestTicket05CloseResumeAndRestart() {
 	ref, _, _ := s.open("codex", "close-resume")
 	s.ticket05Input(ref, "hello")
 
-	var closed resource.Session
+	var closed rpcwire.SessionV7
 	s.call("session.close", workflowParams{Session: ref}, &closed)
 	s.Equal(events.SessionState("offline"), closed.Status.State)
-	s.Equal(ref.SessionID, closed.Status.SessionID)
+	s.Equal(ref.NativeID, closed.Status.Agent.SessionID)
 
 	var runtimeAfterClose resource.Runtime
 	s.call("runtime.get", workflowParams{Name: "agent"}, &runtimeAfterClose)
 	s.Equal("running", runtimeAfterClose.Status.State, "close must not stop the owning Runtime")
 
-	raw, err := exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "-o", "json", "session", "prompt", ref.SessionID, "--text", "blocked").CombinedOutput()
+	raw, err := exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "-o", "json", "session", "prompt", ref.NativeID, "--text", "blocked").CombinedOutput()
 	require.Error(t, err, "prompt after close must fail")
 	require.Contains(t, string(raw), `"reason":"session_resume_required"`)
 	require.Contains(t, string(raw), "resume")
 
 	err = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.list", workflowParams{SessionQuery: resource.SessionQuery{State: "archived"}}, nil)
-	var rpcErr *rpcwire.RPCError
-	require.ErrorAs(t, err, &rpcErr)
-	require.Equal(t, int64(-32602), rpcErr.Code)
+	var invalid *runtime.OperationError
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "invalid_argument", invalid.Code)
+	require.Equal(t, "invalid_request", invalid.Reason)
 
-	var resumed resource.Session
+	var resumed rpcwire.SessionV7
 	s.call("session.resume", workflowParams{Session: ref}, &resumed)
-	s.Equal(ref.SessionID, resumed.Status.SessionID)
-	s.Equal(closed.Metadata.UID, resumed.Metadata.UID)
+	s.Equal(ref.NativeID, resumed.Status.Agent.SessionID)
+	s.Equal(closed.Metadata.CreatedAt, resumed.Metadata.CreatedAt)
 	s.ticket05Input(ref, "continue")
 	s.call("session.close", workflowParams{Session: ref}, &closed)
 	s.Equal(events.SessionState("offline"), closed.Status.State)
@@ -57,14 +58,14 @@ func (s *entrypointSuite) TestTicket05CloseResumeAndRestart() {
 	s.stopForHistory()
 	s.startDaemon("")
 
-	var reopened resource.Session
+	var reopened rpcwire.SessionV7
 	s.call("session.get", workflowParams{Session: ref}, &reopened)
 	s.Equal(events.SessionState("offline"), reopened.Status.State)
-	s.Equal(closed.Metadata.UID, reopened.Metadata.UID)
+	s.Equal(closed.Metadata.CreatedAt, reopened.Metadata.CreatedAt)
 	s.Equal(closed.Metadata.CreatedAt, reopened.Metadata.CreatedAt)
 	s.Equal(closed.Metadata.Generation, reopened.Metadata.Generation)
 	s.Equal(closed.Spec, reopened.Spec)
-	s.Equal(ref.SessionID, reopened.Status.SessionID)
+	s.Equal(ref.NativeID, reopened.Status.Agent.SessionID)
 	s.Equal(history, s.history(ref), "restart must preserve committed history and synchronization position")
 
 	var runtimeAfterRestart resource.Runtime
@@ -76,9 +77,9 @@ func (s *entrypointSuite) TestTicket05CloseResumeAndRestart() {
 
 func (s *entrypointSuite) ticket05Input(ref resource.SessionRef, text string) {
 	before := len(s.history(ref).Events)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}}, nil)
 	s.Require().Eventually(func() bool {
-		var current resource.Session
+		var current rpcwire.SessionV7
 		s.call("session.get", workflowParams{Session: ref}, &current)
 		if current.Status.State != events.Idle {
 			return false

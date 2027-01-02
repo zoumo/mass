@@ -15,8 +15,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -135,8 +137,8 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	}
 	previousToken := corefixture.RoleToken(t, fixture, original)
 	require.Eventually(t, func() bool {
-		var observed resource.Session
-		return mass.GetSession(t.Context(), resource.SessionRef{SessionID: original.SessionID}, &observed) == nil && observed.Status.State == "idle"
+		var observed rpcwire.SessionV7
+		return rpcfixture.SaveResult(&observed)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name})) == nil && observed.Status.State == "idle"
 	}, 5*time.Second, 50*time.Millisecond)
 	process.Stop(t, false)
 	if role == "issue" && !codeMode {
@@ -145,8 +147,8 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	}
 	closeReleasedIssueSession(t, mass, original)
 	if role == "ticket" {
-		var archived resource.Session
-		require.NoError(t, mass.ArchiveSession(t.Context(), resource.SessionRef{SessionID: original.SessionID}, &archived))
+		var archived rpcwire.SessionV7
+		require.NoError(t, rpcfixture.SaveResult(&archived)(mass.ArchiveSessionV7(t.Context(), resource.SessionRef{Namespace: original.Namespace, Name: original.Name}, false)))
 		require.True(t, archived.Spec.Archived)
 	}
 	var running resource.Runtime
@@ -159,7 +161,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,content,refs,attempts)
  SELECT ?1,kind,sender_kind,sender_id,receiver_kind,receiver_id,?2,1,CASE WHEN ?1=?3 THEN 'dispatching' ELSE 'pending' END,content,refs,
  CASE WHEN ?1=?3 THEN json_array(json_object('id','lost','bindingId',?4,'sessionId',?5,'sessionUid',?6,'outcome','transport_unknown')) ELSE '[]' END
- FROM internal_events WHERE event_id=?7`, id, model.Now(), unknownID, original.ID, original.SessionID, original.SessionUID, oldID)
+ FROM internal_events WHERE event_id=?7`, id, model.Now(), unknownID, original.ID, original.SessionID, original.Namespace+"/"+original.Name, oldID)
 		require.NoError(t, err)
 		changed, err := result.RowsAffected()
 		require.NoError(t, err)
@@ -188,9 +190,9 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	require.Equal(t, startedAt, current.Recovery.ResumeStartedAt)
 	waitInternalEvent(t, fixture, firstID, "pending")
 	require.Zero(t, closeCalls.Load(), "no Close without a verified native owner")
-	var sibling resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: companion.SessionID}, &sibling))
-	require.Equal(t, companion.SessionUID, sibling.Metadata.UID)
+	var sibling rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&sibling)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: companion.Namespace, Name: companion.Name})))
+	require.Equal(t, companion.Namespace+"/"+companion.Name, sibling.Metadata.Namespace+"/"+sibling.Metadata.Name)
 	require.Equal(t, "idle", string(sibling.Status.State), "Core must not stop a shared Runtime just to replace one Session")
 
 	var stopped resource.Runtime
@@ -238,10 +240,10 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	ready := corefixture.WaitBinding(t, process, role, identity, "ready")
 	require.Equal(t, retired.Recovery.ReplacementSessionBindingID, ready.ID)
 	require.Equal(t, retired.Recovery.ReplacementName, ready.Name)
-	require.NotEqual(t, original.SessionUID, ready.SessionUID)
+	require.NotEqual(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
 	require.Equal(t, original.ID, ready.PreviousSessionBindingID)
 	require.EqualValues(t, 1, createCalls.Load(), "lost Create must be looked up by the reserved name")
-	var sessions resource.SessionPage
+	var sessions rpcwire.SessionPageV7
 	require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: ready.Namespace, Limit: 30}, &sessions))
 	var replacements int
 	for _, item := range sessions.Items {
@@ -249,7 +251,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 			continue
 		}
 		replacements++
-		require.Equal(t, ready.SessionUID, item.Metadata.UID)
+		require.Equal(t, ready.Namespace+"/"+ready.Name, item.Metadata.Namespace+"/"+item.Metadata.Name)
 		require.NotNil(t, item.Spec.MCPServers)
 		var servers []string
 		for _, server := range *item.Spec.MCPServers {
@@ -266,35 +268,44 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	first := peer.next(t, "turn/start")
 	require.Equal(t, peer.nativeID(t, ready.SessionID), first.session)
 	decodeInternalBatch(t, first, firstID, secondID)
+	require.NotContains(t, first.text, "## 接替说明")
+	require.NotContains(t, first.text, unknownID)
+	var summary string
+	if codeMode {
+		summary = checkReplacementCodeModeHistory(t, fixture, ready, original, oldID, foreignEventID)
+	} else {
+		summary = checkReplacementHistoryTools(t, fixture, process, ready, oldID)
+	}
 	for _, expected := range []string{
 		"你正在接替前一个 Session 继续处理", "revision", "已确认接收", oldID, "待核实副作用", unknownID,
 		"nextCursor", `{"cursor":"…"}`,
 	} {
-		require.Contains(t, first.text, expected)
+		require.Contains(t, summary, expected)
 	}
 	if codeMode {
 		for _, expected := range []string{
 			`mass-superagent.execute({"tool":"list_internal_events","arguments":{}})`,
 			`mass-superagent.execute({"tool":"get_internal_event","arguments":{"event_id":"…"}})`,
 		} {
-			require.Contains(t, first.text, expected)
+			require.Contains(t, summary, expected)
 		}
-		require.NotContains(t, first.text, "list_internal_events({})")
-		require.NotContains(t, first.text, `get_internal_event({"event_id":`)
+		require.NotContains(t, summary, "list_internal_events({})")
+		require.NotContains(t, summary, `get_internal_event({"event_id":`)
 	} else {
-		require.Contains(t, first.text, "list_internal_events({})")
-		require.Contains(t, first.text, `get_internal_event({"event_id":"…"})`)
-		require.NotContains(t, first.text, "mass-superagent.execute")
+		require.Contains(t, summary, "list_internal_events({})")
+		require.Contains(t, summary, `get_internal_event({"event_id":"…"})`)
+		require.NotContains(t, summary, "mass-superagent.execute")
 	}
 	if role == "ticket" {
-		require.Contains(t, first.text, "Core 历史存在缺失或不可读记录")
+		require.Contains(t, summary, "Core 历史存在缺失或不可读记录")
 	} else {
-		require.Contains(t, first.text, "issue_summary_updated（"+summaryEventID+"）")
-		require.NotContains(t, first.text, "### 记录缺口")
+		require.Contains(t, summary, "issue_summary_updated（"+summaryEventID+"）")
+		require.NotContains(t, summary, "### 记录缺口")
 	}
 	require.LessOrEqual(t, len(first.text), 64*1024)
 	for _, private := range []string{"previousBindingId", "previousSessionBindingId", "currentBindingId", "currentSessionBindingId", "generation", original.ID, ready.ID} {
 		require.NotContains(t, first.text, private)
+		require.NotContains(t, summary, private)
 	}
 	first.answer <- nativeSubmitAnswer{complete: true}
 	for _, id := range []string{firstID, secondID} {
@@ -303,11 +314,6 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	status, body := corefixture.Request(t, http.MethodGet, process.Endpoint, "/apis/core/v1/session-bindings/"+original.ID+"/history", "", nil)
 	require.NotEqual(t, http.StatusOK, status, string(body))
 	require.Positive(t, historyFailures.Load())
-	if codeMode {
-		checkReplacementCodeModeHistory(t, fixture, ready, original, oldID, foreignEventID)
-	} else {
-		checkReplacementHistoryTools(t, fixture, process, ready, oldID)
-	}
 	tool, args := "create_ticket", any(corefixture.TicketInput(fixture.Dir, "denied-old-writer"))
 	if role == "ticket" {
 		tool, args = "reply_issue", map[string]any{"operationId": "denied-old-writer", "ticketId": ticket.ID}
@@ -331,7 +337,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	process.Stop(t, false)
 }
 
-func checkReplacementHistoryTools(t *testing.T, fixture *corefixture.Fixture, process *corefixture.Process, binding sessionpkg.SessionBinding, oldID string) {
+func checkReplacementHistoryTools(t *testing.T, fixture *corefixture.Fixture, process *corefixture.Process, binding sessionpkg.SessionBinding, oldID string) string {
 	t.Helper()
 	token := corefixture.RoleToken(t, fixture, binding)
 	discovery, err := corefixture.NewMCPRequest(t.Context(), process.Endpoint, token, "tools/list", "schema", nil)
@@ -354,7 +360,7 @@ func checkReplacementHistoryTools(t *testing.T, fixture *corefixture.Fixture, pr
 	require.Contains(t, properties["list_internal_events"], "limit")
 	require.Contains(t, properties["list_internal_events"], "cursor")
 	require.Contains(t, properties["get_internal_event"], "event_id")
-	checkReplacementEventReads(t, oldID, func(tool string, args map[string]any) corefixture.MCPTestToolResult {
+	call := func(tool string, args map[string]any) corefixture.MCPTestToolResult {
 		request, err := corefixture.NewMCPToolRequest(t.Context(), process.Endpoint, token, tool, args)
 		require.NoError(t, err)
 		status, body := corefixture.SendMCPRequest(t, request)
@@ -364,10 +370,12 @@ func checkReplacementHistoryTools(t *testing.T, fixture *corefixture.Fixture, pr
 		var result corefixture.MCPTestToolResult
 		require.NoError(t, json.Unmarshal(response.Result, &result))
 		return result
-	})
+	}
+	checkReplacementEventReads(t, oldID, call)
+	return readReplacementSummary(t, binding, call)
 }
 
-func checkReplacementCodeModeHistory(t *testing.T, fixture *corefixture.Fixture, binding, retired sessionpkg.SessionBinding, oldID, foreignID string) {
+func checkReplacementCodeModeHistory(t *testing.T, fixture *corefixture.Fixture, binding, retired sessionpkg.SessionBinding, oldID, foreignID string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -405,6 +413,28 @@ func checkReplacementCodeModeHistory(t *testing.T, fixture *corefixture.Fixture,
 		stale := execute(sessionID, "list_internal_events", map[string]any{})
 		require.Equal(t, "failed_precondition", corefixture.DecodeMCPToolError(t, stale).Code)
 	}
+	return readReplacementSummary(t, binding, call)
+}
+
+func readReplacementSummary(t *testing.T, binding sessionpkg.SessionBinding, call func(string, map[string]any) corefixture.MCPTestToolResult) string {
+	t.Helper()
+	id := model.CreationKey("evt", "session_handoff", binding.ID)
+	reply := call("get_internal_event", map[string]any{"event_id": id})
+	require.False(t, reply.IsError, "%s", reply.StructuredContent)
+	require.NotContains(t, string(reply.StructuredContent), "internal_info")
+	var result struct {
+		ID      string `json:"event_id"`
+		Content struct {
+			Type string
+			Data struct{ Text string }
+		}
+		SentAt *string `json:"sent_at"`
+	}
+	require.NoError(t, json.Unmarshal(reply.StructuredContent, &result))
+	require.Equal(t, id, result.ID)
+	require.Equal(t, "markdown", result.Content.Type)
+	require.Nil(t, result.SentAt)
+	return result.Content.Data.Text
 }
 
 func checkReplacementEventReads(t *testing.T, oldID string, call func(string, map[string]any) corefixture.MCPTestToolResult) model.Error {

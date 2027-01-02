@@ -12,7 +12,7 @@ import (
 
 func localAttachment(provider *agentcodex.Core) func(context.Context, runtime.OpenRequest, *agent.OpenOptions) error {
 	return func(ctx context.Context, request runtime.OpenRequest, options *agent.OpenOptions) error {
-		if request.ResumeID != "" && request.LoadID == "" && !request.RecoverHistory {
+		if request.ResumeID != "" && !request.RecoverHistory {
 			client, err := provider.NativeClient()
 			if err != nil {
 				return runtime.Unavailable("codex_thread_metadata_unavailable")

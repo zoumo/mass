@@ -185,7 +185,7 @@ func rewriteStoredSessionForPrepare(t *testing.T, dir, backendName string, sessi
 		db, err := sql.Open("sqlite", filepath.Join(dir, "metadata-authority.sqlite"))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, db.Close()) }()
-		result, err := db.ExecContext(t.Context(), "UPDATE session SET state=?, payload=? WHERE session_id=?", string(session.Status.State), payload, session.Status.SessionID)
+		result, err := db.ExecContext(t.Context(), "UPDATE session SET state=?, payload=? WHERE uid=?", string(session.Status.State), payload, session.Status.SessionID)
 		require.NoError(t, err)
 		count, err := result.RowsAffected()
 		require.NoError(t, err)
@@ -206,7 +206,7 @@ func readStoredStatusForPrepare(t *testing.T, dir, backendName string, session r
 		db, err := sql.Open("sqlite", filepath.Join(dir, "metadata-authority.sqlite"))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, db.Close()) }()
-		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE session_id=?", session.Status.SessionID).Scan(&payload))
+		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE uid=?", session.Status.SessionID).Scan(&payload))
 	case "file":
 		var err error
 		payload, err = os.ReadFile(filepath.Join(dir, "sessions", session.Metadata.Namespace, session.Metadata.Name, "state.json"))

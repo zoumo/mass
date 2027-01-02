@@ -82,7 +82,12 @@ func (s *Server) callRoleTool(ctx context.Context, b sessionpkg.SessionBinding, 
 		result, err = s.store.issue.Mutate(ctx, issueBinding(b), tool, raw)
 	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
 		if tool == "create_ticket" || tool == "send_to_ticket" || tool == "supplement_ticket" || tool == "block_ticket" || tool == "complete_ticket" || tool == "cancel_ticket" || tool == "reopen_ticket" {
-			result, err = s.store.ticket.Command(ctx, ticketBindingFromCore(b), tool, raw)
+			receipt, commandErr := s.store.ticket.Command(ctx, ticketBindingFromCore(b), tool, raw)
+			if commandErr == nil {
+				result, err = publicWorkReceipt(receipt)
+			} else {
+				err = commandErr
+			}
 		} else {
 			result, err = s.store.workCommand(ctx, b, tool, raw)
 		}
@@ -141,6 +146,21 @@ func (s *Server) callRoleTool(ctx context.Context, b sessionpkg.SessionBinding, 
 		err = model.Problem("forbidden", "tool is outside current role capability")
 	}
 	return result, err
+}
+
+func publicWorkReceipt(raw json.RawMessage) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	if binding := fields["sessionBinding"]; binding != nil {
+		exposed, err := publicBindingJSON(binding)
+		if err != nil {
+			return nil, err
+		}
+		fields["sessionBinding"] = exposed
+	}
+	return json.Marshal(fields)
 }
 
 type QueryRequest struct {

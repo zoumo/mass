@@ -191,14 +191,23 @@ func TestFailedAnswerRetriesOnlyWhileStillPending(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
 		code               agent.ErrorCode
+		reason             string
 		sent               *bool
+		wantSent           *bool
 		closedDuringAnswer bool
 		wantRetry          bool
 	}{
-		{name: "unsent", code: agent.ErrorUnavailable, sent: new(false), wantRetry: true},
-		{name: "closed before unsent reply", code: agent.ErrorUnavailable, sent: new(false), closedDuringAnswer: true},
+		{name: "unsent", code: agent.ErrorUnavailable, sent: new(false), wantSent: new(false), wantRetry: true},
+		{name: "closed before unsent reply", code: agent.ErrorUnavailable, sent: new(false), wantSent: new(false), closedDuringAnswer: true},
+		{name: "option validation", code: agent.ErrorInvalidArgument, reason: agent.ErrorReasonPermissionOptionNotOffered, wantSent: new(false), wantRetry: true},
+		{name: "form validation", code: agent.ErrorInvalidArgument, reason: agent.ErrorReasonInvalidFormAnswer, wantSent: new(false), wantRetry: true},
+		{name: "question validation", code: agent.ErrorInvalidArgument, reason: agent.ErrorReasonUnknownFormQuestion, wantSent: new(false), wantRetry: true},
+		{name: "closed before validation reply", code: agent.ErrorInvalidArgument, reason: agent.ErrorReasonInvalidFormAnswer, wantSent: new(false), closedDuringAnswer: true},
+		{name: "unclassified invalid argument", code: agent.ErrorInvalidArgument},
+		{name: "unknown even with validation reason", code: agent.ErrorOutcomeUnknown, reason: agent.ErrorReasonInvalidFormAnswer},
+		{name: "explicitly sent", code: agent.ErrorInvalidArgument, reason: agent.ErrorReasonInvalidFormAnswer, sent: new(true), wantSent: new(true)},
 		{name: "unknown dispatch outcome", code: agent.ErrorOutcomeUnknown},
-		{name: "sent and rejected", code: agent.ErrorNativeRejected, sent: new(true)},
+		{name: "sent and rejected", code: agent.ErrorNativeRejected, sent: new(true), wantSent: new(true)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var pending Interactions
@@ -211,18 +220,24 @@ func TestFailedAnswerRetriesOnlyWhileStillPending(t *testing.T) {
 						Interaction: request.Interaction, Outcome: agent.InteractionCancelled,
 					})
 				}
-				return agent.Acceptance{Sent: tc.sent}, &agent.Error{Code: tc.code}
+				return agent.Acceptance{Sent: tc.sent}, &agent.Error{Code: tc.code, Reason: tc.reason}
 			}}
 			accept := map[string]any{"action": "accept"}
-			_, err := pending.Answer(t.Context(), session, request.Interaction, accept, MapError)
+			evidence, err := pending.Answer(t.Context(), session, request.Interaction, accept, MapError)
 			require.Error(t, err)
+			require.Equal(t, runtime.Acceptance{Sent: tc.wantSent}, evidence)
 			session.reply = func() (agent.Acceptance, error) { return agent.Acceptance{Sent: new(true)}, nil }
-			_, err = pending.Answer(t.Context(), session, request.Interaction, accept, MapError)
+			evidence, err = pending.Answer(t.Context(), session, request.Interaction, accept, MapError)
 			if tc.wantRetry {
 				require.NoError(t, err)
+				require.Equal(t, runtime.Acceptance{Sent: new(true)}, evidence)
+				evidence, err = pending.Answer(t.Context(), session, request.Interaction, accept, MapError)
+				require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
+				require.Equal(t, runtime.Acceptance{Sent: new(false)}, evidence)
 				require.Len(t, session.answers, 2)
 			} else {
 				require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
+				require.Equal(t, runtime.Acceptance{Sent: new(false)}, evidence)
 				require.Len(t, session.answers, 1)
 			}
 		})

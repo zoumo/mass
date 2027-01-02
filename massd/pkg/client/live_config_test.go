@@ -11,6 +11,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -49,19 +50,25 @@ func TestLiveSessionConfigurationClientValidationAndNoRetry(t *testing.T) {
 	})
 	require.NoError(t, err)
 	defer c.Close()
-	ref := resource.SessionRef{SessionID: "native"}
+	ref := rpcwire.SessionRefV7{SessionID: "native"}
 	for _, change := range []runtime.ConfigChange{{ID: "future", Value: "x"}, {ID: agent.ConfigModel}, {ID: agent.ConfigModel, Value: "bad\x00"}, {ID: agent.ConfigEffort, Value: string([]byte{0xff})}} {
-		require.Error(t, c.SetSessionConfig(context.Background(), ref, change, nil))
+		require.Error(t, c.SetSessionConfigV7(context.Background(), ref, change, nil))
 	}
 	require.Zero(t, api.calls.Load())
-	var updated resource.ConfigUpdated
-	err = c.SetSessionConfig(t.Context(), ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: "default"}, &updated)
+	var updated rpcwire.ConfigUpdatedV7
+	err = c.SetSessionConfigV7(t.Context(), ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: "default"}, &updated)
 	var public *runtime.OperationError
 	require.ErrorAs(t, err, &public)
 	require.Equal(t, "outcome_unknown", public.Code)
 	require.Equal(t, "set_config_unknown", public.Reason)
-	require.Equal(t, agent.ConfigModel, updated.Receipt.Change.ID)
-	require.Equal(t, "default", updated.Receipt.Change.Value)
-	require.Equal(t, runtime.Bool(true), updated.Receipt.Acceptance.Sent)
+	require.Empty(t, updated)
+	var failure *client.ReceiptError
+	require.ErrorAs(t, err, &failure)
+	receipt, ok := failure.Receipt.(*rpcwire.ConfigReceipt)
+	require.True(t, ok)
+	require.Equal(t, agent.ConfigModel, receipt.Change.ID)
+	require.Equal(t, "default", receipt.Change.Value)
+	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
+	require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 	require.EqualValues(t, 1, api.calls.Load())
 }

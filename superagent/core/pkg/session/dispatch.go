@@ -15,6 +15,7 @@ import (
 // decisions all consume the same observation shape.
 type Attempt struct {
 	ID                        string
+	PromptID                  string
 	Status                    string
 	ErrorCode                 string
 	ErrorReason               string

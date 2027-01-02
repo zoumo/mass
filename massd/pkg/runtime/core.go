@@ -10,7 +10,6 @@ import (
 
 type Core interface {
 	Start(context.Context) (agent.Capabilities, error)
-	ValidateInitialInput(Input) error
 	NewSession(Address) Session
 	Wait(context.Context) error
 	Stop(context.Context) error
@@ -28,8 +27,6 @@ type ArchiveInterrupter interface {
 type OpenRequest struct {
 	Spec             SessionSpec
 	ResumeID         string
-	LoadID           string
-	InitialInput     *Input
 	OverridePrompt   bool
 	RecoverHistory   bool
 	HistoryAnchor    *agent.HistoryCoverageAnchor
@@ -44,12 +41,11 @@ type Session interface {
 	Open(context.Context, OpenRequest) (SessionInfo, error)
 	Wait(context.Context) error
 	Close(context.Context) error
-	CancelHistoryLoad(context.Context) error
 	SendPrompt(context.Context, Input) (InputReceipt, error)
 	Inject(context.Context, Input) (InjectReceipt, error)
 	Cancel(context.Context) (CancelReceipt, error)
 	AnswerInteraction(context.Context, string, any) (Acceptance, error)
 	PendingInteractions() ([]events.SessionEvent, bool, error)
 	SetConfig(context.Context, ConfigChange) (ConfigReceipt, error)
-	SetTitle(context.Context, string) error
+	SetTitle(context.Context, string) (Acceptance, error)
 }

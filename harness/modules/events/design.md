@@ -77,4 +77,4 @@ Session close、断线或 Runtime 停止不销毁 Broadcast、健康 Handler 和
 
 ## 显式 load 的分发
 
-[显式 load](../service/load.md) 使用同一个 publish，SessionEvent.replay 保留历史来源。晚订阅者可读取已提交历史及 Session.status.historyLoad；订阅不补发 load 开始事件。
+[同步导入](../service/import.md)只提交原生历史，不为历史行调用实时 publish。后续附着按普通恢复投递新事实和覆盖缺口。

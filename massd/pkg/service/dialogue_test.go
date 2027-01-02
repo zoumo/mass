@@ -1,11 +1,13 @@
 package service
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -19,7 +21,53 @@ import (
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
-func TestResumeWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
+func (s *Service) writeInputJournal(session resource.Session, entry events.InputJournal) (string, error) {
+	base := dialogueBase(session, uuid.NewString(), entry.Request.InputID)
+	if entry.Submitted != nil {
+		base.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: entry.NativeID}
+	}
+	return base.EventID, s.commitDialogueFact(base, entry)
+}
+
+func TestPromptV7RetainsObservedEvidenceWhenHistoryCannotCommit(t *testing.T) {
+	history, err := eventfile.Open(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, history.Close()) })
+	meta, session := storedDialogueSession(t, resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "review"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
+		Status:   resource.SessionStatus{SessionID: dialogueCrashID, NativeID: "native"},
+	})
+	resultFailure := errors.New("fixture result commit failure")
+	svc := NewWithOptions(meta, retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
+		if _, ok := batch[0].Payload().(events.HandoffUser); ok {
+			return nil, resultFailure
+		}
+		return history.Append(id, batch)
+	}}, nil, Options{})
+	var dispatches int
+	active := &lane{
+		session: session, ledger: &dialogueState{}, queue: newDeliveryQueue(4),
+		binding: &sessionBinding{Session: dialogueOverloadSubmitter{dialogueSubmitter: dialogueSubmitter{sent: func(agent.UserSubmitRequest) { dispatches++ }}, withoutFact: true}},
+	}
+	input := runtime.Input{InputID: "observed", Purpose: agent.UserInputPurposeUser, Content: []agent.ContentBlock{events.Text("review")}}
+	key, pending, _, err := svc.prompts.begin(session, input, time.Now())
+	require.NoError(t, err)
+	require.True(t, pending)
+	receipt, err := svc.submitDialogue(t.Context(), active, session, input)
+	require.ErrorContains(t, err, "input_history_not_committed")
+	svc.prompts.finish(key, receipt, err, time.Now())
+	require.Equal(t, "observed", receipt.InputID)
+	require.Equal(t, new(true), receipt.Acceptance.Sent)
+
+	replay, err := svc.SendPromptV7(t.Context(), resource.SessionRef{NativeID: "native"}, runtime.PromptInput{InputID: input.InputID, Content: input.Content}, nil)
+	require.ErrorContains(t, err, "input_history_not_committed")
+	require.Equal(t, "observed", replay.InputID)
+	require.Equal(t, new(true), replay.Acceptance.Sent, "history failure must not erase the observed result")
+	require.Equal(t, 1, dispatches)
+}
+
+func TestPromptRetryIgnoresLegacyIntentAndDoesNotOpenNativeSession(t *testing.T) {
 	release := make(chan struct{})
 	close(release)
 	driver := &plainResumeDriver{
@@ -48,17 +96,18 @@ func TestResumeWithUnresolvedInputDoesNotOpenNativeSession(t *testing.T) {
 	_, err = svc.sessionStatus(ref, func(current *resource.Session) { current.Recovery.InputJournalHead = head })
 	require.NoError(t, err)
 
-	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &input})
+	result, err := svc.SendPrompt(ctx, ref, input)
 	require.Zero(t, driver.opens.Load())
-	require.NoError(t, err)
-	require.Equal(t, events.SessionState("offline"), result.Status.State)
-	require.NotNil(t, result.PromptError)
-	require.Equal(t, "input_unverified", result.PromptError.Reason)
-	require.NotNil(t, result.PromptReceipt)
-	require.Equal(t, input.InputID, result.PromptReceipt.InputID)
+	var problem *runtime.OperationError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "session_resume_required", problem.Reason)
+	require.Equal(t, input.InputID, result.InputID)
+	_, err = svc.ResumeSession(ctx, ref)
+	require.Error(t, err)
+	require.EqualValues(t, 1, driver.opens.Load(), "resume must not consult a previous prompt receipt")
 }
 
-func TestInputJournalRejectsRestoredEventPrefix(t *testing.T) {
+func TestPromptDoesNotTreatOldEventPrefixAsDeduplicationLedger(t *testing.T) {
 	for _, backendName := range []string{"file", "sqlite"} {
 		for _, snapshot := range []string{"empty", "short", "unused"} {
 			t.Run(backendName+"/"+snapshot, func(t *testing.T) {
@@ -106,12 +155,12 @@ func TestInputJournalRejectsRestoredEventPrefix(t *testing.T) {
 				session, err = restarted.GetSession(resource.SessionRef{SessionID: dialogueCrashID})
 				require.NoError(t, err)
 				_, err = restarted.submitDialogue(t.Context(), attach(session), session, input)
-				require.Equal(t, 1, writes, "reopening an older EventStore must not turn a previously sent ID into a new request")
+				require.NoError(t, err)
+				require.NoError(t, restarted.Prepare(t.Context()))
 				if snapshot == "unused" {
-					require.NoError(t, err)
+					require.Equal(t, 1, writes)
 				} else {
-					require.Error(t, err)
-					require.Error(t, restarted.Prepare(t.Context()))
+					require.Equal(t, 2, writes)
 				}
 			})
 		}
@@ -151,11 +200,8 @@ func TestNativeDialogueUsesOccurrenceNotTextOrClaimedClientID(t *testing.T) {
 	require.Equal(t, agent.DialogueUserKindUnverified, remote.Payload().(agent.DialogueUser).Kind)
 
 	input := runtime.Input{InputID: "first", Purpose: agent.UserInputPurposeUser, Content: []agent.ContentBlock{events.Text("same")}}
-	first, err := svc.submitDialogue(t.Context(), active, session, input)
+	_, err = svc.submitDialogue(t.Context(), active, session, input)
 	require.NoError(t, err)
-	retry, err := svc.submitDialogue(t.Context(), active, session, input)
-	require.NoError(t, err)
-	require.Equal(t, first, retry)
 	require.Len(t, writes, 1)
 	projected, err := commitTestSubmission(svc, active, *dequeueDialogueForTest(t, active).submitted)
 	require.NoError(t, err)
@@ -248,6 +294,7 @@ func TestClaudeRetainedDialogueProjectsRecordBeforeSerialization(t *testing.T) {
 	svc := NewWithOptions(nil, history, nil, Options{})
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "review"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
 		Status:   resource.SessionStatus{SessionID: dialogueCrashID, NativeID: "native"},
 		Recovery: resource.SessionRecovery{RuntimeUID: "runtime-owner"},
 	}
@@ -266,10 +313,64 @@ func TestClaudeRetainedDialogueProjectsRecordBeforeSerialization(t *testing.T) {
 		if index == 0 {
 			require.NotNil(t, row)
 			require.Equal(t, []agent.ContentBlock(record), row.Payload().(agent.DialogueUser).Content)
+			require.Equal(t, &events.AgentOrigin{RuntimeName: "agent", SessionID: "native"}, row.Agent)
 		} else {
 			require.Nil(t, row)
 		}
 	}
+}
+
+func TestRecoveredDialoguePreservesObservationOrigin(t *testing.T) {
+	history, err := eventfile.Open(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, history.Close()) })
+	svc := NewWithOptions(nil, history, nil, Options{})
+	session := resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "work", Generation: 1},
+		Spec:     resource.SessionSpec{RuntimeRef: "first"},
+		Status:   resource.SessionStatus{SessionID: dialogueCrashID, NativeID: "native"},
+		Recovery: resource.SessionRecovery{RuntimeUID: "first-owner"},
+	}
+	var wantIDs []string
+	for _, inputID := range []string{"old-format", "with-origin"} {
+		request := agent.UserSubmitRequest{
+			InputID: inputID, AttemptID: uuid.NewString(), Purpose: agent.UserInputPurposeUser,
+			Original: []agent.ContentBlock{events.Text(inputID)},
+		}
+		result, err := (dialogueSubmitter{sent: func(agent.UserSubmitRequest) {}}).SubmitUserInput(t.Context(), request)
+		require.NoError(t, err)
+		entry := events.InputJournal{
+			Request: request, NativeID: session.Status.NativeID, Generation: session.Metadata.Generation,
+			Result: &result.Receipt, Submitted: result.Submitted,
+		}
+		wantIDs = append(wantIDs, result.Submitted.EventID)
+		if inputID == "old-format" {
+			event, err := events.NewEvent(dialogueBase(session, uuid.NewString(), inputID), entry, events.Source{})
+			require.NoError(t, err)
+			_, err = history.Append(session.Status.SessionID, []events.SessionEvent{event})
+			require.NoError(t, err)
+			continue
+		}
+		_, err = svc.writeInputJournal(session, entry)
+		require.NoError(t, err)
+	}
+	session.Recovery.Previous = map[string]resource.SessionTarget{
+		"first": {NativeID: session.Status.NativeID, RuntimeUID: session.Recovery.RuntimeUID},
+	}
+	session.Spec.RuntimeRef = "second"
+	session.Status.NativeID = "new-native"
+	session.Recovery.RuntimeUID = "second-owner"
+	require.NoError(t, svc.recoverDialogue(session))
+	require.EventuallyWithT(t, func(check *assert.CollectT) {
+		page, err := history.ListHistory(session.Status.SessionID, store.HistoryQuery{})
+		assert.NoError(check, err)
+		if assert.Len(check, page.Events, 2) {
+			assert.Equal(check, wantIDs[0], page.Events[0].EventID)
+			assert.Nil(check, page.Events[0].Agent)
+			assert.Equal(check, wantIDs[1], page.Events[1].EventID)
+			assert.Equal(check, &events.AgentOrigin{RuntimeName: "first", SessionID: "native"}, page.Events[1].Agent)
+		}
+	}, 3*time.Second, 10*time.Millisecond)
 }
 
 func TestUnverifiedDialogueReceiptRacesKeepSeparateOccurrences(t *testing.T) {

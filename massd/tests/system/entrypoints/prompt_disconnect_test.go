@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -23,20 +23,20 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 	t.Run("codex_reply_lost", func(t *testing.T) {
 		c, peer, ref := promptDisconnectDaemon(t, "codex")
 		healthy := openHealthyDaemonSession(t, c)
-		input := runtime.Input{Content: []events.ContentBlock{events.Text("uncertain input")}}
+		input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("uncertain input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
 		call := peer.Next(t)
 		require.NotNil(t, call.Disconnect)
 		defer call.Disconnect()
 		require.Equal(t, "turn/start", call.Method)
-		var opened resource.Session
-		require.NoError(t, c.GetSession(fixture.Context(t), ref, &opened))
-		require.Equal(t, opened.Status.NativeID, call.Params["threadId"])
+		var opened rpcwire.SessionV7
+		require.NoError(t, fixture.SaveResult(&opened)(c.GetSessionV7(fixture.Context(t), ref)))
+		require.Equal(t, opened.Status.Agent.SessionID, call.Params["threadId"])
 		require.Equal(t, []any{map[string]any{"type": "text", "text": "uncertain input"}}, call.Params["input"])
 
 		// The peer has the whole input frame and withholds the native reply.
 		// A second caller cannot enter while the first dispatch still owns it.
-		err := c.SendPrompt(fixture.Context(t), ref, input.WithID(), nil)
+		err := fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), ref, input.WithID(), nil))
 		var problem *runtime.OperationError
 		require.ErrorAs(t, err, &problem)
 		require.Equal(t, "conflict", problem.Code)
@@ -46,8 +46,9 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		require.ErrorAs(t, r.err, &problem)
 		require.Equal(t, "outcome_unknown", problem.Code)
 		require.Equal(t, "start_or_steer_outcome_unknown", problem.Reason)
-		require.Equal(t, runtime.InputReceipt{}, r.receipt)
-		t.Logf("PASS Codex public prompt returned %s/%s without a receipt", problem.Code, problem.Reason)
+		require.Equal(t, rpcwire.EvidenceYes, r.receipt.Evidence.Sent)
+		require.Equal(t, rpcwire.EvidenceUnknown, r.receipt.Evidence.Accepted)
+		t.Logf("PASS Codex public prompt returned %s/%s with write evidence only", problem.Code, problem.Reason)
 
 		assertPromptDisconnected(t, c, ref, input, "stopped")
 		assertHealthyDaemonPrompt(t, c, healthy)
@@ -56,7 +57,7 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 	t.Run("claude_write_only", func(t *testing.T) {
 		c, peer, ref := promptDisconnectDaemon(t, "claude")
 		healthy := openHealthyDaemonSession(t, c)
-		input := runtime.Input{Content: []events.ContentBlock{events.Text("write-only input")}}
+		input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("write-only input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
 		call := peer.Next(t)
 		require.NotNil(t, call.Disconnect)
@@ -72,10 +73,9 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		r := awaitDaemonPrompt(t, response)
 		require.NoError(t, r.err)
 		require.NotEmpty(t, r.receipt.Submission)
-		require.Equal(t, agent.InputApplied, r.receipt.Result)
-		require.Equal(t, runtime.Bool(true), r.receipt.Acceptance.Sent)
-		require.Nil(t, r.receipt.Acceptance.NativeAccepted)
-		t.Logf("PASS Claude public prompt returned %s with write evidence only", r.receipt.Result)
+		require.Equal(t, rpcwire.EvidenceYes, r.receipt.Evidence.Sent)
+		require.Equal(t, rpcwire.EvidenceUnknown, r.receipt.Evidence.Accepted)
+		t.Log("PASS Claude public prompt returned write evidence only")
 		call.Disconnect()
 
 		assertPromptDisconnected(t, c, ref, input, "running")
@@ -87,17 +87,16 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 }
 
 type daemonPromptResult struct {
-	receipt runtime.InputReceipt
+	receipt rpcwire.PromptReceipt
 	err     error
 }
 
-func sendDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.Input) <-chan daemonPromptResult {
+func sendDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.PromptInput) <-chan daemonPromptResult {
 	t.Helper()
 	request := fixture.Context(t)
 	done := make(chan daemonPromptResult, 1)
 	go func() {
-		var receipt runtime.InputReceipt
-		err := c.SendPrompt(request, ref, input.WithID(), &receipt)
+		receipt, err := c.SendPromptV7(request, ref, input.WithID(), nil)
 		done <- daemonPromptResult{receipt: receipt, err: err}
 	}()
 	return done
@@ -142,24 +141,24 @@ func promptDisconnectDaemon(t *testing.T, kind string) (*client.Client, *fixture
 	return c, peer, openConfigDaemonSession(t, c, peer)
 }
 
-func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.Input, runtimeState string) {
+func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.PromptInput, runtimeState string) {
 	t.Helper()
 	request := fixture.Context(t)
 	require.Eventually(t, func() bool {
-		var session resource.Session
-		if c.GetSession(request, ref, &session) != nil || session.Status.State != "offline" || session.Status.Reason != resource.SessionReasonOwnerReleased {
+		var session rpcwire.SessionV7
+		if fixture.SaveResult(&session)(c.GetSessionV7(request, ref)) != nil || session.Status.State != "offline" || session.Status.Reason != resource.SessionReasonOwnerReleased {
 			return false
 		}
 		var instance resource.Runtime
 		return c.GetRuntime(request, "agent", &instance) == nil && instance.Status.State == runtimeState
 	}, 3*time.Second, 10*time.Millisecond)
-	err := c.SendPrompt(request, ref, input.WithID(), nil)
+	err := fixture.DiscardResult(c.SendPromptV7(request, ref, input.WithID(), nil))
 	var problem *runtime.OperationError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, "conflict", problem.Code)
 	require.Equal(t, "session_resume_required", problem.Reason)
 	var page store.HistoryPage
-	require.NoError(t, c.History(request, ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page))
+	require.NoError(t, fixture.SaveResult(&page)(c.HistoryV7(request, ref, store.HistoryQuery{Types: []string{"agent.message"}})))
 	require.Empty(t, page.Events, "the disconnected peer never reported an answer")
 	t.Logf("PASS original Session was released, the next prompt returned %s/%s, and no answer was recorded", problem.Code, problem.Reason)
 }
@@ -177,11 +176,11 @@ func openHealthyDaemonSession(t *testing.T, c *client.Client) resource.SessionRe
 	}}}}
 	request := fixture.Context(t)
 	require.NoError(t, c.CreateRuntime(request, r, nil))
-	var created resource.Session
-	require.NoError(t, c.CreateSession(request, resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: healthyRuntimeName}, Spec: resource.SessionSpec{
+	var created rpcwire.SessionV7
+	require.NoError(t, fixture.SaveResult(&created)(c.CreateSessionV7(request, resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: healthyRuntimeName}, Spec: resource.SessionSpec{
 		RuntimeRef: healthyRuntimeName, SessionSpec: runtime.SessionSpec{Cwd: work},
-	}}, &created))
-	return resource.SessionRef{SessionID: created.Status.SessionID}
+	}})))
+	return resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 }
 
 func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef) {
@@ -190,10 +189,9 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 	watch, err := c.Subscribe(request, ref)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, watch.Close()) }()
-	var receipt runtime.InputReceipt
-	require.NoError(t, c.SendPrompt(request, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), &receipt))
-	require.Equal(t, agent.InputApplied, receipt.Result)
-	require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+	var receipt rpcwire.PromptReceipt
+	require.NoError(t, fixture.SaveResult(&receipt)(c.SendPromptV7(request, ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
+	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Accepted)
 	var answer events.SessionEvent
 	for {
 		event, err := watch.Next(request)
@@ -201,17 +199,17 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 		switch payload := event.Payload().(type) {
 		case events.AgentMessage:
 			require.Empty(t, answer.EventID, "healthy answer is published once")
-			require.Equal(t, ref.SessionID, event.SessionID)
+			require.Equal(t, ref.NativeID, event.Agent.SessionID)
 			require.Equal(t, []events.ContentBlock{events.Text("complete answer")}, payload.Content)
 			answer = event
 		case events.StateUpdate:
 			if answer.EventID != "" && payload.State == events.Idle {
 				page := fixture.AwaitHistory(t, answer.EventID, func(page *store.HistoryPage) error {
-					return c.History(request, ref, store.HistoryQuery{Types: []string{"agent.message"}}, page)
+					return fixture.SaveResult(page)(c.HistoryV7(request, ref, store.HistoryQuery{Types: []string{"agent.message"}}))
 				})
 				require.NotNil(t, answer.Native)
 				require.Equal(t, []events.SessionEvent{answer.WithoutNative()}, page.Events)
-				require.NoError(t, c.CloseSession(request, ref, nil))
+				require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(request, ref, nil)))
 				require.NoError(t, c.StopRuntime(request, healthyRuntimeName, nil))
 				t.Log("PASS healthy Session completed and its answer matched public history")
 				return

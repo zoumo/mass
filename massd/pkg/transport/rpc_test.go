@@ -14,6 +14,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -419,7 +420,7 @@ func TestRPCCloseExternalAdmission(t *testing.T) {
 }
 
 func TestRPCV5InitializeClosesConnectionWithoutBusiness(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
+	fixture := newSessionRPCFixture(t)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 
 	sendText(t, conn, initializeMessage(`"init"`, "5"))
@@ -564,8 +565,8 @@ type promptTraceAPI struct {
 	transport.API
 }
 
-func (promptTraceAPI) SendPrompt(context.Context, resource.SessionRef, runtime.Input) (runtime.InputReceipt, error) {
-	return runtime.InputReceipt{Submission: "accepted", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+func (promptTraceAPI) SendPromptV7(_ context.Context, _ resource.SessionRef, input runtime.PromptInput, _ *resource.SessionPromptPrecondition) (runtime.InputReceipt, error) {
+	return runtime.InputReceipt{InputID: input.InputID, Submission: "accepted", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
 }
 
 func TestRPCTraceContext(t *testing.T) {
@@ -599,9 +600,9 @@ func TestRPCTraceContext(t *testing.T) {
 	}
 	call := func(ctx context.Context, count int) sdktrace.ReadOnlySpan {
 		t.Helper()
-		var receipt runtime.InputReceipt
-		require.NoError(t, c.SendPrompt(ctx, resource.SessionRef{SessionID: "native"},
-			(runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}}).WithID(), &receipt))
+		receipt, err := c.SendPromptV7(ctx, resource.SessionRef{NativeID: "native"},
+			(runtime.PromptInput{Content: []events.ContentBlock{events.Text("prompt")}}).WithID(), nil)
+		require.NoError(t, err)
 		require.Equal(t, "accepted", receipt.Submission)
 		require.Eventually(t, func() bool { return len(recordedPrompts()) == count }, time.Second, time.Millisecond)
 		return recordedPrompts()[count-1]
@@ -634,7 +635,7 @@ func TestRPCTraceContext(t *testing.T) {
 		`{"traceparent":"00-0af7651916cd43dd8448eb211c80319c-b9c7c989f97918e1-01","oversized":"` + strings.Repeat("x", 1024) + `"}`,
 		`{"traceparent":"00-0af7651916cd43dd8448eb211c80319c-b9c7c989f97918e1-01","tracestate":"vendor=untrusted","baggage":"ignored=value"}`,
 	} {
-		sendText(t, conn, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"session/prompt","params":{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":"prompt"}]}},"meta":%s}`, i, meta))
+		sendText(t, conn, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"session/prompt","params":{"sessionRef":{"sessionId":"native"},"content":[{"type":"text","text":"prompt"}]},"meta":%s}`, i, meta))
 		require.Nil(t, readRPC(t, conn).Error)
 		count := 4 + i
 		require.Eventually(t, func() bool { return len(recordedPrompts()) == count }, time.Second, time.Millisecond)

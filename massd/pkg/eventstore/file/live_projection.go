@@ -131,6 +131,14 @@ func (s *Store) runProjection(openWAL func(*historySession) error) error {
 }
 
 func (s *Store) projectRound(rebuild *projectionRebuild) (progressed, deferred bool, result error) {
+	for session, open := range rebuild.slots {
+		if session.mu.TryLock() {
+			if session.discarding && open.done {
+				delete(rebuild.slots, session)
+			}
+			session.mu.Unlock()
+		}
+	}
 	for _, session := range s.sessionList() {
 		ok, err := s.projectSession(session, rebuild)
 		if errors.Is(err, errProjectionDeferred) {
@@ -178,6 +186,9 @@ func (s *Store) readProjectionBatch(session *historySession, rebuild *projection
 		return 0, 0, nil, errProjectionDeferred
 	}
 	defer session.mu.Unlock()
+	if session.discarding {
+		return 0, 0, nil, nil
+	}
 	open := rebuild.slots[session]
 	if open != nil {
 		if !open.done {
@@ -231,7 +242,9 @@ func (r *projectionRebuild) start(session *historySession, wake func()) {
 	r.slots[session] = open
 	r.workers.Go(func() {
 		session.mu.Lock()
-		open.err = r.openWAL(session)
+		if !session.discarding {
+			open.err = r.openWAL(session)
+		}
 		open.done = true
 		session.mu.Unlock()
 		wake()
@@ -259,6 +272,12 @@ func (s *Store) commitProjection(session *historySession, generation, start uint
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	session.projectionMu.Lock()
+	discarding := session.discarding
+	session.projectionMu.Unlock()
+	if discarding {
+		return 0, nil
+	}
 	id := session.identity.SessionID
 	last := rows[len(rows)-1]
 	eventID, current, err := historyProgress(tx, id)
@@ -307,7 +326,7 @@ func (s *Store) commitProjection(session *historySession, generation, start uint
 	// already confirmed prefix, but precludes work from an old generation.
 	// Never hold the append lock across SQLite Commit, which can block.
 	session.projectionMu.Lock()
-	valid := !session.frozen && session.generation == generation
+	valid := !session.discarding && !session.frozen && session.generation == generation
 	session.projectionMu.Unlock()
 	if !valid {
 		return 0, nil

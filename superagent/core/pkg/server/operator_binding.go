@@ -44,6 +44,7 @@ func (s *Server) bindingEvidence(w http.ResponseWriter, r *http.Request, id stri
 	}
 	inspection := SessionBindingInspection{SessionBinding: binding}
 	s.observeBinding(r.Context(), &inspection)
+	inspection.SessionBinding = publicSessionBinding(inspection.SessionBinding)
 	s.write(w, http.StatusOK, inspection)
 }
 

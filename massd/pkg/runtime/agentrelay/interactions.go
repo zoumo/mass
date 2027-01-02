@@ -27,6 +27,7 @@ type interaction struct {
 }
 
 func (p *Interactions) Answer(ctx context.Context, session agent.Session, ref agent.InteractionRef, value any, mapNativeError func(error) error) (runtime.Acceptance, error) {
+	notSent := runtime.Acceptance{Sent: runtime.Bool(false)}
 	p.mu.Lock()
 	entry := p.pending[ref]
 	if entry == nil {
@@ -34,7 +35,7 @@ func (p *Interactions) Answer(ctx context.Context, session agent.Session, ref ag
 		entry, err = pendingInteraction(session, ref)
 		if err != nil {
 			p.mu.Unlock()
-			return runtime.Acceptance{}, mapNativeError(err)
+			return notSent, mapNativeError(err)
 		}
 		if entry != nil {
 			// Hold the relay lock across the snapshot and insert so a close
@@ -44,27 +45,27 @@ func (p *Interactions) Answer(ctx context.Context, session agent.Session, ref ag
 	}
 	if entry == nil || entry.answering {
 		p.mu.Unlock()
-		return runtime.Acceptance{}, runtime.FailedPrecondition("interaction is no longer answerable")
+		return notSent, runtime.FailedPrecondition("interaction is no longer answerable")
 	}
 	kind := entry.kind
 	p.mu.Unlock()
 
 	answer, err := parseAnswer(kind, value)
 	if err != nil {
-		return runtime.Acceptance{}, err
+		return notSent, err
 	}
 
 	p.mu.Lock()
 	if p.pending[ref] != entry || entry.answering {
 		p.mu.Unlock()
-		return runtime.Acceptance{}, runtime.FailedPrecondition("interaction is no longer answerable")
+		return notSent, runtime.FailedPrecondition("interaction is no longer answerable")
 	}
 	entry.answering = true
 	p.mu.Unlock()
 
 	receipt, err := session.Answer(ctx, ref, answer)
-	sent := receipt.Acceptance.Sent != nil && *receipt.Acceptance.Sent
-	if err != nil && !sent && agent.CodeOf(err) != agent.ErrorOutcomeUnknown {
+	receipt.Acceptance = answerDispatchEvidence(receipt.Acceptance, err)
+	if err != nil && receipt.Acceptance.Sent != nil && !*receipt.Acceptance.Sent && agent.CodeOf(err) != agent.ErrorOutcomeUnknown {
 		p.mu.Lock()
 		if p.pending[ref] == entry {
 			entry.answering = false

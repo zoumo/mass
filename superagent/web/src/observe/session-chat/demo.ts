@@ -2,8 +2,8 @@ import examples from '../../../../../massd/tests/testdata/session-events.json'
 import type { Binding, SessionEvent } from './protocol'
 
 export const demoBindings: Binding[] = [
-  { id: 'demo-issue', role: 'issue', ownerId: 'issue-demo', sessionId: '521f878b-43ca-4c72-ac37-a7069f58220b', sessionUid: '521f878b-43ca-4c72-ac37-a7069f58220b', namespace: 'demo', name: 'release-review', state: 'ready' },
-  { id: 'demo-worker', role: 'ticket', ownerId: 'ticket-demo', sessionId: 'f517d306-2d4c-4fad-baa1-9abd6f0e95d6', sessionUid: 'f517d306-2d4c-4fad-baa1-9abd6f0e95d6', namespace: 'demo', name: 'check-readme', state: 'ready' },
+  { id: 'demo-issue', role: 'issue', ownerId: 'issue-demo', sessionId: '521f878b-43ca-4c72-ac37-a7069f58220b', generation: 1, namespace: 'demo', name: 'release-review', state: 'ready' },
+  { id: 'demo-worker', role: 'ticket', ownerId: 'ticket-demo', sessionId: 'f517d306-2d4c-4fad-baa1-9abd6f0e95d6', generation: 1, namespace: 'demo', name: 'check-readme', state: 'ready' },
 ]
 
 export function demoSession(binding: Binding, emit: (event: SessionEvent) => void, end: (reason: string) => void) {
@@ -14,7 +14,7 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   let interactionKind = ''
   const event = (type: string, payload: SessionEvent['payload'], itemId?: string): SessionEvent => ({
     type, payload, itemId, eventId: crypto.randomUUID(), time: new Date().toISOString(),
-    sessionId: binding.sessionId!, sessionName: binding.name, namespace: binding.namespace,
+    sessionRef: { namespace: binding.namespace, name: binding.name },
   })
   const content = (text: string) => [{ type: 'text', text }]
   const issue = binding.role === 'issue'
@@ -61,9 +61,6 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
       if (request?.toolCallId) payload.request = { ...request, toolCallId: `${run}-${request.toolCallId}` }
       const itemId = sample.type.endsWith('_chunk') ? crypto.randomUUID() : sample.itemId && `${run}-${sample.itemId}`
       const row = event(sample.type, payload, itemId)
-      if ('replay' in sample && sample.replay) {
-        row.replay = { ...sample.replay, loadId: `${run}-${sample.replay.loadId}` }
-      }
       if ('native' in sample && sample.native) row.native = sample.native
       emit(row)
     }
@@ -71,14 +68,14 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   return {
     async connect() { return 'idle' },
     async history() { return { events: history, next: undefined, resumeAfter: undefined } },
-    async prompt(value: string, inputId?: string) {
-      if (active) return { result: 'not_applied', acceptance: {} }
+    async prompt(value: string, promptId?: string) {
+      if (active) throw new Error('Session 正在运行。')
       active = true
       item = crypto.randomUUID()
-      emit(user(inputId || crypto.randomUUID(), value))
+      emit(user(promptId || crypto.randomUUID(), value))
       emit(event('session.state_update', { previousState: 'idle', state: 'running' }))
       timer = setTimeout(reply, 280)
-      return { inputId, submission: item, result: 'applied', acceptance: { sent: true, nativeAccepted: true } }
+      return { promptId, submission: item, evidence: { sent: 'yes', accepted: 'yes' } }
     },
     async cancel() {
       if (!active) return { result: 'noActiveWork' }

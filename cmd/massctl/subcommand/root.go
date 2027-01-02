@@ -49,7 +49,10 @@ type options struct {
 // Run executes one command. It writes results to stdout and diagnostics to stderr.
 // A canceled context releases only this invocation, never Agent work.
 func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
-	o := &options{}
+	return (&options{}).run(ctx, args, in, out, stderr)
+}
+
+func (o *options) run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
 	defer func() {
 		if o.client != nil {
 			_ = o.client.Close()
@@ -205,7 +208,7 @@ func requestError(err error, op string) error {
 	}
 	code, reason, message := "unavailable", "request_failed", "Request failed"
 	switch op {
-	case "runtime.get", "runtime.list", "session.get", "session.list", "session.history", "watch":
+	case "runtime.get", "runtime.list", "runtime.list-models", "session.get", "session.list", "session.history", "watch":
 	default:
 		code, reason, message = "outcome_unknown", "response_unconfirmed", "No verifiable response; operation may have executed"
 	}
@@ -221,8 +224,20 @@ func group(name, short string) *cobra.Command {
 
 func (o *options) result(cmd *cobra.Command, op, name string, call func(context.Context, any) error) error {
 	var raw json.RawMessage
-	if err := o.request(cmd, op, call, &raw); err != nil {
-		if op == "session.inject" && len(raw) > 0 {
+	var receipt *client.ReceiptError
+	if err := o.request(cmd, op, func(ctx context.Context, out any) error {
+		err := call(ctx, out)
+		receipt, _ = errors.AsType[*client.ReceiptError](err)
+		return err
+	}, &raw); err != nil {
+		if receipt != nil {
+			var encodeErr error
+			raw, encodeErr = json.Marshal(receipt.Receipt)
+			if encodeErr != nil {
+				return encodeErr
+			}
+		}
+		if (receipt != nil || op == "session.inject") && len(raw) > 0 {
 			if printErr := o.print(cmd.OutOrStdout(), raw, false); printErr != nil {
 				return printErr
 			}

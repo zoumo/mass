@@ -10,19 +10,10 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
-func mapSessionIdentity(item events.StreamItem, id string) events.StreamItem {
-	if item.Control != nil {
-		control := *item.Control
-		control.SessionID = id
-		if control.ResumedSession != nil {
-			resumed := *control.ResumedSession
-			resumed.SessionID = id
-			control.ResumedSession = &resumed
-		}
-		item.Control = &control
-		return item
-	}
+func mapSessionIdentity(item events.StreamItem, session resource.Session) events.StreamItem {
+	id := session.Status.SessionID
 	event := &item.Event
+	event.Agent = &events.AgentOrigin{RuntimeName: session.Spec.RuntimeRef, SessionID: event.SessionID}
 	if event.ItemID != "" {
 		event.ItemID = nativeItemKey(event.SessionID, event.ItemID)
 	}
@@ -52,8 +43,8 @@ func (s *Service) ResolveSession(namespace, nameOrID string) (resource.SessionRe
 	if idErr != nil && !errors.Is(idErr, store.ErrNotFound) {
 		return resource.SessionRef{}, idErr
 	}
-	nameMatch := nameErr == nil
-	idMatch := idErr == nil && byID.Metadata.Namespace == namespace
+	nameMatch := nameErr == nil && !byName.Recovery.ImportPending
+	idMatch := idErr == nil && byID.Metadata.Namespace == namespace && !byID.Recovery.ImportPending
 	if nameMatch && idMatch && byName.Status.SessionID != byID.Status.SessionID {
 		return resource.SessionRef{}, store.ErrConflict
 	}

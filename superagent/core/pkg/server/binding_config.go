@@ -103,6 +103,7 @@ func (s *Server) patchBindingConfig(w http.ResponseWriter, r *http.Request, id s
 	status := http.StatusOK
 	if b.ConfigChange != nil {
 		status = http.StatusAccepted
+		b.ConfigChange.SessionUID = ""
 	}
 	s.write(w, status, bindingConfigResult{
 		BindingID: b.ID, Config: b.Config, ConfigRevision: b.ConfigRevision, ConfigChange: b.ConfigChange,

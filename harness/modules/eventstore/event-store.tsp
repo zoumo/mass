@@ -23,7 +23,7 @@ model InputJournalResult {
   };
 }
 
-/** 持久输入意图及结算；只在内部 WAL，不能作为公开 SessionEvent。 */
+/** 持久输入意图及结算；按内部 Session 与请求 ID 为 prompt 去重，只在私有 WAL，不能作为公开 SessionEvent。 */
 model InputJournalRecord extends HistoryItemEvent<
   "input.intent",
   InputJournalPayload

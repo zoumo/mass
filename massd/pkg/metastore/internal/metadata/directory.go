@@ -20,17 +20,68 @@ func (s *Store) ListRuntimes(q resource.RuntimeQuery) ([]resource.Runtime, error
 	if err := s.usable(false); err != nil {
 		return nil, err
 	}
+	items, _, err := s.listRuntimes(q, "", 0)
+	return items, err
+}
+
+type runtimeCursor struct {
+	Kind  string                `json:"kind"`
+	Query resource.RuntimeQuery `json:"query"`
+	Name  string                `json:"name"`
+}
+
+func (s *Store) ListRuntimePage(q resource.RuntimeQuery, page resource.PageRequest) (resource.RuntimePage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var result resource.RuntimePage
+	if err := s.usable(false); err != nil {
+		return result, err
+	}
+	limit := page.Limit
+	if limit == 0 {
+		limit = 100
+	}
+	if limit < 1 {
+		return result, runtime.InvalidArgument("limit must be positive")
+	}
+	const kind = "runtimes-v1"
+	var after string
+	if page.After != "" {
+		var cursor runtimeCursor
+		if !decodeDirectoryCursor(s.cursorKey, page.After, &cursor) || cursor.Kind != kind ||
+			cursor.Query != q || !fileio.SafeComponent(cursor.Name) {
+			return result, runtime.InvalidArgument("cursor does not match resource query")
+		}
+		after = cursor.Name
+	}
+	items, more, err := s.listRuntimes(q, after, limit)
+	if err != nil {
+		return result, err
+	}
+	result.Items = items
+	if more {
+		result.Next, err = encodeDirectoryCursor(s.cursorKey, runtimeCursor{Kind: kind, Query: q, Name: items[len(items)-1].Metadata.Name})
+	}
+	return result, err
+}
+
+func (s *Store) listRuntimes(q resource.RuntimeQuery, after string, limit int) ([]resource.Runtime, bool, error) {
 	if s.sql != nil {
-		return s.sql.listRuntimes(q)
+		return s.sql.listRuntimes(q, after, limit)
 	}
 	items := []resource.Runtime{}
 	for _, r := range s.data.Runtimes {
-		if (q.Type == "" || q.Type == r.Spec.Type) && (q.State == "" || q.State == r.Status.State) {
+		if r.Metadata.Name > after && (q.Type == "" || q.Type == r.Spec.Type) && (q.State == "" || q.State == r.Status.State) {
 			items = append(items, r)
 		}
 	}
 	slices.SortFunc(items, func(a, b resource.Runtime) int { return cmp.Compare(a.Metadata.Name, b.Metadata.Name) })
-	return fileio.CopyValue(items)
+	more := limit > 0 && len(items) > limit
+	if more {
+		items = items[:limit]
+	}
+	copied, err := fileio.CopyValue(items)
+	return copied, more, err
 }
 
 const sessionCursorKind = "sessions-v2"
@@ -110,14 +161,8 @@ func (s *Store) ListSessions(q resource.SessionQuery) (resource.SessionPage, err
 }
 
 func decodeSessionCursor(key, token string, query resource.SessionQuery) (sessionPosition, error) {
-	b, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || len(b) <= sha256.Size {
-		return sessionPosition{}, runtime.InvalidArgument("invalid resource cursor")
-	}
-	mac := hmac.New(sha256.New, []byte(key))
-	mac.Write(b[sha256.Size:])
 	var cursor directoryCursor
-	if !hmac.Equal(b[:sha256.Size], mac.Sum(nil)) || fileio.Decode(b[sha256.Size:], &cursor) != nil ||
+	if !decodeDirectoryCursor(key, token, &cursor) ||
 		cursor.Kind != sessionCursorKind || !fileio.Equal(cursor.Query, query) ||
 		(query.Namespace != "" && query.Namespace != cursor.Position.Namespace) ||
 		!fileio.SafeComponent(cursor.Position.Namespace) || !fileio.SafeComponent(cursor.Position.Name) {
@@ -127,7 +172,21 @@ func decodeSessionCursor(key, token string, query resource.SessionQuery) (sessio
 }
 
 func encodeSessionCursor(key string, query resource.SessionQuery, position sessionPosition) (string, error) {
-	b, err := json.Marshal(directoryCursor{Kind: sessionCursorKind, Query: query, Position: position})
+	return encodeDirectoryCursor(key, directoryCursor{Kind: sessionCursorKind, Query: query, Position: position})
+}
+
+func decodeDirectoryCursor(key, token string, cursor any) bool {
+	payload, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || len(payload) <= sha256.Size {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write(payload[sha256.Size:])
+	return hmac.Equal(payload[:sha256.Size], mac.Sum(nil)) && fileio.Decode(payload[sha256.Size:], cursor) == nil
+}
+
+func encodeDirectoryCursor(key string, cursor any) (string, error) {
+	b, err := json.Marshal(cursor)
 	if err != nil {
 		return "", err
 	}
@@ -139,7 +198,8 @@ func encodeSessionCursor(key string, query resource.SessionQuery, position sessi
 func (s *Store) listFileSessions(q resource.SessionQuery, after sessionPosition, limit int) ([]resource.Session, bool, error) {
 	items := []resource.Session{}
 	for _, r := range s.data.Sessions {
-		if (q.Namespace == "" || q.Namespace == r.Metadata.Namespace) &&
+		if (!q.PublishedOnly || !r.Recovery.ImportPending) &&
+			(q.Namespace == "" || q.Namespace == r.Metadata.Namespace) &&
 			(q.RuntimeRef == "" || q.RuntimeRef == r.Spec.RuntimeRef) &&
 			(q.State == "" || q.State == r.Status.State) &&
 			(q.SessionID == "" || q.SessionID == r.Status.SessionID) &&
@@ -193,7 +253,15 @@ func (s *Store) DeleteRuntime(name, version string) error {
 
 func sessionReferencesRuntime(session resource.Session, name string) bool {
 	_, saved := session.Recovery.Previous[name]
-	return session.Spec.RuntimeRef == name || saved
+	if session.Spec.RuntimeRef == name || saved {
+		return true
+	}
+	for _, target := range session.Recovery.Retired {
+		if target.RuntimeRef == name && !target.ReleaseConfirmed {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) DeleteSession(ref resource.SessionRef, version string) error {
@@ -210,9 +278,19 @@ func (s *Store) DeleteSession(ref resource.SessionRef, version string) error {
 	if err != nil {
 		return err
 	}
-	if version != r.Metadata.ResourceVersion {
-		return store.ErrConflict
+	if err := canDeleteSession(r, version); err != nil {
+		return err
 	}
 	delete(n.Sessions, key(r.Metadata.Namespace, r.Metadata.Name))
 	return s.commit(n)
+}
+
+func canDeleteSession(session resource.Session, version string) error {
+	if version != session.Metadata.ResourceVersion {
+		return store.ErrConflict
+	}
+	if !session.Recovery.ImportPending {
+		return runtime.FailedPrecondition("committed session names cannot be deleted")
+	}
+	return nil
 }

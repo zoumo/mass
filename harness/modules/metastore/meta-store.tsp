@@ -25,6 +25,7 @@ interface MetaStore<Resource extends {}, Query extends {}, ListResult> {
   update(resource: Resource): Resource | OperationError;
 
   /** 原子比较预期 resourceVersion 并删除；版本不符则冲突且不修改。
+   * 对 Session，只允许删除未完成的内部导入占位。
    * 运行资源释放及引用检查由 Service 协调，不在本方法中调用 RuntimeCore。
    * 资源不存在时返回未找到。 */
   delete(
@@ -34,14 +35,26 @@ interface MetaStore<Resource extends {}, Query extends {}, ListResult> {
   ): void | OperationError;
 }
 
-/** Runtime namespace 必须为空，列表不分页。 */
-alias RuntimeMetaStore = MetaStore<Runtime, RuntimeQuery, Runtime[]>;
+/** Runtime namespace 必须为空。 */
+interface RuntimeMetaStore extends MetaStore<Runtime, RuntimeQuery, Runtime[]> {
+  listPage(query?: RuntimeQuery, page?: PageRequest):
+    | Page<Runtime>
+    | OperationError;
+}
 
 /** Session namespace 必须非空，列表允许跨 namespace 并保留分页。
  * 内部读写和列表快照还保留私有恢复记录（含跨验的输入 WAL 锚点），不经公开 Session 类型序列化。 */
-alias SessionMetaStore = MetaStore<Session, SessionMetaQuery, Page<Session>>;
+interface SessionMetaStore
+  extends MetaStore<Session, SessionMetaQuery, Page<Session>> {
+  /** 仅按当前原生 ID 精确查询；不回退到 UID、名称或历史目标。 */
+  getByNativeSessionId(sessionId: string): Session | OperationError;
+}
 
-/** 支持按全局 sessionId 筛选。省略 archive 等同 all，覆盖两种归档标记。 */
+/** 内部列表按全局 Session UID（持久 payload 内的 sessionId）筛选。
+ * 省略 archive 等同 all，覆盖两种归档标记。 */
 model SessionMetaQuery extends SessionQuery {
   sessionId?: string;
+
+  /** 可见目录在分页前排除内部导入占位；启动校正仍可查询内部记录。 */
+  publishedOnly?: boolean;
 }

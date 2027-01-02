@@ -36,10 +36,10 @@ var behaviorOperations = map[string]behaviorOperation{
 	"session.interrupt-after-progress":            {"session/cancel after observing progress", "cancel settles observed work and the session leaves the active state"},
 	"session.close-and-release":                   {"session/close then session/get and session/prompt", "offline session retains its ID and rejects new input"},
 	"session.stop-core":                           {"runtime/stop twice and session/prompt", "stopped runtime releases its sessions and rejects old input"},
-	"history.read-main-messages":                  {"session/load into an empty data root then session/history", "same native ID delivers two ordered pairs of user and assistant messages without new input"},
-	"session.resume-with-context":                 {"session/close then session/resume with initialInput", "original native ID returns the marker absent from the new input"},
+	"history.read-main-messages":                  {"session/import into an empty data root then session/history", "same native ID delivers two ordered pairs of user and assistant messages without new input"},
+	"session.resume-with-context":                 {"session/close, session/resume, then separate session/prompt", "original native ID returns the marker absent from the new input"},
 	"config.append-system-instruction-at-open":    {"session/create with spec.systemPrompt", "assistant returns the marker available only in the instructions"},
-	"config.replace-system-instruction-at-resume": {"session/resume with systemPrompt and initialInput", "same native ID uses the new marker and preserves the saved instructions"},
+	"config.replace-system-instruction-at-resume": {"session/resume with systemPrompt, then separate session/prompt", "same native ID uses the new marker and preserves the saved instructions"},
 	"tools.call-external-mcp[stdio]":              {"session/create with a controlled stdio MCP server", "tool call and result share an ID and the assistant uses the returned marker"},
 	"tools.call-external-mcp[streamable-http]":    {"session/create with a controlled Streamable HTTP MCP server", "tool call and result share an ID and the assistant uses the returned marker"},
 }

@@ -175,7 +175,10 @@ func (metaSuite *MetaStoreSuite) TestRuntimeWritesPersistAcrossSessionCommits() 
 	runtimeInput := resource.Runtime{Metadata: resource.Metadata{Name: "codex"}}
 	r, err := s.CreateRuntime(runtimeInput)
 	require.NoError(t, err)
-	first, err := s.CreateSession(session("demo", "first", "native-first"))
+	placeholder := session("demo", "first", "native-first")
+	placeholder.Status.State = "opening"
+	placeholder.Recovery.ImportPending = true
+	first, err := s.CreateSession(placeholder)
 	require.NoError(t, err)
 	current, err := s.GetRuntime("codex")
 	require.NoError(t, err)
@@ -184,7 +187,7 @@ func (metaSuite *MetaStoreSuite) TestRuntimeWritesPersistAcrossSessionCommits() 
 	r.Status.State = "running"
 	updatedRuntime, err := s.UpdateRuntime(r)
 	require.NoError(t, err)
-	first.Spec.Archived = true
+	first.Status.Reason = "importing"
 	updatedSession, err := s.UpdateSession(first)
 	require.NoError(t, err)
 	current, err = s.GetRuntime("codex")

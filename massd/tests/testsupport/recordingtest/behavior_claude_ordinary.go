@@ -177,7 +177,8 @@ func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 			for delivered < len(beforeFacts) {
 				event, err := subscription.Next(ctx)
 				require.NoError(t, err)
-				require.Equal(t, ref.SessionID, event.SessionID)
+				require.Equal(t, ref.Namespace, event.Namespace)
+				require.Equal(t, ref.Name, event.SessionName)
 				streamed = append(streamed, event)
 				delivered += len(ordinaryClaudeFacts([]events.SessionEvent{event}))
 			}
@@ -196,22 +197,20 @@ func RunBehaviorClaudeOrdinaryHistory(t *testing.T) {
 				inputs = append(inputs, input)
 			}
 			saveBehaviorClaudeTurns(t, config, project, driver.facts.SessionID, inputs, externalIDs)
-			var reopened resource.Session
-			require.NoError(t, driver.api.ResumeSession(ctx, ref, &reopened))
-			require.Equal(t, ref.SessionID, reopened.Status.SessionID)
-			require.Equal(t, driver.facts.SessionID, reopened.Status.NativeID)
+			reopened, err := driver.api.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})
+			require.NoError(t, err)
+			require.Equal(t, ref.Namespace, reopened.Metadata.Namespace)
+			require.Equal(t, ref.Name, reopened.Metadata.Name)
+			require.Equal(t, driver.facts.SessionID, reopened.Status.Agent.SessionID)
 			driver.close(ref)
 			after := driver.events(ref)
 			checkTurns(after)
 			require.Equal(t, ordinaryClaudeFactIDs(beforeFacts), ordinaryClaudeFactIDs(ordinaryClaudeFacts(after)))
 			driver.stop()
-			ids := driver.checkClaudeWAL(ref, after, externalIDs...)
+			driver.checkClaudeWAL(ref, after, inputs, externalIDs...)
 			afterEvidence, err := os.ReadFile(evidence)
 			require.NoError(t, err)
 			require.Equal(t, data, afterEvidence, "reopening must not send or regenerate any input")
-			for index, input := range inputs {
-				require.Equal(t, ids[index], input.ID)
-			}
 		})
 	}
 }

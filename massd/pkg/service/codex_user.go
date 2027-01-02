@@ -40,8 +40,7 @@ func codexHandoffAttempts(text string) []uuid.UUID {
 }
 
 func (history *dialogueHistory) codexHandoffInput(attempt string) (events.InputJournal, bool) {
-	id := history.attempts[attempt]
-	entry, found := history.inputs[id]
+	entry, found := history.inputs[attempt]
 	return entry, found && attempt != "" && entry.Request.AttemptID == attempt && entry.CodexHandoffDigest != ""
 }
 

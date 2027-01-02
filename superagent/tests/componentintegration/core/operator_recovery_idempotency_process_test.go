@@ -10,10 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/massd/pkg/runtime"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -21,7 +18,7 @@ import (
 func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
-	endpoint, mass := startEventTestMassd(t, peer)
+	endpoint, _ := startEventTestMassd(t, peer)
 	var lifecycle atomic.Int32
 	proxy := corefixture.ControlRPC(t, endpoint, nil, func(method string) {
 		if method == "session/close" || method == "session/resume" {
@@ -58,6 +55,7 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	accept := func(id string) {
 		t.Helper()
 		call := peer.next(t, "turn/start")
+		require.Equal(t, peer.nativeID(t, router.SessionID), call.session)
 		decodeInternalBatch(t, call, id)
 		call.answer <- nativeSubmitAnswer{complete: true}
 	}
@@ -77,10 +75,7 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
  FROM internal_events WHERE event_id=?`, lost.EventID).Scan(&attemptID, &generation))
 		require.Equal(t, router.Generation, generation)
 		require.Positive(t, generation)
-		var evidence runtime.InputEvidence
-		require.NoError(t, mass.InputEvidence(t.Context(), resource.SessionRef{SessionID: router.SessionID}, attemptID, &evidence))
-		require.Equal(t, attemptID, evidence.Receipt.InputID)
-		require.NotEqual(t, agent.InputApplied, evidence.Receipt.Result)
+		require.NotEmpty(t, attemptID)
 		return lost.EventID
 	}
 	// Keep the first receipt only as the test oracle. The retry sends just
@@ -91,6 +86,15 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	require.Equal(t, "completed", original.Status)
 	accept(first)
 	corefixture.WaitRouteStatus(t, p, first, "sent")
+	var originalPrompt, retryPrompt string
+	var attemptCount int
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT attempts->>'$[0].promptId',
+ attempts->>'$[1].promptId', json_array_length(attempts) FROM internal_events WHERE event_id=?`,
+		first).Scan(&originalPrompt, &retryPrompt, &attemptCount))
+	require.Equal(t, 2, attemptCount)
+	require.NotEmpty(t, originalPrompt)
+	require.NotEmpty(t, retryPrompt)
+	require.NotEqual(t, originalPrompt, retryPrompt)
 	for range 2 {
 		p.Stop(t, true)
 		p = f.Start()

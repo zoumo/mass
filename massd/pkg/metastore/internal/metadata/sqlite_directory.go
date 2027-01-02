@@ -27,7 +27,7 @@ func querySQLResource[T any](conn *sql.Conn, query string, args ...any) (T, erro
 	return item, nil
 }
 
-func (d *database) listRuntimes(q resource.RuntimeQuery) ([]resource.Runtime, error) {
+func (d *database) listRuntimes(q resource.RuntimeQuery, after string, limit int) ([]resource.Runtime, bool, error) {
 	query := "SELECT payload FROM runtime WHERE TRUE"
 	var args []any
 	if q.Type != "" {
@@ -38,9 +38,16 @@ func (d *database) listRuntimes(q resource.RuntimeQuery) ([]resource.Runtime, er
 		query += " AND state = ?"
 		args = append(args, q.State)
 	}
+	if after != "" {
+		query += " AND name > ?"
+		args = append(args, after)
+	}
 	query += " ORDER BY name"
-	items, _, err := querySQLResources[resource.Runtime](d.conn, 0, query, args...)
-	return items, err
+	if limit > 0 {
+		query += " LIMIT ?"
+		args = append(args, lookaheadLimit(limit))
+	}
+	return querySQLResources[resource.Runtime](d.conn, limit, query, args...)
 }
 
 func (d *database) listSessions(q resource.SessionQuery, after sessionPosition, limit int) ([]resource.Session, bool, error) {
@@ -51,6 +58,9 @@ func (d *database) listSessions(q resource.SessionQuery, after sessionPosition, 
 func sessionPageSQL(q resource.SessionQuery, after sessionPosition, limit int) (string, []any) {
 	query := "SELECT payload FROM session WHERE TRUE"
 	var args []any
+	if q.PublishedOnly {
+		query += " AND coalesce(json_extract(payload, '$._recovery.importPending'), 0) = 0"
+	}
 	if q.Namespace != "" {
 		query += " AND namespace = ?"
 		args = append(args, q.Namespace)
@@ -64,7 +74,7 @@ func sessionPageSQL(q resource.SessionQuery, after sessionPosition, limit int) (
 		args = append(args, string(q.State))
 	}
 	if q.SessionID != "" {
-		query += " AND session_id = ?"
+		query += " AND uid = ?"
 		args = append(args, q.SessionID)
 	}
 	switch q.Archive {
@@ -82,11 +92,15 @@ func sessionPageSQL(q resource.SessionQuery, after sessionPosition, limit int) (
 		}
 	}
 	query += " ORDER BY namespace, name LIMIT ?"
+	return query, append(args, lookaheadLimit(limit))
+}
+
+func lookaheadLimit(limit int) int64 {
 	rowLimit := int64(limit)
 	if rowLimit < math.MaxInt64 {
 		rowLimit++
 	}
-	return query, append(args, rowLimit)
+	return rowLimit
 }
 
 // A positive limit leaves one lookahead row for pagination without decoding it.

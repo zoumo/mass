@@ -22,22 +22,19 @@ import (
 )
 
 type replayRoleSessionAPI struct {
-	transport.API
+	roleSessionAPI
 	archived   map[string]bool
 	mismatched string
 }
 
 func (api replayRoleSessionAPI) GetSession(ref resource.SessionRef) (resource.Session, error) {
-	if ref.SessionID == "" {
-		return resource.Session{}, transport.Invalid()
+	session, err := api.roleSessionAPI.GetSession(ref)
+	if err != nil {
+		return session, err
 	}
-	session := resource.Session{
-		Metadata: resource.Metadata{UID: ref.SessionID},
-		Status:   resource.SessionStatus{SessionID: ref.SessionID},
-	}
-	session.Spec.Archived = api.archived[ref.SessionID]
-	if ref.SessionID == api.mismatched {
-		session.Status.SessionID = "wrong-session"
+	session.Spec.Archived = api.archived[session.Status.NativeID]
+	if session.Status.NativeID == api.mismatched {
+		session.Status.NativeID = "wrong-session"
 	}
 	return session, nil
 }
@@ -110,7 +107,7 @@ func TestMCPRoleEndpointReplay(t *testing.T) {
 	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	sessions := &replayRoleSessionAPI{archived: map[string]bool{}}
+	sessions := &replayRoleSessionAPI{sessions: make(map[string]resource.Session), archived: map[string]bool{}}
 	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: replayRoleEndpoint(t, sessions)}}}).newHTTPAPI()
 
 	tx, err := store.database().BeginTx(ctx, nil)
@@ -137,8 +134,8 @@ func TestMCPRoleEndpointReplay(t *testing.T) {
 
 	readyBinding := func(b *sessionpkg.SessionBinding) {
 		t.Helper()
-		b.State, b.SessionID, b.SessionUID = "ready", b.ID, b.ID
-		b.Name, b.Namespace = "", ""
+		b.State, b.SessionID, b.SessionUID = "ready", b.ID, b.Namespace+"/"+b.Name
+		sessions.register(*b)
 		tx, err := store.database().BeginTx(ctx, nil)
 		require.NoError(t, err)
 		require.NoError(t, saveBinding(ctx, tx, *b))

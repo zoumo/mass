@@ -168,15 +168,15 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	})
 	require.NoError(t, err)
 	defer rpcClient.Close()
-	var created resource.Session
-	require.NoError(t, rpcClient.CreateSession(ctx, resource.Session{
+	created, err := rpcClient.CreateSessionV7(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "notifications"},
 		Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{
 			Cwd: "/work", Config: &runtime.InitialSessionConfig{Model: "literal-model", Effort: "literal-effort"},
 			SystemPrompt: "Persistent additional instructions.",
 		}},
-	}, &created))
-	ref := resource.SessionRef{SessionID: created.Status.SessionID}
+	})
+	require.NoError(t, err)
+	ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 	observer, err := rpcClient.Subscribe(ctx, resource.SessionRef{Namespace: "one", Name: "notifications"})
 	require.NoError(t, err)
 	defer observer.Close()
@@ -199,7 +199,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 			continue
 		case `"dialogue.user"`:
 			example = examples.SDKUserObservation
-			example["_meta"] = json.RawMessage(`{"codex":{"sourceThreadId":"` + created.Status.NativeID + `","parentThreadId":42,"clientId":"not-trusted"},"extra":"not-public"}`)
+			example["_meta"] = json.RawMessage(`{"codex":{"sourceThreadId":"` + created.Status.Agent.SessionID + `","parentThreadId":42,"clientId":"not-trusted"},"extra":"not-public"}`)
 		default:
 			if sample := example["itemId"]; sample != nil {
 				var id string
@@ -215,7 +215,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 		delete(example, "namespace")
 		delete(example, "sessionName")
 		delete(example, "replay") // This peer emits the underlying live SDK event.
-		example["sessionId"], err = json.Marshal(created.Status.NativeID)
+		example["sessionId"], err = json.Marshal(created.Status.Agent.SessionID)
 		require.NoError(t, err)
 		wire, err := json.Marshal(example)
 		require.NoError(t, err)
@@ -225,7 +225,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 		got, err := observer.Next(ctx)
 		require.NoError(t, err)
 		require.Equal(t, native.EventID, got.EventID)
-		require.Equal(t, created.Status.SessionID, got.SessionID)
+		require.Equal(t, created.Metadata.Namespace+"/"+created.Metadata.Name, got.SessionID)
 		require.Equal(t, native.Time, got.Time)
 		itemID := native.ItemID
 		row, err := agent.ProjectUser(agent.UserObservation{Event: &native, NativeDomain: runtimeRecord.Metadata.UID}, nil)
@@ -241,19 +241,23 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 			require.Equal(t, string(native.Type()), got.Type())
 		} else {
 			require.Equal(t, events.DialogueUserType, got.Type())
-			require.Equal(t, map[string]any{"codex": map[string]any{"sourceThreadId": created.Status.NativeID}}, got.Meta)
+			require.Equal(t, map[string]any{"codex": map[string]any{"sourceThreadId": created.Status.Agent.SessionID}}, got.Meta)
 			originalUser, userPosition = native, len(persistent)
 		}
 		require.Equal(t, "one", got.Namespace)
 		require.Equal(t, "notifications", got.SessionName)
 		expected, err := agentrelay.MapEvent(runtime.Address{Namespace: got.Namespace, SessionName: got.SessionName}, events.Source{}, native)
 		require.NoError(t, err)
-		expected.SessionID = created.Status.SessionID
+		expected.SessionID = created.Metadata.Namespace + "/" + created.Metadata.Name
 		expected.ItemID = itemID
 		if row != nil {
 			expected, err = events.NewEvent(expected.EventBase, *row, events.Source{})
 			require.NoError(t, err)
 		}
+		expected.Agent = got.Agent
+		require.NotNil(t, got.Agent)
+		require.Equal(t, "agent", got.Agent.RuntimeName)
+		require.Equal(t, created.Status.Agent.SessionID, got.Agent.SessionID)
 		expectedJSON, err := json.Marshal(expected)
 		require.NoError(t, err)
 		actualJSON, err := json.Marshal(got)
@@ -262,7 +266,9 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 		if got.Persistent() {
 			persistent = append(persistent, got.WithoutNative())
 			history := fixture.AwaitHistory(t, got.EventID, func(page *store.HistoryPage) error {
-				return rpcClient.History(ctx, ref, store.HistoryQuery{}, page)
+				var err error
+				*page, err = rpcClient.HistoryV7(ctx, ref, store.HistoryQuery{})
+				return err
 			})
 			require.Equal(t, persistent, history.Events)
 		}
@@ -270,7 +276,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	require.Len(t, persistent, 5)
 
 	idle := agent.Event{
-		EventID: uuid.NewString(), SessionID: created.Status.NativeID, Time: time.Now().UTC(),
+		EventID: uuid.NewString(), SessionID: created.Status.Agent.SessionID, Time: time.Now().UTC(),
 		Payload: agent.StateUpdatePayload{SessionStatus: agent.SessionStatus{State: agent.StateIdle}},
 	}
 	driver.send(idle)
@@ -279,24 +285,28 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	require.Equal(t, idle.EventID, state.EventID)
 	require.Equal(t, agent.StateUnknown, state.Payload().(events.StateUpdate).PreviousState)
 	require.Eventually(t, func() bool {
-		var current resource.Session
-		return rpcClient.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+		current, err := rpcClient.GetSessionV7(ctx, ref)
+		return err == nil && current.Status.State == events.Idle
 	}, time.Second, time.Millisecond)
-	var closed resource.Session
-	require.NoError(t, rpcClient.CloseSession(ctx, ref, &closed))
+	closed, err := rpcClient.CloseSessionV7(ctx, ref, nil)
+	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 	require.Equal(t, created.Spec, closed.Spec)
-	var resumed resource.Session
-	require.NoError(t, rpcClient.ResumeSession(ctx, ref, &resumed))
+	resumed, err := rpcClient.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})
+	require.NoError(t, err)
 	require.Equal(t, created.Spec, resumed.Spec)
-	require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+	require.Equal(t, created.Metadata.Namespace, resumed.Metadata.Namespace)
+	require.Equal(t, created.Metadata.Name, resumed.Metadata.Name)
+	require.Equal(t, created.Status.Agent, resumed.Status.Agent)
 	idle.EventID = uuid.NewString()
 	driver.send(idle)
 	state, err = observer.Next(ctx)
 	require.NoError(t, err)
 	require.Equal(t, idle.EventID, state.EventID)
 	history := fixture.AwaitHistory(t, persistent[len(persistent)-1].EventID, func(page *store.HistoryPage) error {
-		return rpcClient.History(ctx, ref, store.HistoryQuery{}, page)
+		var err error
+		*page, err = rpcClient.HistoryV7(ctx, ref, store.HistoryQuery{})
+		return err
 	})
 	require.Equal(t, persistent, history.Events)
 
@@ -304,7 +314,8 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	require.Less(t, userPosition+1, len(persistent))
 	oldPageQuery := store.HistoryQuery{Order: store.HistoryOrderAsc, Limit: userPosition + 1}
 	var oldPage store.HistoryPage
-	require.NoError(t, rpcClient.History(ctx, ref, oldPageQuery, &oldPage))
+	oldPage, err = rpcClient.HistoryV7(ctx, ref, oldPageQuery)
+	require.NoError(t, err)
 	require.Equal(t, persistent[:userPosition+1], oldPage.Events)
 	require.NotEmpty(t, oldPage.Next)
 
@@ -326,31 +337,32 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	require.Equal(t, user.Content, row.Content)
 	persistent[userPosition] = revised
 	freshHistory := fixture.AwaitHistory(t, revision.EventID, func(page *store.HistoryPage) error {
-		return rpcClient.History(ctx, ref, store.HistoryQuery{}, page)
+		var err error
+		*page, err = rpcClient.HistoryV7(ctx, ref, store.HistoryQuery{})
+		return err
 	})
 	require.Equal(t, persistent, freshHistory.Events)
 	var revisedPage, afterPage store.HistoryPage
-	require.NoError(t, rpcClient.History(ctx, ref, oldPageQuery, &revisedPage))
+	revisedPage, err = rpcClient.HistoryV7(ctx, ref, oldPageQuery)
+	require.NoError(t, err)
 	require.Equal(t, persistent[:userPosition+1], revisedPage.Events)
 	oldPageQuery.After = oldPage.Next
-	require.NoError(t, rpcClient.History(ctx, ref, oldPageQuery, &afterPage))
+	afterPage, err = rpcClient.HistoryV7(ctx, ref, oldPageQuery)
+	require.NoError(t, err)
 	require.Equal(t, persistent[userPosition+1].EventID, afterPage.Events[0].EventID)
 	driver.disconnect()
 	require.Eventually(t, func() bool {
-		var current resource.Session
-		return rpcClient.GetSession(ctx, ref, &current) == nil &&
+		current, err := rpcClient.GetSessionV7(ctx, ref)
+		return err == nil &&
 			current.Status.State == events.Unknown && current.Status.Reason == "session_observation_lost"
 	}, time.Second, time.Millisecond)
-	require.NoError(t, rpcClient.CloseSession(ctx, ref, nil))
+	_, err = rpcClient.CloseSessionV7(ctx, ref, nil)
+	require.NoError(t, err)
 }
 
 type httpConfigFactoryWithDriver struct{ runtimefixture.Scenario }
 
 func (httpConfigFactoryWithDriver) Validate(runtime.Config) error { return nil }
-
-func (httpConfigFactoryWithDriver) ValidateInitialInput(runtime.Input) error {
-	return runtime.Unsupported()
-}
 
 func (f httpConfigFactoryWithDriver) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.Scenario), nil

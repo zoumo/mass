@@ -16,6 +16,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -68,8 +69,6 @@ func (d *liveConfigDriver) SetSessionConfig(ctx context.Context, _ string, chang
 type liveConfigFactory struct{ runtimefixture.Scenario }
 
 func (liveConfigFactory) Validate(runtime.Config) error { return nil }
-
-func (liveConfigFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
 
 func (f liveConfigFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.Scenario), nil
@@ -227,11 +226,15 @@ func TestLiveSessionConfigurationPublicReceiptsAndErrors(t *testing.T) {
 			if failure == nil {
 				require.Equal(t, runtime.ConfigPersistenceCommitted, result.updated.Receipt.Persistence)
 			}
-			rpcDone := make(chan configDispatchResult, 1)
+			type rpcConfigResult struct {
+				updated rpcwire.ConfigUpdatedV7
+				err     error
+			}
+			rpcDone := make(chan rpcConfigResult, 1)
 			go func() {
-				var got resource.ConfigUpdated
-				err := c.SetSessionConfig(t.Context(), resource.SessionRef{Namespace: "one", Name: "configured"}, change, &got)
-				rpcDone <- configDispatchResult{updated: got, err: err}
+				var got rpcwire.ConfigUpdatedV7
+				err := c.SetSessionConfigV7(t.Context(), rpcwire.SessionRefV7{Namespace: "one", Name: "configured"}, change, &got)
+				rpcDone <- rpcConfigResult{updated: got, err: err}
 			}()
 			request = configRequest(t, d)
 			request.done <- configDispatchResult{receipt: receipt, err: failure}
@@ -245,7 +248,7 @@ func TestLiveSessionConfigurationPublicReceiptsAndErrors(t *testing.T) {
 			} else {
 				require.NoError(t, res.err)
 				require.Equal(t, change, res.updated.Receipt.Change)
-				require.Equal(t, tc.acceptance, res.updated.Receipt.Acceptance)
+				require.Equal(t, rpcwire.NewDispatchEvidence(tc.acceptance), res.updated.Receipt.Evidence)
 				require.Equal(t, runtime.ConfigPersistenceUnchanged, res.updated.Receipt.Persistence)
 				require.Equal(t, change.Value, res.updated.Session.Spec.Config.Effort)
 			}
@@ -332,18 +335,26 @@ func TestLiveSessionConfigurationSurvivesReopenedStore(t *testing.T) {
 
 func TestLiveSessionConfigurationIncompleteLoadAndObservedUnknown(t *testing.T) {
 	svc, st, d, ref := newLiveConfigService(t, true)
-	accepted, err := svc.LoadSession(t.Context(), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: "/remote", SessionID: "loaded-native"})
-	require.NoError(t, err)
-	loaded := accepted.Session
-	loaded.Status.State = events.Idle
-	_, err = st.Meta.UpdateSession(loaded)
+	loaded, err := st.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "imported"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+		Status: resource.SessionStatus{
+			SessionID: uuid.NewString(), NativeID: "loaded-native", State: events.Idle,
+			HistoryLoad: &resource.HistoryLoadStatus{LoadID: "old-load", Phase: "replaying"},
+		},
+	})
 	require.NoError(t, err)
 	change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "literal"}
 	_, err = svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: loaded.Status.SessionID}, change)
 	require.Error(t, err)
 	require.Zero(t, d.calls.Load())
-	_, err = svc.CloseSession(t.Context(), resource.SessionRef{SessionID: loaded.Status.SessionID})
-	require.NoError(t, err)
+	legacy := resource.SessionRef{SessionID: loaded.Status.SessionID}
+	_, err = svc.CloseSession(t.Context(), legacy)
+	var release *runtime.OperationError
+	require.ErrorAs(t, err, &release)
+	require.Equal(t, "session_close_failed", release.Reason)
+	require.Equal(t, loaded.Status.HistoryLoad, mustSession(t, svc, legacy).Status.HistoryLoad)
+	require.Zero(t, d.closes.Load())
 	// An explicit unknown observation removes the pre-observation live exception.
 	event, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "configured", SessionID: mustSession(t, svc, ref).Status.NativeID, Time: time.Now()}, events.StateUpdate{State: events.Unknown}, d.source)
 	require.NoError(t, err)

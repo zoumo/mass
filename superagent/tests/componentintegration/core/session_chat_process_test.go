@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,6 +35,10 @@ import (
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
+
+func chatFixtureTarget(binding sessionpkg.SessionBinding) map[string]any {
+	return map[string]any{"namespace": binding.Namespace, "name": binding.Name, "sessionId": binding.SessionID, "bindingGeneration": binding.Generation}
+}
 
 func TestCurrentSessionChatBoundary(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
@@ -66,13 +71,14 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	for _, binding := range []sessionpkg.SessionBinding{issue, worker} {
 		status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, path(binding)+"/history", "", nil)
 		require.Equal(t, http.StatusOK, status, string(data))
+		answer["target"] = chatFixtureTarget(binding)
 		status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(binding), "", answer)
 		require.Equal(t, http.StatusOK, status, string(data))
 		require.Contains(t, string(data), `"interaction":"fixture-permission"`)
 	}
 	status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, path(router)+"/history?order=desc", "", nil)
 	errorCode(t, status, data, http.StatusNotFound, "not_found")
-	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(issue), "", map[string]string{"action": "unknown"})
+	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(issue), "", map[string]any{"action": "unknown", "target": chatFixtureTarget(issue)})
 	errorCode(t, status, data, http.StatusBadRequest, "invalid_argument")
 
 	for _, check := range []struct {
@@ -136,7 +142,7 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	ordinary, err := client.New(boundary.URL, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
 	require.NoError(t, err)
 	defer ordinary.Close()
-	observer, err := ordinary.Subscribe(t.Context(), resource.SessionRef{SessionID: binding.SessionID})
+	observer, err := ordinary.Subscribe(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})
 	require.NoError(t, err)
 	require.NoError(t, boundary.Driver.RequestInteraction(t.Context(), request))
 	wait, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -177,11 +183,12 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 		t.Helper()
 		next := read(stream)
 		require.Equal(t, "event", next.Kind)
-		var event events.SessionEvent
+		var event chatHTTPEvent
 		require.NoError(t, json.Unmarshal(next.Event, &event))
 		require.Equal(t, request.EventID, event.EventID)
 		require.Equal(t, request.ItemID, event.ItemID)
-		require.Equal(t, request.Payload(), event.Payload())
+		require.Equal(t, request.Type(), event.Type)
+		require.JSONEq(t, encodeChatPayload(t, request.Payload()), string(event.Payload))
 	}
 	stream, closeStream := open("/chat/live")
 	readRequest(stream)
@@ -191,7 +198,7 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	readRequest(stream)
 
 	code, body := corefixture.Request(t, http.MethodPost, process.Endpoint, path+"/chat", "", map[string]any{
-		"action": "answer", "interaction": "original-approval",
+		"action": "answer", "interaction": "original-approval", "target": chatFixtureTarget(binding),
 		"answer": map[string]any{"outcome": "selected", "optionId": "allow"},
 	})
 	require.Equal(t, http.StatusOK, code, string(body))
@@ -227,19 +234,19 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	boundary.AppendHistory(t, binding.SessionID, []events.SessionEvent{persisted})
 	historyfixture.AwaitHistory(t, persisted.EventID, func(page *massstore.HistoryPage) error {
 		var readErr error
-		*page, readErr = boundary.Svc.ListHistoryEvents(resource.SessionRef{SessionID: binding.SessionID}, massstore.HistoryQuery{Limit: 1})
+		*page, readErr = boundary.Svc.ListHistoryEvents(resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}, massstore.HistoryQuery{Limit: 1})
 		return readErr
 	})
 	code, body = corefixture.Request(t, http.MethodGet, process.Endpoint, path+"/chat/history", "", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
-	var history massstore.HistoryPage
+	var history chatHTTPHistory
 	require.NoError(t, json.Unmarshal(body, &history))
-	require.True(t, slices.ContainsFunc(history.Events, func(event events.SessionEvent) bool {
+	require.True(t, slices.ContainsFunc(history.Events, func(event chatHTTPEvent) bool {
 		return event.EventID == persisted.EventID
 	}), "history must still contain persisted events")
 	for _, event := range history.Events {
 		require.NotEqual(t, request.EventID, event.EventID)
-		require.NotEqual(t, request.Type(), event.Type())
+		require.NotEqual(t, request.Type(), event.Type)
 	}
 
 	db, err := sql.Open("sqlite", filepath.Join(fixture.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
@@ -297,7 +304,7 @@ func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
 			fixture, _ := corefixture.EventFixture(t, proxy)
 			process := fixture.Start()
 			router := corefixture.WaitBinding(t, process, "router", "", "ready")
-			ref := resource.SessionRef{SessionID: router.SessionID}
+			ref := resource.SessionRef{Namespace: router.Namespace, Name: router.Name}
 
 			wait, finish := context.WithTimeout(ctx, 10*time.Second)
 			defer finish()
@@ -308,7 +315,7 @@ func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
 			require.NoError(t, err)
 			defer observer.Close()
 
-			query := url.Values{"view": {"workspace"}, "sessionId": {router.SessionID}, "sessionUid": {router.SessionUID}}
+			query := url.Values{"view": {"workspace"}, "sessionId": {router.SessionID}, "namespace": {router.Namespace}, "name": {router.Name}, "bindingGeneration": {strconv.Itoa(router.Generation)}}
 			path := "/apis/core/v1/session-bindings/" + router.ID + "/live?" + query.Encode()
 			req, err := http.NewRequestWithContext(wait, http.MethodGet, process.Endpoint+path, http.NoBody)
 			require.NoError(t, err)
@@ -478,7 +485,7 @@ func (gate *previewStartupGate) GetSession(ref resource.SessionRef) (resource.Se
 	}
 	session, err := gate.API.GetSession(ref)
 	if pause && gate.changeIdentity {
-		session.Metadata.UID = "replacement-uid"
+		session.Status.NativeID = "replacement-native-id"
 	}
 	return session, err
 }
@@ -540,7 +547,8 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	binding := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
 	// Finish the initial dispatch before arming the GetSession gate for Chat.
 	corefixture.WaitDelivered(t, process, message.MessageID, "issue", binding.OwnerID)
-	gate.target.Store(&binding.SessionID)
+	key := binding.Namespace + "/" + binding.Name
+	gate.target.Store(&key)
 
 	nativeID := boundary.NativeID(t, binding.SessionID)
 	boundary.Driver.Mu.Lock()
@@ -582,7 +590,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 		ordinary, err := client.New(endpoint, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: burst})
 		require.NoError(t, err)
 		defer ordinary.Close()
-		observer, err := ordinary.Subscribe(wait, resource.SessionRef{SessionID: binding.SessionID})
+		observer, err := ordinary.Subscribe(wait, resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})
 		require.NoError(t, err)
 		for _, event := range want {
 			require.NoError(t, boundary.Driver.RequestInteraction(wait, event))
@@ -682,7 +690,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	stream := json.NewDecoder(response.Body)
 	type frame struct {
 		Kind  string
-		Event events.SessionEvent
+		Event chatHTTPEvent
 	}
 	var first frame
 	require.NoError(t, stream.Decode(&first))
@@ -692,7 +700,8 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 		require.NoError(t, stream.Decode(&next), "startup event %d of %d", index+1, len(want))
 		require.Equal(t, "event", next.Kind)
 		require.Equal(t, expected.EventID, next.Event.EventID)
-		require.Equal(t, expected.Payload(), next.Event.Payload())
+		require.Equal(t, expected.Type(), next.Event.Type)
+		require.JSONEq(t, encodeChatPayload(t, expected.Payload()), string(next.Event.Payload))
 	}
 	markerBase := want[0].EventBase
 	markerBase.EventID = uuid.NewString()
@@ -708,6 +717,26 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	require.Equal(t, marker.EventID, next.Event.EventID)
 }
 
+type chatHTTPEvent struct {
+	EventID    string
+	ItemID     string
+	Type       string
+	SessionRef struct{ Namespace, Name string }
+	Payload    json.RawMessage
+}
+
+type chatHTTPHistory struct {
+	Events []chatHTTPEvent
+	Next   string
+}
+
+func encodeChatPayload(t *testing.T, value events.Payload) string {
+	t.Helper()
+	body, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(body)
+}
+
 type sessionChatStartupGate struct {
 	transport.API
 	target       atomic.Pointer[string]
@@ -720,7 +749,7 @@ type sessionChatStartupGate struct {
 
 func (gate *sessionChatStartupGate) SubscribeChatEvents(ref resource.SessionRef) (*service.ChatSubscription, error) {
 	sub, err := gate.API.SubscribeChatEvents(ref)
-	if target := gate.target.Load(); err == nil && target != nil && ref.SessionID == *target {
+	if target := gate.target.Load(); err == nil && target != nil && ref.Namespace+"/"+ref.Name == *target {
 		gate.subscription.Store(sub)
 		gate.armed.Store(true)
 	}
@@ -728,7 +757,7 @@ func (gate *sessionChatStartupGate) SubscribeChatEvents(ref resource.SessionRef)
 }
 
 func (gate *sessionChatStartupGate) GetSession(ref resource.SessionRef) (resource.Session, error) {
-	if target := gate.target.Load(); target != nil && ref.SessionID == *target && gate.armed.CompareAndSwap(true, false) {
+	if target := gate.target.Load(); target != nil && ref.Namespace+"/"+ref.Name == *target && gate.armed.CompareAndSwap(true, false) {
 		close(gate.entered)
 		select {
 		case <-gate.release:
@@ -754,6 +783,7 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 	msg := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("history-order", "history-order"))
 	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("history-order", f.Dir, msg))
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
+	corefixture.WaitDelivered(t, p, msg.MessageID, "issue", issue.OwnerID)
 
 	for _, scenario := range []struct {
 		name    string
@@ -786,7 +816,7 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 				boundary.AppendHistory(t, binding.SessionID, batch)
 				// The fixture seeds the authoritative log. Establish the
 				// projected snapshot before asserting Core's strict paging.
-				ref := resource.SessionRef{SessionID: binding.SessionID}
+				ref := resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}
 				historyfixture.AwaitHistory(t, ids[len(ids)-1], func(page *massstore.HistoryPage) error {
 					var err error
 					*page, err = boundary.Svc.ListHistoryEvents(ref, massstore.HistoryQuery{Limit: 1})
@@ -802,7 +832,9 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 			} else {
 				query.Set("view", "workspace")
 				query.Set("sessionId", binding.SessionID)
-				query.Set("sessionUid", binding.SessionUID)
+				query.Set("namespace", binding.Namespace)
+				query.Set("name", binding.Name)
+				query.Set("bindingGeneration", strconv.Itoa(binding.Generation))
 			}
 			path += "/history"
 			request := func(order, cursor string) (int, []byte) {
@@ -869,7 +901,7 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 			empty, next, emptyResume := read("asc", checkpoint, http.StatusOK)
 			require.Empty(t, empty)
 			require.Empty(t, next)
-			require.Equal(t, checkpoint, emptyResume)
+			require.NotEmpty(t, emptyResume)
 
 			added := appendHistory(scenario.limit + 1)
 			first, next, resume := read("asc", emptyResume, http.StatusOK)
@@ -888,9 +920,9 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 				require.Equal(t, legacy, diagnostic)
 				require.Empty(t, diagnosticResume)
 				query.Set("view", "workspace")
-				query.Set("sessionUid", "wrong-uid")
+				query.Set("name", "wrong-name")
 				readFailure("asc", resume, http.StatusServiceUnavailable, "unavailable", false)
-				query.Set("sessionUid", binding.SessionUID)
+				query.Set("name", binding.Name)
 			}
 
 			t.Cleanup(func() { historyAPI.fault.Store(nil) })

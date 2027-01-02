@@ -24,6 +24,11 @@ func main() {
 	}
 	defer log.Close()
 	record := json.NewEncoder(log)
+	recordApproval := func() {
+		if err := record.Encode(map[string]any{"pid": os.Getpid(), "approval": "permission-2"}); err != nil {
+			panic(err)
+		}
+	}
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v any) {
 		if err := enc.Encode(v); err != nil {
@@ -68,6 +73,7 @@ func main() {
 				if n != 2 || r["request_id"] != "permission-2" || a["behavior"] != "allow" || a["updatedInput"].(map[string]any)["command"] != "echo synthetic" {
 					panic("unexpected Claude approval")
 				}
+				recordApproval()
 				finish()
 				continue
 			}
@@ -94,6 +100,7 @@ func main() {
 				if n != 2 || v["result"].(map[string]any)["decision"] != "accept" {
 					panic("unexpected Codex approval")
 				}
+				recordApproval()
 				finish()
 				continue
 			}

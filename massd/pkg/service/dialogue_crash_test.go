@@ -56,7 +56,7 @@ func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
 		t.Fatal("child must be interrupted")
 	}
 	for _, backendName := range []string{"file", "sqlite"} {
-		for _, boundary := range []string{"before_write", "after_write", "after_result", "after_publish"} {
+		for _, boundary := range []string{"before_write", "after_write", "after_history_stage", "after_history_commit", "after_publish"} {
 			t.Run(backendName+"/"+boundary, func(t *testing.T) {
 				dir := t.TempDir()
 				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -108,7 +108,8 @@ func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
 				require.Equal(t, "native", session.Status.NativeID)
 				seen, err := svc.readDialogue(session)
 				require.NoError(t, err)
-				require.Contains(t, seen.inputs, "question")
+				require.Empty(t, seen.inputs, "new Prompts must not write a deduplication ledger")
+				require.Empty(t, session.Recovery.InputJournalHead)
 				sent, sentErr := os.ReadFile(filepath.Join(dir, "native-write"))
 				if boundary == "before_write" {
 					require.ErrorIs(t, sentErr, os.ErrNotExist)
@@ -119,10 +120,17 @@ func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
 				ref := resource.SessionRef{SessionID: session.Status.SessionID}
 				input := runtime.Input{InputID: "question", Content: []agent.ContentBlock{events.Text("the original")}}
 				receipt, err := svc.SendPrompt(t.Context(), ref, input)
-				if boundary == "after_result" || boundary == "after_publish" {
-					require.NoError(t, err)
-					require.Equal(t, "question", receipt.InputID)
-					require.Equal(t, agent.InputApplied, receipt.Result)
+				byNative := resource.SessionRef{NativeID: session.Status.NativeID}
+				v7Receipt, v7Err := svc.SendPromptV7(t.Context(), byNative, runtime.PromptInput{InputID: input.InputID, Content: input.Content}, nil)
+				require.Equal(t, receipt, v7Receipt)
+				for _, denied := range []error{err, v7Err} {
+					var problem *runtime.OperationError
+					require.ErrorAs(t, denied, &problem)
+					require.Equal(t, "session_resume_required", problem.Reason)
+				}
+				require.Equal(t, "question", receipt.InputID)
+				require.Equal(t, new(false), receipt.Acceptance.Sent)
+				if boundary == "after_history_stage" || boundary == "after_history_commit" || boundary == "after_publish" {
 					require.Len(t, seen.rows, 1)
 					require.Eventually(t, func() bool {
 						page, readErr := svc.ListHistoryEvents(ref, store.HistoryQuery{Order: store.HistoryOrderAsc})
@@ -130,7 +138,6 @@ func TestDialogueSurvivesControlledProcessKill(t *testing.T) {
 							page.Events[0].Type() == events.DialogueUserType && page.SyncedEventID != nil && *page.SyncedEventID == dialogueFactID
 					}, 5*time.Second, 10*time.Millisecond)
 				} else {
-					require.ErrorContains(t, err, "input_unverified")
 					require.Empty(t, seen.rows)
 				}
 				input.Content = []agent.ContentBlock{events.Text("not the original")}
@@ -163,22 +170,23 @@ func runDialogueKillChild(t *testing.T, dir, backendName, boundary string) {
 		}
 	}
 	wrapped := retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
-		var result bool
-		if journal, ok := batch[0].Payload().(events.InputJournal); ok {
-			result = journal.Result != nil
-		}
-		if result {
-			checkpoint("after_write")
-		}
 		last, err := history.Append(id, batch)
-		if result && err == nil {
-			checkpoint("after_result")
+		switch batch[0].Payload().(type) {
+		case events.UserSubmission:
+			require.NoError(t, err)
+			checkpoint("after_history_stage")
+		case agent.DialogueUser:
+			require.NoError(t, err)
+			checkpoint("after_history_commit")
+		default:
+			require.False(t, batch[0].Private(), "plain no-echo Prompt must not write intent or receipt records")
 		}
 		return last, err
 	}}
 	peer := dialogueSubmitter{factID: dialogueFactID, sent: func(request agent.UserSubmitRequest) {
 		checkpoint("before_write")
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "native-write"), []byte(request.InputID), 0o600))
+		checkpoint("after_write")
 	}}
 	svc := NewWithOptions(meta, wrapped, nil, Options{})
 	lane := &lane{session: session, ledger: &dialogueState{}, binding: &sessionBinding{Session: peer}, queue: newDeliveryQueue(4), done: make(chan struct{})}

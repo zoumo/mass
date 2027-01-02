@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"mime"
 	"net/http"
 	"reflect"
@@ -15,8 +16,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
@@ -29,21 +30,79 @@ import (
 type sessionChatCommand struct {
 	Action      string          `json:"action" enum:"prompt,cancel,answer"`
 	Text        string          `json:"text,omitempty"`
-	InputID     string          `json:"inputId,omitempty"`
+	PromptID    string          `json:"promptId,omitempty"`
+	Target      chatTarget      `json:"target"`
 	Interaction string          `json:"interaction,omitempty"`
 	Answer      json.RawMessage `json:"answer,omitempty"`
 }
 
+type chatTarget struct {
+	Namespace  string `json:"namespace"`
+	Name       string `json:"name"`
+	SessionID  string `json:"sessionId"`
+	Generation int    `json:"bindingGeneration"`
+}
+
+type sessionChatError struct {
+	Error   *model.Error `json:"error"`
+	Receipt any          `json:"receipt,omitempty"`
+}
+
+func (target chatTarget) matches(binding sessionpkg.SessionBinding) bool {
+	return target == (chatTarget{binding.Namespace, binding.Name, binding.SessionID, binding.Generation})
+}
+
 type sessionChatFrame struct {
-	Kind  string               `json:"kind"`
-	State events.SessionState  `json:"state,omitempty"`
-	Event *events.SessionEvent `json:"event,omitempty"`
+	Kind  string              `json:"kind"`
+	State events.SessionState `json:"state,omitempty"`
+	Event *sessionChatEvent   `json:"event,omitempty"`
+}
+
+type observedSessionRef struct {
+	Namespace string `json:"namespace" minLength:"1"`
+	Name      string `json:"name" minLength:"1"`
+}
+
+type ObservedEventBase struct {
+	Agent      *events.AgentOrigin `json:"agent,omitempty"`
+	EventID    string              `json:"eventId"`
+	SessionRef observedSessionRef  `json:"sessionRef"`
+	Time       time.Time           `json:"time"`
+	Meta       map[string]any      `json:"_meta,omitempty"`
+}
+
+func eventSessionRef(event events.SessionEvent) observedSessionRef {
+	return observedSessionRef{Namespace: event.Namespace, Name: event.SessionName}
+}
+
+func observeEvent(event events.SessionEvent) ObservedEventBase {
+	return ObservedEventBase{
+		Agent: event.Agent, EventID: event.EventID,
+		SessionRef: eventSessionRef(event), Time: event.Time, Meta: event.Meta,
+	}
+}
+
+type sessionChatEvent struct {
+	ObservedEventBase
+	Native  *agent.NativeEvent `json:"native,omitempty"`
+	ItemID  string             `json:"itemId,omitempty"`
+	Type    string             `json:"type"`
+	Payload events.Payload     `json:"payload"`
+}
+
+func projectChatEvent(event events.SessionEvent) *sessionChatEvent {
+	return &sessionChatEvent{
+		ObservedEventBase: observeEvent(event), Native: event.Native, ItemID: event.ItemID,
+		Type: event.Type(), Payload: event.Payload(),
+	}
 }
 
 type sessionChatEventSchema struct {
-	events.EventBase
-	Type    string         `json:"type" doc:"SDK event type. session.native_event requires native and only carries a reason in payload."`
-	Payload map[string]any `json:"payload" doc:"SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded."`
+	ObservedEventBase
+	Native  *agent.NativeEvent `json:"native,omitempty"`
+	ItemID  string             `json:"itemId,omitempty"`
+	Type    string             `json:"type" doc:"SDK event type. session.native_event requires native and only carries a reason in payload."`
+	Payload map[string]any     `json:"payload" doc:"SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded."`
 }
 
 type sessionChatNativeSchema struct {
@@ -51,17 +110,28 @@ type sessionChatNativeSchema struct {
 	Raw       map[string]any `json:"raw" doc:"Original native JSON object after Core credential redaction."`
 }
 
-// historyPage describes the Core response using persisted business events.
 type historyPage struct {
-	Events        []historyEventSchema `json:"events" nullable:"false"`
-	Next          string               `json:"next,omitempty"`
-	SyncedEventID *string              `json:"syncedEventId"`
-	ResumeAfter   string               `json:"resumeAfter,omitempty"`
+	Events        []historyEvent `json:"events" nullable:"false"`
+	Next          string         `json:"next,omitempty"`
+	SyncedEventID *string        `json:"syncedEventId"`
+	ResumeAfter   string         `json:"resumeAfter,omitempty"`
+}
+
+type historyEvent struct {
+	ObservedEventBase
+	ItemID  string         `json:"itemId" minLength:"1"`
+	Type    string         `json:"type" enum:"dialogue.user,agent.message,agent.thinking,agent.tool_call,agent.tool_result,session.history_coverage"`
+	Payload events.Payload `json:"payload"`
+}
+
+func projectHistoryEvent(event events.SessionEvent) historyEvent {
+	return historyEvent{
+		ObservedEventBase: observeEvent(event), ItemID: event.ItemID, Type: event.Type(), Payload: event.Payload(),
+	}
 }
 
 type historyEventSchema struct {
-	events.EventBase
-	Native  struct{}       `json:"-"` // Omit the embedded live-only field from OpenAPI.
+	ObservedEventBase
 	ItemID  string         `json:"itemId" minLength:"1"`
 	Type    string         `json:"type" enum:"dialogue.user,agent.message,agent.thinking,agent.tool_call,agent.tool_result,session.history_coverage"`
 	Payload map[string]any `json:"payload"`
@@ -70,7 +140,8 @@ type historyEventSchema struct {
 func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.Param) {
 	path := sessionBindingPath + "/chat"
 	schemas := api.huma.OpenAPI().Components.Schemas
-	schemas.RegisterTypeAlias(reflect.TypeFor[events.SessionEvent](), reflect.TypeFor[sessionChatEventSchema]())
+	schemas.RegisterTypeAlias(reflect.TypeFor[sessionChatEvent](), reflect.TypeFor[sessionChatEventSchema]())
+	schemas.RegisterTypeAlias(reflect.TypeFor[historyEvent](), reflect.TypeFor[historyEventSchema]())
 	schemas.RegisterTypeAlias(reflect.TypeFor[agent.NativeEvent](), reflect.TypeFor[sessionChatNativeSchema]())
 	responses := func(success *huma.Response) map[string]*huma.Response {
 		return map[string]*huma.Response{
@@ -101,17 +172,24 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 			}}},
 		}}),
 	}, s.observeResourceHTTP(http.HandlerFunc(s.streamSessionChat)).ServeHTTP)
+	receiptSchema := &huma.Schema{AnyOf: []*huma.Schema{
+		api.schema(reflect.TypeFor[rpcwire.PromptReceipt]()),
+		api.schema(reflect.TypeFor[rpcwire.CancelReceipt]()),
+		api.schema(reflect.TypeFor[rpcwire.AnswerReceipt]()),
+	}}
+	commandResponses := responses(jsonResponse("MASS operation receipt", receiptSchema))
+	errorSchema := api.schema(reflect.TypeFor[sessionChatError]())
+	schemas.SchemaFromRef(errorSchema.Ref).Properties["receipt"] = receiptSchema
+	for _, status := range []string{"400", "403", "404", "409", "503"} {
+		commandResponses[status] = jsonResponse(commandResponses[status].Description, errorSchema)
+	}
 	register(huma.Operation{
 		Method: http.MethodPost, Path: path, OperationID: "controlSessionChat",
 		Summary:     "Send, cancel or answer in an Issue or Ticket chat",
-		Description: "A prompt resumes a verified offline Session before sending the input. Commands accept up to 32 MiB.",
+		Description: "All commands target the permanent Session name, native Session ID and Core binding generation. A prompt resumes without input before sending a separate prompt. Commands accept up to 32 MiB.",
 		Tags:        []string{"Core"}, Parameters: []*huma.Param{bindingParam},
 		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[sessionChatCommand]()))},
-		Responses: responses(jsonResponse("MASS operation receipt", &huma.Schema{AnyOf: []*huma.Schema{
-			api.schema(reflect.TypeFor[runtime.InputReceipt]()),
-			api.schema(reflect.TypeFor[runtime.CancelReceipt]()),
-			api.schema(reflect.TypeFor[runtime.InteractionReceipt]()),
-		}})),
+		Responses:   commandResponses,
 	}, s.controlSessionChat)
 }
 
@@ -164,7 +242,7 @@ func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (sessionpkg.
 type chatSession struct {
 	binding sessionpkg.SessionBinding
 	ref     resource.SessionRef
-	client  *client.Client
+	client  *coreMASS
 	server  *Server
 }
 
@@ -240,23 +318,28 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 		s.failSessionChat(w, err)
 		return
 	}
+	projected := historyPage{
+		Events: make([]historyEvent, 0, len(page.Events)), Next: page.Next,
+		SyncedEventID: page.SyncedEventID, ResumeAfter: page.ResumeAfter,
+	}
 	for _, event := range page.Events {
 		if !previewEventMatches(event, chat.binding) {
 			s.fail(w, model.Problem("conflict", "Session history identity does not match"))
 			return
 		}
+		projected.Events = append(projected.Events, projectHistoryEvent(event))
 	}
 	if err := chat.requireCurrent(ctx); err != nil {
 		s.fail(w, err)
 		return
 	}
-	if page.Events == nil {
-		page.Events = []events.SessionEvent{}
-	}
-	s.write(w, http.StatusOK, page)
+	s.write(w, http.StatusOK, projected)
 }
 
-func readSessionHistoryPage(ctx context.Context, historyClient *client.Client, ref resource.SessionRef, query massstore.HistoryQuery) (massstore.HistoryPage, error) {
+func readSessionHistoryPage(ctx context.Context, historyClient *coreMASS, ref resource.SessionRef, query massstore.HistoryQuery) (massstore.HistoryPage, error) {
+	if query.Order != "" && query.Order != massstore.HistoryOrderAsc && query.Order != massstore.HistoryOrderDesc {
+		return massstore.HistoryPage{}, model.Problem("invalid_argument", "invalid history order")
+	}
 	for {
 		var page massstore.HistoryPage
 		err := historyClient.History(ctx, ref, query, &page)
@@ -335,7 +418,7 @@ func (s *Server) streamSessionChat(w http.ResponseWriter, r *http.Request) {
 		if _, request := event.Payload().(events.InteractionRequested); request && chat.requireCurrent(ctx) != nil {
 			return
 		}
-		if !s.writeSessionFrame(ctx, w, controller, sessionChatFrame{Kind: "event", Event: &event}) {
+		if !s.writeSessionFrame(ctx, w, controller, sessionChatFrame{Kind: "event", Event: projectChatEvent(event)}) {
 			return
 		}
 	}
@@ -364,6 +447,11 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if !command.Target.matches(chat.binding) {
+		_ = chat.client.Close()
+		s.fail(w, model.Problem("conflict", "Session command target changed"))
+		return
+	}
 	state, err := chat.state(ctx)
 	if err != nil {
 		_ = chat.client.Close()
@@ -386,16 +474,16 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 	select {
 	case outcome := <-done:
 		if outcome.err != nil {
-			s.failSessionChat(w, outcome.err)
+			s.writeSessionChatFailure(w, outcome.err, receivedChatReceipt(outcome.receipt))
 			return
 		}
 		s.write(w, http.StatusOK, outcome.receipt)
 	case <-ctx.Done():
-		s.failSessionChat(w, model.Problem("outcome_unknown", "Session control result unconfirmed; inspect the event stream before sending again"))
+		s.failSessionChat(w, model.Problem("outcome_unknown", "Session control result unconfirmed"))
 	}
 }
 
-// Inputs use the native Session UID. Cancel and Answer must remain available
+// Inputs reserve the permanent Session name. Cancel and Answer remain available
 // during input, so handoff also reserves their independent keys.
 type (
 	sessionCancelKey string
@@ -428,161 +516,229 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 	switch command.Action {
 	case "prompt":
 		if strings.TrimSpace(command.Text) != "" && command.Interaction == "" && len(command.Answer) == 0 &&
-			(command.InputID == "" || runtime.ValidInputID(command.InputID)) {
-			return chat.prompt(ctx, state, (runtime.Input{InputID: command.InputID, Content: []events.ContentBlock{events.Text(command.Text)}}).WithID())
+			(command.PromptID == "" || runtime.ValidInputID(command.PromptID)) {
+			return chat.prompt(ctx, state, (runtime.PromptInput{InputID: command.PromptID, Content: []events.ContentBlock{events.Text(command.Text)}}).WithID())
 		}
 	case "cancel":
-		if command.Text != "" || command.InputID != "" || command.Interaction != "" || len(command.Answer) != 0 {
+		if command.Text != "" || command.PromptID != "" || command.Interaction != "" || len(command.Answer) != 0 {
 			break
 		}
 		if state != events.Running {
 			return nil, model.Problem("conflict", "Session is not running")
 		}
-		var receipt runtime.CancelReceipt
+		var receipt rpcwire.CancelReceipt
 		err := chat.control(ctx, sessionCancelKey(chat.binding.SessionUID), func(ctx context.Context) error {
-			return chat.client.Cancel(ctx, chat.ref, &receipt)
+			return chat.client.CancelV7(ctx, wireRef(chat.ref), &receipt)
 		})
-		return receipt, err
+		return errorReceipt(err, receipt), err
 	case "answer":
-		if command.Text == "" && command.InputID == "" && command.Interaction != "" && len(command.Answer) != 0 {
+		if command.Text == "" && command.PromptID == "" && command.Interaction != "" && len(command.Answer) != 0 {
 			decoder := json.NewDecoder(bytes.NewReader(command.Answer))
 			decoder.UseNumber()
 			var answer any
 			if err := decoder.Decode(&answer); err != nil {
 				break
 			}
-			var receipt runtime.InteractionReceipt
+			var receipt rpcwire.AnswerReceipt
 			err := chat.control(ctx, sessionAnswerKey(chat.binding.SessionUID), func(ctx context.Context) error {
-				return chat.client.Answer(ctx, chat.ref, command.Interaction, answer, &receipt)
+				return chat.client.AnswerV7(ctx, wireRef(chat.ref), command.Interaction, answer, &receipt)
 			})
-			return receipt, err
+			return errorReceipt(err, receipt), err
 		}
 	}
 	return nil, model.Problem("invalid_argument", "Invalid Session chat command")
 }
 
-func (chat chatSession) awaitClose(ctx context.Context, state events.SessionState) (events.SessionState, error) {
+func (chat chatSession) awaitClose(ctx context.Context, state events.SessionState) error {
 	for range 20 {
 		if state != "closing" {
-			return state, nil
+			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
 		var err error
 		state, err = chat.state(ctx)
 		if err != nil {
-			return "", err
+			return err
 		}
 	}
 	if state == "closing" {
-		return "", model.Problem("conflict", "Session is closing; send again once it is offline")
+		return model.Problem("conflict", "Session is closing; send again once it is offline")
 	}
-	return state, nil
+	return nil
 }
 
-func (chat chatSession) prompt(ctx context.Context, state events.SessionState, input runtime.Input) (runtime.InputReceipt, error) {
-	var receipt runtime.InputReceipt
-	state, err := chat.awaitClose(ctx, state)
-	if err != nil {
+func (chat chatSession) prompt(ctx context.Context, state events.SessionState, input runtime.PromptInput) (rpcwire.PromptReceipt, error) {
+	var receipt rpcwire.PromptReceipt
+	if err := chat.awaitClose(ctx, state); err != nil {
 		return receipt, err
 	}
-	err = chat.control(ctx, chat.binding.SessionUID, func(owner context.Context) error {
+	err := chat.control(ctx, chat.binding.SessionUID, func(owner context.Context) error {
 		if err := chat.requirePromptCurrent(owner); err != nil {
 			return err
 		}
-		if chat.binding.Role == "issue" {
-			if err := scheduleFollowupArchive(owner, chat.server.store.database(), chat.binding.ID, model.NewID("chat")); err != nil {
+		scheduled := false
+		submit := func(snapshot resource.Session) error {
+			if err := chat.admitReplacementSummary(owner, snapshot); err != nil {
 				return err
 			}
+			if chat.binding.Role == "issue" && !scheduled {
+				if err := scheduleFollowupArchive(owner, chat.server.store.database(), chat.binding.ID, model.NewID("chat")); err != nil {
+					return err
+				}
+				scheduled = true
+			}
+			var err error
+			receipt, err = chat.client.prompt(owner, snapshot, input)
+			return err
 		}
-		if state != "offline" && chat.binding.State != "pending" {
-			err := chat.client.SendPrompt(owner, chat.ref, input, &receipt)
+		snapshot, err := chat.promptSnapshot(owner)
+		if err != nil {
+			return err
+		}
+		if snapshot.Status.State != "offline" && !snapshot.Spec.Archived && chat.binding.State != "pending" {
+			err = submit(snapshot)
 			if !promptRequiresResume(receipt, err) {
 				return err
 			}
 		}
-		var err error
-		receipt, err = chat.resume(owner, input)
-		return err
+		snapshot, err = chat.resume(owner, snapshot)
+		if err != nil {
+			return err
+		}
+		if err := chat.requirePromptCurrent(owner); err != nil {
+			return err
+		}
+		return submit(snapshot)
 	})
 	return receipt, err
 }
 
-type chatResumeInput struct {
-	input     runtime.Input
-	attempted bool
-	receipt   runtime.InputReceipt
-	err       error
+func (chat chatSession) admitReplacementSummary(ctx context.Context, session resource.Session) error {
+	if !needsReplacementSummary(chat.binding) {
+		return nil
+	}
+	store := chat.server.store
+	tx, err := store.beginTx(ctx, nil)
+	if err != nil {
+		return storageError()
+	}
+	defer func() { _ = tx.Rollback() }()
+	target, err := store.readDispatchTarget(ctx, tx, chat.binding)
+	if err != nil {
+		return err
+	}
+	missing := chat.server.config.missingReplacementGuide(target.binding, session)
+	admitErr := store.prepareReplacementSummary(ctx, tx, target.binding, math.MaxInt64, missing, false)
+	if code := errorCode(admitErr); code == replacementGuideMissing {
+		target.binding.State, target.binding.LastError, target.binding.NextAttemptAt = "blocked", code, ""
+		if err := saveBinding(ctx, tx, target.binding); err != nil {
+			return err
+		}
+	} else if admitErr != nil {
+		return admitErr
+	}
+	if err := tx.Commit(); err != nil {
+		return storageError()
+	}
+	if admitErr != nil {
+		return model.Problem("failed_precondition", "Replacement Session needs explicit replacement before work can continue")
+	}
+	return nil
 }
 
-func (chat chatSession) resume(ctx context.Context, input runtime.Input) (runtime.InputReceipt, error) {
-	var receipt runtime.InputReceipt
+func (chat chatSession) resume(ctx context.Context, previous resource.Session) (resource.Session, error) {
 	s := chat.server
 	b, token, err := s.store.bindingCredentials(ctx, chat.binding.ID)
 	if err != nil {
-		return receipt, err
+		return resource.Session{}, err
 	}
 	if err := chat.checkIdentity(b); err != nil {
-		return receipt, err
+		return resource.Session{}, err
 	}
 	if !s.runtimeOperations.TryRLock() {
-		return receipt, model.Problem("conflict", "Runtime operation in progress")
+		return resource.Session{}, model.Problem("conflict", "Runtime operation in progress")
 	}
 	defer s.runtimeOperations.RUnlock()
 	if b.AwaitingArchivedInput() {
-		initial := chatResumeInput{input: input}
-		s.prepare(ctx, ctx, b, token, &initial)
-		if initial.attempted {
-			return initial.receipt, initial.err
-		}
-		current, err := s.store.sessionChatBinding(ctx, b.ID)
+		s.prepare(ctx, ctx, b, token, true)
+		current, _, err := s.store.bindingCredentials(ctx, b.ID)
 		if err != nil {
-			return receipt, err
+			return resource.Session{}, err
+		}
+		if err := chat.checkIdentity(current); err != nil {
+			return resource.Session{}, err
 		}
 		if current.State != "ready" {
-			return receipt, model.Problem("conflict", "Session is not ready")
+			if current.Recovery != nil && current.Recovery.Resume != nil &&
+				current.Recovery.Resume.Classification == "outcome_unknown" {
+				return resource.Session{}, model.Problem("outcome_unknown", "Resume result unconfirmed; no prompt was sent")
+			}
+			return resource.Session{}, model.Problem("conflict", "Session is not ready")
 		}
-		if err := chat.requirePromptCurrent(ctx); err != nil {
-			return receipt, err
-		}
-		err = chat.client.SendPrompt(ctx, chat.ref, input, &receipt)
-		return receipt, err
+		return chat.promptSnapshot(ctx)
 	}
 	if b.State != "ready" {
-		return receipt, model.Problem("conflict", "Session is not ready")
-	}
-	var session resource.Session
-	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
-		return receipt, err
-	}
-	if !sessionpkg.BindingMatches(b, session) || !s.config.matchesSessionTools(b, session.Spec) {
-		return receipt, model.Problem("conflict", "Session configuration changed")
-	}
-	if session.Status.State == "closing" || session.Status.State == "opening" {
-		return receipt, model.Problem("conflict", "Session is changing state")
+		return resource.Session{}, model.Problem("conflict", "Session is not ready")
 	}
 	if err := chat.requirePromptCurrent(ctx); err != nil {
-		return receipt, err
+		return resource.Session{}, err
 	}
-	resumed, err := resumeInput(ctx, chat.client, b, input)
-	if err != nil {
-		return receipt, err
+	return resumeForPrompt(ctx, chat.client, b, previous)
+}
+
+func (chat chatSession) promptSnapshot(ctx context.Context) (resource.Session, error) {
+	var session resource.Session
+	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
+		return resource.Session{}, err
 	}
-	return resumeInputOutcome(resumed)
+	if !sessionpkg.BindingMatches(chat.binding, session) || !chat.server.config.matchesSessionTools(chat.binding, session.Spec) {
+		return resource.Session{}, model.Problem("conflict", "Session configuration changed")
+	}
+	if session.Status.State == "closing" || session.Status.State == "opening" {
+		return resource.Session{}, model.Problem("conflict", "Session is changing state")
+	}
+	return session, nil
+}
+
+func receivedChatReceipt(value any) any {
+	valid := func(value rpcwire.EvidenceValue) bool {
+		return value == rpcwire.EvidenceYes || value == rpcwire.EvidenceNo || value == rpcwire.EvidenceUnknown
+	}
+	complete := func(evidence rpcwire.DispatchEvidence) bool {
+		return valid(evidence.Sent) && valid(evidence.Accepted)
+	}
+	switch receipt := value.(type) {
+	case rpcwire.PromptReceipt:
+		if receipt.PromptID != "" && complete(receipt.Evidence) {
+			return receipt
+		}
+	case rpcwire.CancelReceipt:
+		if complete(receipt.Evidence) {
+			return receipt
+		}
+	case rpcwire.AnswerReceipt:
+		if receipt.Interaction != "" && complete(receipt.Evidence) {
+			return receipt
+		}
+	}
+	return nil
 }
 
 func (s *Server) failSessionChat(w http.ResponseWriter, err error) {
+	s.writeSessionChatFailure(w, err, nil)
+}
+
+func (s *Server) writeSessionChatFailure(w http.ResponseWriter, err error, receipt any) {
 	if operation, ok := errors.AsType[*runtime.OperationError](err); ok {
 		err = model.Problem(operation.Code, operation.Message)
 	}
+	status, failure := coreFailure(err)
 	if errorCode(err) == "outcome_unknown" {
-		if failure, ok := errors.AsType[*model.Error](err); ok {
-			s.write(w, http.StatusServiceUnavailable, coreHTTPError{Error: failure})
-			return
-		}
+		status = http.StatusServiceUnavailable
 	}
-	s.fail(w, err)
+	s.write(w, status, sessionChatError{Error: failure.Error, Receipt: receipt})
 }

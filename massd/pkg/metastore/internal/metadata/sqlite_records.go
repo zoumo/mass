@@ -13,7 +13,7 @@ import (
 
 const (
 	runtimeSQLColumns = "name, type, state, payload"
-	sessionSQLColumns = "key, session_id, namespace, name, runtime_ref, state, archived, payload"
+	sessionSQLColumns = "key, uid, namespace, name, runtime_ref, state, archived, payload, session_id"
 )
 
 func validateSQLAuthority(ctx context.Context, tx *sql.Tx, markerFormat int) error {
@@ -30,13 +30,22 @@ func validateSQLAuthority(ctx context.Context, tx *sql.Tx, markerFormat int) err
 	if err := checkSQLVersionColumns(ctx, tx); err != nil {
 		return err
 	}
-	_, err := readSQLSnapshot(ctx, tx, true)
+	var nativeIndex bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'session_native_id' AND tbl_name = 'session' AND sql = ?)`,
+		sessionNativeIDIndexDDL).Scan(&nativeIndex); err != nil {
+		return err
+	}
+	if !nativeIndex {
+		return errors.New("missing SQLite Session native ID unique index")
+	}
+	_, err := readSQLSnapshot(ctx, tx, authorityFormat)
 	return err
 }
 
-func readSQLSnapshot(ctx context.Context, tx *sql.Tx, versioned bool) (snapshot, error) {
+func readSQLSnapshot(ctx context.Context, tx *sql.Tx, format int) (snapshot, error) {
 	// The in-memory snapshot format is independent of the SQLite authority format.
 	data := snapshot{Format: fileStoreFormat}
+	versioned := format != previousAuthorityFormat
 	versionColumn := "''"
 	if versioned {
 		versionColumn = "resource_version"
@@ -46,7 +55,14 @@ func readSQLSnapshot(ctx context.Context, tx *sql.Tx, versioned bool) (snapshot,
 	if err != nil {
 		return snapshot{}, err
 	}
-	data.Sessions, err = readSQLRecords(ctx, tx, "SELECT "+sessionSQLColumns+", "+versionColumn+" FROM session", versioned, scanSessionSQL)
+	columns, scan := sessionSQLColumns, scanSessionSQL
+	if format != authorityFormat {
+		columns = "key, session_id, namespace, name, runtime_ref, state, archived, payload, NULL"
+		scan = func(row rowScanner, versioned bool) (string, resource.Session, error) {
+			return scanSessionColumns(row, versioned, false)
+		}
+	}
+	data.Sessions, err = readSQLRecords(ctx, tx, "SELECT "+columns+", "+versionColumn+" FROM session", versioned, scan)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -111,18 +127,24 @@ func scanRuntimeSQL(row rowScanner, versioned bool) (string, resource.Runtime, e
 }
 
 func scanSessionSQL(row rowScanner, versioned bool) (string, resource.Session, error) {
-	var key, sessionID, namespace, name, runtimeRef, state, version string
+	return scanSessionColumns(row, versioned, true)
+}
+
+func scanSessionColumns(row rowScanner, versioned, checkNative bool) (string, resource.Session, error) {
+	var key, uid, namespace, name, runtimeRef, state, version string
+	var nativeID sql.NullString
 	var archived bool
 	var payload []byte
 	var r resource.Session
-	if err := row.Scan(&key, &sessionID, &namespace, &name, &runtimeRef, &state, &archived, &payload, &version); err != nil {
+	if err := row.Scan(&key, &uid, &namespace, &name, &runtimeRef, &state, &archived, &payload, &nativeID, &version); err != nil {
 		return "", r, err
 	}
 	if err := decodeSQLResource(payload, &r); err != nil {
 		return "", r, fmt.Errorf("session %q: %w", key, err)
 	}
 	if namespace != r.Metadata.Namespace || name != r.Metadata.Name || runtimeRef != r.Spec.RuntimeRef ||
-		state != string(r.Status.State) || sessionID != r.Status.SessionID || archived != r.Spec.Archived {
+		state != string(r.Status.State) || uid != r.Status.SessionID || archived != r.Spec.Archived ||
+		checkNative && (nativeID.String != r.Status.NativeID || nativeID.Valid != (r.Status.NativeID != "")) {
 		return "", r, fmt.Errorf("session query columns do not match payload for %q", key)
 	}
 	if versioned && version != r.Metadata.ResourceVersion {

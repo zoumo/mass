@@ -6,45 +6,11 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/zoumo/agent-sdk-go/agent"
-
 	"github.com/zoumo/mass/massd/internal/streamend"
 )
 
-// LoadControl travels only on the Session stream, in order with that load's facts.
-type LoadControl struct {
-	StreamRoute
-	LoadID, Phase  string
-	ResumedSession *ResumedSession
-}
-
-type ResumedSession struct {
-	SessionID      string
-	LocalCwd       string
-	Capabilities   agent.Capabilities
-	EffectiveTools agent.EffectiveTools
-}
-
-func (c LoadControl) Validate() error {
-	if c.Namespace == "" || c.SessionName == "" || c.SessionID == "" || c.LoadID == "" || c.Source.run == "" {
-		return errors.New("invalid history load source")
-	}
-	switch c.Phase {
-	case "started", "native_completed":
-		if c.ResumedSession == nil || c.ResumedSession.SessionID != c.SessionID {
-			return errors.New("missing or mismatched resumed session")
-		}
-	case "failed", "canceled":
-	default:
-		return errors.New("invalid history load phase")
-	}
-	return nil
-}
-
-// StreamItem carries either a Session event or an internal load transition.
 type StreamItem struct {
-	Event   SessionEvent
-	Control *LoadControl
+	Event SessionEvent
 }
 
 // StreamRoute identifies the original Session and execution that own an item.
@@ -54,9 +20,6 @@ type StreamRoute struct {
 }
 
 func (i StreamItem) Route() StreamRoute {
-	if i.Control != nil {
-		return i.Control.StreamRoute
-	}
 	e := i.Event
 	return StreamRoute{Namespace: e.Namespace, SessionName: e.SessionName, SessionID: e.SessionID, Source: e.Source()}
 }
@@ -99,18 +62,6 @@ func (p *EventPipe) Send(ctx context.Context, e SessionEvent) error {
 		return err
 	}
 	return p.enqueue(ctx, StreamItem{Event: cloned})
-}
-
-func (p *EventPipe) SendLoadControl(ctx context.Context, control LoadControl) error {
-	if err := control.Validate(); err != nil {
-		return err
-	}
-	if control.ResumedSession != nil {
-		resumed := *control.ResumedSession
-		resumed.Capabilities = resumed.Capabilities.Clone()
-		control.ResumedSession = &resumed
-	}
-	return p.enqueue(ctx, StreamItem{Control: &control})
 }
 
 func (p *EventPipe) enqueue(ctx context.Context, item StreamItem) error {

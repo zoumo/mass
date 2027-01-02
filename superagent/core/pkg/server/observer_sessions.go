@@ -21,7 +21,7 @@ type sessionWorkspaceEntry struct {
 	Namespace  string `json:"namespace"`
 	Name       string `json:"name"`
 	SessionID  string `json:"sessionId,omitempty"`
-	SessionUID string `json:"sessionUid,omitempty"`
+	Generation int    `json:"generation"`
 	State      string `json:"state"`
 	LastError  string `json:"lastError,omitempty"`
 	Current    bool   `json:"current"`
@@ -44,7 +44,8 @@ const sessionWorkspaceFacts = `
  coalesce(i.id,CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.parent_id END,'') AS issue_id,
  coalesce(i.title,'') AS issue_title,
  coalesce(b.body->>'$.namespace','') AS namespace,coalesce(b.body->>'$.name','') AS name,
- b.body->>'$.sessionId' AS session_id,b.body->>'$.sessionUid' AS session_uid,b.state,
+ CASE WHEN b.session_uid=(b.body->>'$.namespace')||'/'||(b.body->>'$.name') THEN b.body->>'$.sessionId' END AS session_id,
+ b.generation,b.state,
  b.runtime_ref,b.body->>'$.config' AS config,b.body->>'$.configRevision' AS config_revision,
  json_remove(b.body->>'$.configChange','$.nextCheckAt') AS config_change,
  CASE WHEN b.body->>'$.archive' IS NOT NULL THEN 'archive_pending'
@@ -67,10 +68,10 @@ const sessionWorkspaceFacts = `
 
 const sessionWorkspaceProjection = `json_patch(json_object('id',id,'role',role,'ownerId',owner_id,'ownerTitle',owner_title,
  'issueId',issue_id,'issueTitle',issue_title,'namespace',namespace,'name',name,'state',state,'lastError',archive_error,
- 'sessionId',coalesce(session_id,''),'sessionUid',coalesce(session_uid,''),
+ 'sessionId',coalesce(session_id,''),'generation',generation,
  'current',json(CASE WHEN is_current THEN 'true' ELSE 'false' END),'activityAt',activity_at,
  'runtimeRef',runtime_ref,'config',json(config),'configRevision',config_revision),
- json_object('configChange',json(config_change)))`
+ json_object('configChange',json_remove(config_change,'$.sessionUid')))`
 
 func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, search, token string) (model.Page, error) {
 	switch role {
@@ -120,9 +121,9 @@ func (s *Store) requireWorkspaceHistoryIdentity(ctx context.Context, b sessionpk
 	var verified bool
 	err := s.database().QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM session_bindings b
- WHERE b.id=? AND b.body->>'$.sessionId'=? AND b.body->>'$.sessionUid'=?
+ WHERE b.id=? AND b.body->>'$.sessionId'=? AND b.generation=? AND b.body->>'$.namespace'=? AND b.body->>'$.name'=?
  AND (NOT ? OR (b.role='router' AND b.state<>'revoked' AND coalesce(b.body->>'$.retiredAt','')=''))
- )`, b.ID, b.SessionID, b.SessionUID, live).Scan(&verified)
+ )`, b.ID, b.SessionID, b.Generation, b.Namespace, b.Name, live).Scan(&verified)
 	if err != nil {
 		return storageError()
 	}

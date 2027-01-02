@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Runtime 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/group/coder"
-  at: "2026-12-30T19:21:30+08:00"
+  at: "2027-01-02T01:33:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -31,8 +31,6 @@ sources:
 | [RuntimeModelLister](runtime-core.tsp) | 已启动 Core 的可选原生模型发现 |
 
 类型到具体实现的映射由运行时模块内部维护，不要求 Service 注册、获取工厂或管理插件。未知类型明确失败。
-
-validateInitialInput(type, name, input) 在恢复前按已登记的 Core 校验输入。冷启动时按类型执行同样的校验，未知类型或不支持的输入直接失败。校验不构造 Core，也不启动 Agent。
 
 validateConfig(type, config) 只校验类型与配置。create(type, name, config) 校验并登记未启动的 Core，名称取自 Runtime.metadata.name。未知类型、配置错误或重复登记均失败。只有 start 才取得运行资源。
 
@@ -70,9 +68,9 @@ RuntimeRegistry 按类型负责配置校验，本地与远端参数不能任意�
 
 已废弃的 `envPolicy` 键（无论位于 `config` 顶层还是 `launch` 内）不再在读取或校验时自动剥离；MetaStore 仍可按只读记录读取既有条目，但配置校验和 Runtime 启动会明确拒绝包含 `envPolicy` 的配置。受影响的 Runtime 在启动前必须由操作员手动更新为不含 `envPolicy` 的完整配置，其他配置键仍由所属 Runtime 校验。
 
-Claude 启动原生进程和定位历史使用同一有效环境。SDK 使用非空 `CLAUDE_CONFIG_DIR`，否则使用有效 `HOME` 下的 `.claude`。相对路径按原生会话 cwd 解析。普通恢复和历史加载只在所选来源核对会话、cwd 与文件，不回查宿主目录。只有 SDK 明确确认所选来源缺少该会话的恢复材料时，Runtime 才标记材料缺失。权限、范围或身份验证失败不属于材料缺失。
+Claude 启动原生进程和定位历史使用同一有效环境。SDK 使用非空 `CLAUDE_CONFIG_DIR`，否则使用有效 `HOME` 下的 `.claude`。相对路径按原生会话 cwd 解析。普通恢复和只读导入只在所选来源核对会话、cwd 与文件，不回查宿主目录。只有 SDK 明确确认所选来源缺少该会话的恢复材料时，Runtime 才标记材料缺失。权限、范围或身份验证失败不属于材料缺失。
 
-Codex 的 `CODEX_HOME` 属于共享 app-server 的进程环境，不属于单个 Session 的 shell 环境。加载和恢复通过该进程的原生 RPC 定位会话，不扫描宿主目录。
+Codex 的 `CODEX_HOME` 属于共享 app-server 的进程环境，不属于单个 Session 的 shell 环境。导入和恢复通过该进程的原生 RPC 定位会话，不扫描宿主目录。
 
 Runtime spec 的 Session 默认值独立于类型专属 `config` 及其运行快照。Service 按 [Runtime Session 默认配置](session-defaults.md) 解析后传给 Runtime。
 
@@ -120,7 +118,7 @@ Service 在每个 RuntimeSession.open 前分别接收[会话事件流](events.md
 
 类型查找与配置校验不启动 Agent；构造 Runtime 不读取资源目录；运行时模块可独立编译。Runtime 的 Session 默认值不参与 Runtime 构造或 start，只有 `RuntimeSession.open`（涵盖创建、恢复与历史回放）接收已合并的 RuntimeSessionSpec。验收还须覆盖工具选项的继承和覆盖、MCP 同名整体替换且保持位置、新名称追加、Session 空列表不删除默认项，以及具体 Runtime 在原生副作用前拒绝不支持的 transport 或字段。重复启动、错误配置、恢复身份不一致、未知释放与旧事件隔离需要在具体 Runtime 实现中验证。`RuntimeSession.close` 还需验证 active/sending 仍调用 SDK、成功不停止共享 Runtime、重复调用和失败结果稳定，且没有额外 interrupt、kill 或自动重试。事件交付还需验证单消费者约束、各 Session 内部顺序、慢会话隔离、有界背压、关闭单会话不影响同伴、停止排空和异常终止。
 
-使用隔离的原生协议对端，分别验证 Claude 和 Codex 在 daemon 与 Runtime 指向不同目录时使用 Runtime 的历史。只在 daemon 目录保存目标会话时，加载和恢复都须失败。Claude 还须验证省略 `CLAUDE_CONFIG_DIR` 时可从有效 `HOME` 的 `.claude` 加载和恢复；包含 `envPolicy` 的配置在校验与启动时须被明确拒绝。
+使用隔离的原生协议对端，分别验证 Claude 和 Codex 在 daemon 与 Runtime 指向不同目录时使用 Runtime 的历史。只在 daemon 目录保存目标会话时，导入和恢复都须失败。Claude 还须验证省略 `CLAUDE_CONFIG_DIR` 时可从有效 `HOME` 的 `.claude` 导入和恢复；包含 `envPolicy` 的配置在校验与启动时须被明确拒绝。
 
 远端类型还需验证认证传输限制、秘密脱敏、缺失引用拒绝且不回退其他凭据，以及停止己方连接不影响其他客户端或共享服务。连接成功或协议握手不代表远端工作结束，恢复仍以 SDK 返回的同一会话 ID 为准。
 
@@ -132,7 +130,7 @@ Service 在每个 RuntimeSession.open 前分别接收[会话事件流](events.md
 
 ## 恢复并异步回放
 
-显式 loadSession 按 [异步 load](../service/load.md)先恢复同一个原生会话，再沿本次 Session 流异步回放全部保留主历史。Service 在接纳时合并当前 Runtime 的 tools 和 mcpServers 默认值与本次显式覆盖，并使用历史 load 提供的初始权限配置。Runtime 使用解析后的 RuntimeSessionSpec 建立恢复连接。成功保留恢复的执行连接，本地结算后可直接继续输入；普通 resume 仍不回放。历史带 replay 来源，不能由旧状态恢复工作或审批。接纳、恢复、上游穷尽和本地提交/分发完成分开表达；失败/取消还须释放本次恢复资源，未知保留责任。
+[同步导入](../service/import.md)使用 Runtime 提供的只读原生历史查询，不附着 Session 或投递实时回放。普通恢复独立读取可证明的补读事实；不把导入完成当作实时交付边界。
 
 恢复时由 Runtime 应用[主 Session 初始配置](session-config.md#初始配置与恢复)。
 
@@ -140,7 +138,7 @@ Service 在每个 RuntimeSession.open 前分别接收[会话事件流](events.md
 
 `RuntimeSession.setTitle` 对原在线附着写入显示标题。Codex 和 Claude Runtime 调用该 SDK Session 的可选 `TitleSetter`。原生方法和身份边界见 [SDK 标题合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#设置原生标题)。不支持时在运行时返回 `unsupported`，不使用 prompt 代替。
 
-Runtime 保留原生拒绝或结果未知的分类，不重新派发或更换附着。成功只表示原生接受请求，不确认标题已读回，也不产生新的 MASS 标题事件。Service 负责 [annotation 的提交与错误处理](../service/session.md#session-annotation-与标题)。
+Runtime 在成功或错误中返回本次标题请求的接受证据，保留原生拒绝或结果未知的分类，不重新派发或更换附着。成功只表示原生接受请求，不确认标题已读回，也不产生新的 MASS 标题事件。Service 负责 [annotation 的提交与错误处理](../service/session.md#session-annotation-与标题)。
 
 ## Context injection capability
 

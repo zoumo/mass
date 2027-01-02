@@ -149,11 +149,9 @@ func TestPendingNativeCreateOwnerStop(t *testing.T) {
 				created := make(chan error, 1)
 				go func() {
 					request := resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "pending"}, Spec: resource.SessionSpec{RuntimeRef: "pending", SessionSpec: runtime.SessionSpec{Cwd: dir}}}
-					var err error
-					if explicit {
-						_, err = svc.CreateSessionWithInput(caller, resource.SessionCreateInput{Metadata: request.Metadata, Spec: request.Spec, InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("caller first")}}})
-					} else {
-						_, err = svc.CreateSession(caller, request)
+					ready, err := svc.CreateSession(caller, request)
+					if err == nil && explicit {
+						_, err = svc.SendPrompt(caller, resource.SessionRef{SessionID: ready.Status.SessionID}, runtime.Input{Content: []events.ContentBlock{events.Text("caller first")}})
 					}
 					created <- err
 				}()

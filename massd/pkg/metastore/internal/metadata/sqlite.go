@@ -22,14 +22,18 @@ import (
 const (
 	previousAuthorityFormat = 2
 	legacyAuthorityFormat   = 3
-	authorityFormat         = 5
+	sessionUIDFormat        = 5
+	authorityFormat         = 6
 	authorityFile           = "metadata-authority.sqlite"
 	authorityMarker         = ".metadata-sqlite.json"
 )
 
-const sessionRuntimeNameIndexDDL = `CREATE INDEX IF NOT EXISTS session_runtime_name ON session(runtime_ref, namespace, name);`
+const (
+	sessionRuntimeNameIndexDDL = `CREATE INDEX IF NOT EXISTS session_runtime_name ON session(runtime_ref, namespace, name);`
+	sessionNativeIDIndexDDL    = `CREATE UNIQUE INDEX session_native_id ON session(session_id) WHERE session_id IS NOT NULL`
+)
 
-//go:embed migrations/004_authority.sql
+//go:embed migrations/005_authority.sql
 var authorityDDL string
 
 type authorityIdentity struct {
@@ -149,6 +153,9 @@ func (s *Store) openSQL() error {
 	if err != nil {
 		return err
 	}
+	if format == sessionUIDFormat {
+		return &SQLiteFormatError{"SQLite authority format 5 requires offline migrate-metastore before opening"}
+	}
 	if format != authorityFormat {
 		return &SQLiteFormatError{fmt.Sprintf("unsupported SQLite authority identity format %d; use a new data directory", format)}
 	}
@@ -174,7 +181,7 @@ func readAuthorityMarker(path string) (int, error) {
 	if err := fileio.ReadJSON(path, &identity); err != nil || identity.Format == 0 {
 		return 0, &SQLiteFormatError{"missing or invalid SQLite authority identity; explicit verification required"}
 	}
-	if identity.Format != previousAuthorityFormat && identity.Format != legacyAuthorityFormat && identity.Format != authorityFormat {
+	if identity.Format != previousAuthorityFormat && identity.Format != legacyAuthorityFormat && identity.Format != sessionUIDFormat && identity.Format != authorityFormat {
 		return 0, &SQLiteFormatError{fmt.Sprintf("unsupported SQLite authority identity format %d; use a new data directory", identity.Format)}
 	}
 	return identity.Format, nil
@@ -212,7 +219,7 @@ func (s *Store) initializeSQL(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.ExecContext(ctx, authorityDDL+sessionRuntimeNameIndexDDL); err != nil {
+	if _, err = tx.ExecContext(ctx, authorityDDL+sessionNativeIDIndexDDL+";"+sessionRuntimeNameIndexDDL); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO authority VALUES(?)", authorityFormat); err != nil {

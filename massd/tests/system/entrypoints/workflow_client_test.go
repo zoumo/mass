@@ -4,10 +4,12 @@ import (
 	"context"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 // workflowParams describes existing executable scenario tables; no wire envelope.
@@ -21,7 +23,7 @@ type workflowParams struct {
 	RuntimeQuery resource.RuntimeQuery
 	SessionQuery resource.SessionQuery
 	History      store.HistoryQuery
-	Input        runtime.Input
+	Input        runtime.PromptInput
 	SystemPrompt *string
 	Interaction  string
 	Answer       any
@@ -44,21 +46,34 @@ func workflowHTTP(c *client.Client, ctx context.Context, op string, p workflowPa
 	case "runtime.delete":
 		return c.DeleteRuntime(ctx, p.Name)
 	case "session.create":
-		return c.CreateSession(ctx, *p.Create, out)
+		return saveWorkflowResult[rpcwire.SessionV7](out)(c.CreateSessionV7(ctx, *p.Create))
 	case "session.list":
 		return c.ListSessions(ctx, p.SessionQuery, out)
 	case "session.get":
-		return c.GetSession(ctx, p.Session, out)
+		return saveWorkflowResult[rpcwire.SessionV7](out)(c.GetSessionV7(ctx, p.Session))
 	case "session.input":
-		return c.SendPrompt(ctx, p.Session, p.Input.WithID(), out)
+		receipt, err := c.SendPromptV7(ctx, p.Session, p.Input.WithID(), nil)
+		if out != nil {
+			*out.(*rpcwire.PromptReceipt) = receipt
+		}
+		return err
+	case "session.resume":
+		return saveWorkflowResult[rpcwire.SessionV7](out)(c.ResumeSessionV7(ctx, p.Session, resource.SessionResumeV7{SystemPrompt: p.SystemPrompt}))
 	case "session.answer":
-		return c.Answer(ctx, p.Session, p.Interaction, p.Answer, out)
+		return c.AnswerV7(ctx, fixture.RefV7(p.Session), p.Interaction, p.Answer, out)
 	case "session.history":
-		return c.History(ctx, p.Session, p.History, out)
+		return saveWorkflowResult[store.HistoryPage](out)(c.HistoryV7(ctx, p.Session, p.History))
 	case "session.cancel":
-		return c.Cancel(ctx, p.Session, out)
+		return c.CancelV7(ctx, fixture.RefV7(p.Session), out)
 	case "session.close":
-		return c.CloseSession(ctx, p.Session, out)
+		return saveWorkflowResult[rpcwire.SessionV7](out)(c.CloseSessionV7(ctx, p.Session, nil))
 	}
 	return transport.Invalid()
+}
+
+func saveWorkflowResult[T any](out any) func(T, error) error {
+	if out == nil {
+		return fixture.DiscardResult[T]
+	}
+	return fixture.SaveResult(out.(*T))
 }

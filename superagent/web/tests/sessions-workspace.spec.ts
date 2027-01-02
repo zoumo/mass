@@ -4,13 +4,16 @@ import { audit, routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })
 
-type Entry = { id: string; role: string; name: string; ownerId: string; ownerTitle: string; issueId: string; issueTitle: string;
-  sessionId: string; sessionUid: string; state: string; current: boolean; activityAt: string }
+type Entry = { id: string; role: string; namespace: string; name: string; ownerId: string; ownerTitle: string; issueId: string; issueTitle: string;
+  sessionId: string; generation: number; state: string; current: boolean; activityAt: string }
 const collection = '/apis/core/v1/session-bindings'
 const bindingPath = (id: string) => `${collection}/${encodeURIComponent(id)}`
 const sessionHref = (id: string) => `/console/sessions?${new URLSearchParams({ id })}`
-const readOnlyQuery = (entry: Entry, sessionUid = entry.sessionUid) =>
-  new URLSearchParams({ view: 'workspace', sessionId: entry.sessionId, sessionUid })
+const target = (entry: Entry) => ({
+  namespace: entry.namespace, name: entry.name, sessionId: entry.sessionId, bindingGeneration: entry.generation,
+})
+const readOnlyQuery = (entry: Entry, generation = entry.generation) =>
+  new URLSearchParams({ view: 'workspace', ...target(entry), bindingGeneration: String(generation) })
 
 test('a Ticket follows its recorded parent across pages and observes binding changes read-only', async ({ page }) => {
   const primary = { id: 'mass-i1', title: 'Primary work', status: 'active', createdAt: '2026-12-25T01:00:00Z' }
@@ -70,7 +73,7 @@ test('a Ticket follows its recorded parent across pages and observes binding cha
   await expect(page).toHaveURL('/console/ticket?id=' + ticket.id)
   expect(sessionReads).toEqual([])
 
-  const online = { ...binding, state: 'ready', sessionId: 'session-id', sessionUid: 'session-uid',
+  const online = { ...binding, state: 'ready', namespace: 'fixture', name: 'ticket', sessionId: 'session-id', generation: 1,
     config: { model: 'confirmed-model', effort: 'high' }, configRevision: 2,
     configChange: { status: 'outcome_unknown', field: 'model', value: 'requested-model' } }
   binding = online
@@ -90,8 +93,8 @@ async function entries(request: APIRequestContext): Promise<Entry[]> {
   return (await response.json()).items
 }
 
-async function rpcCounts(request: APIRequestContext): Promise<Record<string, number>> {
-  const response = await request.get(`${audit}/state`)
+async function rpcCounts(request: APIRequestContext, binding?: Entry): Promise<Record<string, number>> {
+  const response = await request.get(`${audit}/state`, { params: binding ? { target: `${binding.namespace}/${binding.name}` } : {} })
   expect(response.ok()).toBeTruthy()
   return (await response.json()).rpc
 }
@@ -463,14 +466,14 @@ test('Router work status stays static, expires and follows refreshed activity', 
     await request.post(`${stateURL}/idle`)
   }
   const after = await rpcCounts(request)
-  for (const method of ['session/subscribe', 'session/create', 'session/resume', 'session/prompt', 'session/load']) {
+  for (const method of ['session/subscribe', 'session/create', 'session/resume', 'session/prompt', 'session/import', 'session/load']) {
     expect(after[method] || 0, method).toBe(before[method] || 0)
   }
 })
 
 test('Router receives verified history and live updates without control or wakeup', async ({ page, request }) => {
   const router = (await entries(request)).find(entry => entry.role === 'router')!
-  const before = await rpcCounts(request)
+  const before = await rpcCounts(request, router)
   const browserCalls: string[] = []
   const historyResponses: URL[] = []
   page.on('request', call => {
@@ -489,11 +492,12 @@ test('Router receives verified history and live updates without control or wakeu
   const firstPage = await (await first).json()
   expect(firstPage.resumeAfter).toBeTruthy()
   await expect.poll(() => historyResponses.map(url => [
-    url.searchParams.get('view'), url.searchParams.get('sessionId'), url.searchParams.get('sessionUid'),
+    url.searchParams.get('view'), url.searchParams.get('sessionId'), url.searchParams.get('namespace'),
+    url.searchParams.get('name'), url.searchParams.get('bindingGeneration'),
     url.searchParams.get('order'), url.searchParams.get('cursor'),
   ])).toEqual([
-    ['workspace', router.sessionId, router.sessionUid, 'desc', null],
-    ['workspace', router.sessionId, router.sessionUid, 'asc', firstPage.resumeAfter],
+    ['workspace', router.sessionId, router.namespace, router.name, String(router.generation), 'desc', null],
+    ['workspace', router.sessionId, router.namespace, router.name, String(router.generation), 'asc', firstPage.resumeAfter],
   ])
   expect((await request.post(`${audit}/emit-router-stored`)).status()).toBe(204)
   // The live hint can precede WAL flush and SQLite projection, so the
@@ -503,12 +507,12 @@ test('Router receives verified history and live updates without control or wakeu
   await expect(right.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   await expect(right.getByRole('button', { name: /发送|取消工作|回答/ })).toHaveCount(0)
   expect((await request.post(bindingPath(router.id) + '/chat', { data: { action: 'prompt', text: 'blocked' } })).status()).toBe(404)
-  const wrongIdentity = await request.get(`${bindingPath(router.id)}/history?${readOnlyQuery(router, 'wrong-uid')}&order=desc`)
+  const wrongIdentity = await request.get(`${bindingPath(router.id)}/history?${readOnlyQuery(router, router.generation + 1)}&order=desc`)
   expect(wrongIdentity.status()).toBe(503)
   expect((await wrongIdentity.json()).error.retryable).toBe(false)
   expect(browserCalls.some(call => call.includes('/chat') || !call.startsWith('GET '))).toBeFalsy()
-  const after = await rpcCounts(request)
-  for (const method of ['session/create', 'session/resume', 'session/prompt', 'session/cancel', 'session/answer', 'session/load']) {
+  const after = await rpcCounts(request, router)
+  for (const method of ['session/create', 'session/resume', 'session/prompt', 'session/cancel', 'session/answer', 'session/import', 'session/load']) {
     expect(after[method] || 0, method).toBe(before[method] || 0)
   }
 })
@@ -521,6 +525,10 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
   const header = detail.locator('.sc-chat-header')
   const summary = page.getByRole('complementary', { name: 'Session 摘要' })
   for (const binding of [issue, ticket]) {
+    expect(binding).not.toHaveProperty('sessionUid')
+    const record = await request.get(bindingPath(binding.id))
+    expect(record.ok()).toBeTruthy()
+    expect(await record.json()).not.toHaveProperty('sessionUid')
     const check = page.waitForResponse(response => new URL(response.url()).pathname === bindingPath(binding.id) + '/chat/history')
     await page.goto(sessionHref(binding.id))
     expect((await check).ok()).toBeTruthy()
@@ -540,8 +548,11 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
     const sent = await receipt
     expect(sent.ok()).toBeTruthy()
     const body = sent.request().postDataJSON()
-    expect(body).toEqual({ action: 'prompt', text: `Offline workspace prompt for ${binding.role}`, inputId: expect.stringMatching(/^[A-Za-z0-9_-]{1,128}$/) })
-    expect(await sent.json()).toMatchObject({ result: 'applied', inputId: body.inputId })
+    expect(body).toEqual({
+      action: 'prompt', text: `Offline workspace prompt for ${binding.role}`, target: target(binding),
+      promptId: expect.stringMatching(/^[A-Za-z0-9_-]{1,128}$/),
+    })
+    expect(await sent.json()).toMatchObject({ promptId: body.promptId, evidence: { sent: 'yes', accepted: 'yes' } })
     await expect(composer).toHaveValue('')
   }
 })
@@ -565,7 +576,7 @@ test('Dormant Session history wraps sent Markdown at two thirds of the transcrip
     { id: 'short', type: 'user.message', text: '收到' },
     { id: 'a', type: 'agent.message', text: answer },
     { id: 'q', type: 'user.message', text: question },
-  ].map(item => ({ ...item, itemId: item.id, messageId: item.id, at: archived.activityAt }))
+  ].map(item => ({ ...item, sessionRef: { namespace: archived.namespace, name: archived.name }, itemId: item.id, messageId: item.id, at: archived.activityAt }))
   await page.route(`**${bindingPath(archived.id)}/history?*`, route => route.fulfill({ json: { events } }))
   await page.goto(sessionHref(archived.id))
   const reply = page.locator('.sc-response')
@@ -630,7 +641,7 @@ test('Session usage control only reads the selected historical binding and suppo
   await page.route('**/session-bindings/*/usage?*', route => {
     calls.push(new URL(route.request().url()).pathname)
     return route.fulfill({ status: calls.length === 1 ? 503 : 200, json: {
-      sessionId: archived.sessionId, sessionUid: archived.sessionUid,
+      ...target(archived),
       contextUsage: { usedTokens: 553, windowTokens: 1000 },
       tokenUsage: { totalTokens: 1054, cacheWriteTokens: 32 },
     } })
@@ -676,7 +687,7 @@ test('Session usage discards a delayed response after selecting another binding'
       await slow
     }
     await route.fulfill({ json: {
-      sessionId: url.searchParams.get('sessionId'), sessionUid: url.searchParams.get('sessionUid'),
+      ...target(previous ? archived : issue),
       tokenUsage: { totalTokens: previous ? 99 : 12 },
     } })
   })
@@ -732,7 +743,7 @@ test('A dormant binding retains its verified transcript without subscribing or s
   expect(browserCalls.some(call => /\/(?:chat|live)\b/.test(call) || !call.startsWith('GET '))).toBeFalsy()
   expect(historyOrders).toEqual(['desc', 'desc'])
   const after = await rpcCounts(request)
-  for (const method of ['session/subscribe', 'session/create', 'session/resume', 'session/prompt', 'session/cancel', 'session/answer', 'session/load']) {
+  for (const method of ['session/subscribe', 'session/create', 'session/resume', 'session/prompt', 'session/cancel', 'session/answer', 'session/import', 'session/load']) {
     expect(after[method] || 0, method).toBe(before[method] || 0)
   }
 })

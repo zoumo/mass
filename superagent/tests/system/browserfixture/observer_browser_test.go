@@ -31,6 +31,7 @@ import (
 type observerBrowserAudit struct {
 	mu          sync.Mutex
 	methods     map[string]int
+	targets     map[string]map[string]int
 	closeLatest func()
 	polls       atomic.Int64
 	offers      atomic.Int64
@@ -42,10 +43,27 @@ type observerBrowserAudit struct {
 	cutWorkRead atomic.Bool
 }
 
-func (a *observerBrowserAudit) recordRPC(method string, closeConnection func()) bool {
+func (a *observerBrowserAudit) recordRPC(method string, params json.RawMessage, closeConnection func()) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.methods[method]++
+	var request struct {
+		SessionRef resource.SessionRef `json:"sessionRef"`
+		Metadata   resource.Metadata   `json:"metadata"`
+	}
+	if json.Unmarshal(params, &request) == nil {
+		namespace, name := request.SessionRef.Namespace, request.SessionRef.Name
+		if name == "" {
+			namespace, name = request.Metadata.Namespace, request.Metadata.Name
+		}
+		if name != "" {
+			key := namespace + "/" + name
+			if a.targets[key] == nil {
+				a.targets[key] = make(map[string]int)
+			}
+			a.targets[key][method]++
+		}
+	}
 	if method == "session/subscribe" {
 		a.closeLatest = closeConnection
 	}
@@ -129,9 +147,15 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	storeObserverMessage(t, p, boundary.Driver, router, "Router history stored before browsing")
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /state", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) {
 		audit.mu.Lock()
 		methods := maps.Clone(audit.methods)
+		if target := r.URL.Query().Get("target"); target != "" {
+			methods = maps.Clone(audit.targets[target])
+			if methods == nil {
+				methods = map[string]int{}
+			}
+		}
 		audit.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -155,7 +179,7 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 			http.Error(w, "unknown test interaction", http.StatusBadRequest)
 			return
 		}
-		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
+		session, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})
 		if err != nil {
 			http.Error(w, "could not resolve the fixture Session", http.StatusInternalServerError)
 			return
@@ -357,7 +381,7 @@ func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
 }
 
 func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, binding sessionpkg.SessionBinding, wantDisabled bool, trigger, role string) error {
-	session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
+	session, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})
 	if err != nil {
 		return err
 	}
@@ -467,7 +491,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	state := events.Idle
 	require.NoError(t, emitObserverEvent(t.Context(), boundary.Driver, original, "", events.StateUpdate{State: state}))
 	require.Eventually(t, func() bool {
-		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: original.SessionID})
+		session, err := boundary.Svc.GetSession(resource.SessionRef{Namespace: original.Namespace, Name: original.Name})
 		return err == nil && session.Status.State == events.Idle
 	}, 5*time.Second, 25*time.Millisecond)
 	const stored = "Session history recorded before Ticket reopen"
@@ -483,7 +507,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	current := corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	require.Equal(t, original.ID, current.ID)
 	require.Equal(t, original.SessionID, current.SessionID)
-	require.Equal(t, original.SessionUID, current.SessionUID)
+	require.Equal(t, original.Namespace+"/"+original.Name, current.Namespace+"/"+current.Name)
 	corefixture.WaitWorkEvent(t, p, current.StartEventID, "sent")
 	const continued = "Session history recorded only after Ticket reopen"
 	storeObserverMessage(t, p, boundary.Driver, current, continued)

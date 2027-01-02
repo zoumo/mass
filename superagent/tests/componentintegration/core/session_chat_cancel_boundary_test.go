@@ -1,11 +1,11 @@
 package core_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,7 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -83,11 +85,11 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 			work, old, _ := startTicketWorker(t, f, p, peer, issue, "primary", "old-turn")
 			_, sibling, _ := startTicketWorker(t, f, p, peer, issue, "sibling", "sibling-turn")
 			require.NotEqual(t, old.SessionID, sibling.SessionID)
-			require.NotEqual(t, old.SessionUID, sibling.SessionUID)
+			require.NotEqual(t, old.Namespace+"/"+old.Name, sibling.Namespace+"/"+sibling.Name)
 
-			var before, after resource.Session
-			ref := resource.SessionRef{SessionID: old.SessionID}
-			require.NoError(t, mass.GetSession(t.Context(), ref, &before))
+			var before, after rpcwire.SessionV7
+			ref := resource.SessionRef{Namespace: old.Namespace, Name: old.Name}
+			require.NoError(t, rpcfixture.SaveResult(&before)(mass.GetSessionV7(t.Context(), ref)))
 
 			path := "/apis/core/v1/session-bindings/" + old.ID + "/chat"
 			armed.Store(true)
@@ -99,7 +101,9 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 			done := make(chan cancelResponse, 1)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.Endpoint+path, strings.NewReader(`{"action":"cancel"}`))
+			payload, err := json.Marshal(map[string]any{"action": "cancel", "target": chatFixtureTarget(old)})
+			require.NoError(t, err)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.Endpoint+path, bytes.NewReader(payload))
 			require.NoError(t, err)
 			req.Header.Set("Content-Type", "application/json")
 			go func() {
@@ -190,13 +194,13 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 			unblock()
 			require.Eventually(t, func() bool { return forwarded.Load() == 1 }, 4*time.Second, 20*time.Millisecond)
 			requireBlockedCodexHandoff(t, p, old, reopened)
-			require.NoError(t, mass.GetSession(t.Context(), ref, &after))
-			require.Equal(t, before.Metadata.UID, after.Metadata.UID)
+			require.NoError(t, rpcfixture.SaveResult(&after)(mass.GetSessionV7(t.Context(), ref)))
+			require.Equal(t, before.Metadata.CreatedAt, after.Metadata.CreatedAt)
 			peer.quiet(t, 250*time.Millisecond)
 			// Sibling Ticket remains active and untouched on its own Session.
-			var siblingSession resource.Session
-			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: sibling.SessionID}, &siblingSession))
-			require.Equal(t, sibling.SessionUID, siblingSession.Metadata.UID)
+			var siblingSession rpcwire.SessionV7
+			require.NoError(t, rpcfixture.SaveResult(&siblingSession)(mass.GetSessionV7(t.Context(), resource.SessionRef{Namespace: sibling.Namespace, Name: sibling.Name})))
+			require.Equal(t, sibling.Namespace+"/"+sibling.Name, siblingSession.Metadata.Namespace+"/"+siblingSession.Metadata.Name)
 		})
 	}
 }
@@ -216,7 +220,7 @@ func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
 	path := "/apis/core/v1/session-bindings/" + old.ID + "/chat"
 	done := make(chan int, 1)
 	go func() {
-		status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, path, "", map[string]string{"action": "cancel"})
+		status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, path, "", map[string]any{"action": "cancel", "target": chatFixtureTarget(old)})
 		done <- status
 	}()
 	select {
@@ -230,10 +234,10 @@ func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, <-done)
 
 	// Wait for massd to settle the dropped native Codex connection offline.
-	ref := resource.SessionRef{SessionID: old.SessionID}
+	ref := resource.SessionRef{Namespace: old.Namespace, Name: old.Name}
 	require.Eventually(t, func() bool {
-		var current resource.Session
-		return mass.GetSession(t.Context(), ref, &current) == nil && current.Status.State == "offline"
+		var current rpcwire.SessionV7
+		return rpcfixture.SaveResult(&current)(mass.GetSessionV7(t.Context(), ref)) == nil && current.Status.State == "offline"
 	}, 6*time.Second, 20*time.Millisecond)
 	drainInterrupts(peer.interrupts)
 
@@ -258,7 +262,7 @@ func requireBlockedCodexHandoff(t *testing.T, p *corefixture.Process, old sessio
 	require.Equal(t, old.ID, reopened.SessionBinding.ID)
 	require.Eventually(t, func() bool {
 		b := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
-		return b.State == "pending" && b.HandoffPending && b.SessionUID == old.SessionUID && b.LastError != ""
+		return b.State == "pending" && b.HandoffPending && b.Namespace == old.Namespace && b.Name == old.Name && b.LastError != ""
 	}, 6*time.Second, 25*time.Millisecond)
 	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
 }

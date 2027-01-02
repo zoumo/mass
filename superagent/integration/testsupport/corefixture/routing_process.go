@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,10 +56,6 @@ type RouteDriver struct {
 
 func (d *RouteDriver) Outputs() *runtimefixture.Outputs { return d.Pipe }
 
-func (*RouteDriver) ValidateInitialInput(input runtime.Input) error {
-	return runtime.ValidateTextInput(input)
-}
-
 func (*RouteDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
@@ -85,14 +82,6 @@ func (d *RouteDriver) ResumeSession(_ context.Context, id string, _ runtime.Addr
 	source := events.NewSource()
 	d.Sources[id] = source
 	return runtime.SessionInfo{SessionID: id, Source: source}, nil
-}
-
-func (*RouteDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return errors.New("unexpected load")
-}
-
-func (*RouteDriver) CancelHistoryLoad(context.Context, string, string) error {
-	return errors.New("unexpected load cancel")
 }
 
 func (d *RouteDriver) SendPrompt(_ context.Context, id string, input runtime.Input) (runtime.InputReceipt, error) {
@@ -224,10 +213,6 @@ type routeFactory map[string]runtimefixture.Scenario
 
 func (routeFactory) Validate(runtime.Config) error { return nil }
 
-func (routeFactory) ValidateInitialInput(input runtime.Input) error {
-	return runtime.ValidateTextInput(input)
-}
-
 func (f routeFactory) New(name string, _ runtime.Config) (runtime.Core, error) {
 	driver, found := f[name]
 	if !found {
@@ -248,15 +233,24 @@ type RouteBoundary struct {
 
 func (f *RouteBoundary) NativeID(t *testing.T, sessionID string) string {
 	t.Helper()
-	session, err := f.Svc.GetSession(resource.SessionRef{SessionID: sessionID})
+	session, err := f.Svc.GetSession(resource.SessionRef{NativeID: sessionID})
 	require.NoError(t, err)
 	require.NotEmpty(t, session.Status.NativeID)
 	return session.Status.NativeID
 }
 
-func (f *RouteBoundary) AppendHistory(t *testing.T, sessionID string, batch []events.SessionEvent) {
+func (f *RouteBoundary) AppendHistory(t *testing.T, nativeID string, batch []events.SessionEvent) {
 	t.Helper()
-	_, err := f.history.Append(sessionID, batch)
+	session, err := f.Svc.GetSession(resource.SessionRef{NativeID: nativeID})
+	require.NoError(t, err)
+	persisted := slices.Clone(batch)
+	for index := range persisted {
+		require.Equal(t, nativeID, persisted[index].SessionID)
+		require.Equal(t, session.Metadata.Namespace, persisted[index].Namespace)
+		require.Equal(t, session.Metadata.Name, persisted[index].SessionName)
+		persisted[index].SessionID = session.Status.SessionID
+	}
+	_, err = f.history.Append(session.Status.SessionID, persisted)
 	require.NoError(t, err)
 }
 
@@ -348,6 +342,18 @@ func DropRPCResponse(t *testing.T, upstream string, drop func(string) bool, drop
 
 func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool, dropped func()) string {
 	t.Helper()
+	return ProxyRPCWithParams(t, upstream, func(method string, _ json.RawMessage, closeConnection func()) bool {
+		return intercept(method, closeConnection)
+	}, dropped)
+}
+
+func ProxyRPCWithParams(t *testing.T, upstream string, intercept func(string, json.RawMessage, func()) bool, dropped func()) string {
+	t.Helper()
+	return ProxyRPCWithResponses(t, upstream, intercept, dropped, nil)
+}
+
+func ProxyRPCWithResponses(t *testing.T, upstream string, intercept func(string, json.RawMessage, func()) bool, dropped func(), observed func(string, json.RawMessage, json.RawMessage)) string {
+	t.Helper()
 	// Drop a successful WebSocket response after massd has performed the operation.
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers := http.Header{}
@@ -373,6 +379,12 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 		}
 		var mu sync.Mutex
 		dropID := ""
+		type request struct {
+			Method string          `json:"method"`
+			ID     json.RawMessage `json:"id"`
+			Params json.RawMessage `json:"params"`
+		}
+		requests := map[string]request{}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
@@ -382,14 +394,19 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 				if readErr != nil {
 					return
 				}
-				var req struct {
-					Method string          `json:"method"`
-					ID     json.RawMessage `json:"id"`
-				}
-				if json.Unmarshal(data, &req) == nil && intercept(req.Method, func() { _ = down.Close() }) {
-					mu.Lock()
-					dropID = string(req.ID)
-					mu.Unlock()
+				var req request
+				if json.Unmarshal(data, &req) == nil {
+					discard := intercept(req.Method, req.Params, func() { _ = down.Close() })
+					if discard || observed != nil {
+						mu.Lock()
+						if discard {
+							dropID = string(req.ID)
+						}
+						if observed != nil && len(req.ID) > 0 {
+							requests[string(req.ID)] = req
+						}
+						mu.Unlock()
+					}
 				}
 				if up.WriteMessage(kind, data) != nil {
 					return
@@ -407,8 +424,17 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 			}
 			if json.Unmarshal(data, &result) == nil {
 				mu.Lock()
+				var req request
+				var found bool
+				if observed != nil {
+					req, found = requests[string(result.ID)]
+					delete(requests, string(result.ID))
+				}
 				discard := dropID != "" && string(result.ID) == dropID && len(result.Result) > 0
 				mu.Unlock()
+				if found {
+					observed(req.Method, req.Params, data)
+				}
 				if discard {
 					dropped()
 					break
@@ -447,8 +473,9 @@ func MissingSessionRPC(t *testing.T, upstream string, missing func(string) bool)
 func FailSessionRead(t *testing.T, upstream, code, reason string, fail func(string) bool) string {
 	t.Helper()
 	return controlRPC(t, upstream, func(method string, params json.RawMessage) (string, string, bool) {
-		var request struct{ Session resource.SessionRef }
-		return code, reason, method == "session/get" && json.Unmarshal(params, &request) == nil && fail(request.Session.SessionID)
+		var request struct{ SessionRef resource.SessionRef }
+		return code, reason, method == "session/get" && json.Unmarshal(params, &request) == nil &&
+			fail(request.SessionRef.Namespace+"/"+request.SessionRef.Name)
 	}, nil, nil)
 }
 

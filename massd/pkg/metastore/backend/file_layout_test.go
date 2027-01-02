@@ -35,7 +35,10 @@ func session(namespace, name, id string) resource.Session {
 
 func TestJSONLIndexRebuildAndStatusUpdates(t *testing.T) {
 	st, dir := openLayout(t)
-	first, err := st.CreateSession(session("z", "demo", "native-z"))
+	placeholder := session("z", "demo", "native-z")
+	placeholder.Status.State = "opening"
+	placeholder.Recovery.ImportPending = true
+	first, err := st.CreateSession(placeholder)
 	require.NoError(t, err)
 	second, err := st.CreateSession(session("a", "demo", "native-a"))
 	require.NoError(t, err)
@@ -44,7 +47,7 @@ func TestJSONLIndexRebuildAndStatusUpdates(t *testing.T) {
 	require.NoError(t, err)
 	original, err := os.ReadFile(index)
 	require.NoError(t, err)
-	first.Status.State = events.SessionState("offline")
+	first.Status.Reason = "importing"
 	first, err = st.UpdateSession(first)
 	require.NoError(t, err)
 	after, err := os.Stat(index)

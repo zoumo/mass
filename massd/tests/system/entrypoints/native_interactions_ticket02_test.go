@@ -8,6 +8,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -40,14 +41,15 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 		ref, _, _ = s.open(kind, "ticket02-question")
 	}
 	_, scan := s.observer(ref)
-	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
+	s.call("session.input", workflowParams{Session: ref, Input: runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	var request *events.InteractionRequested
 	var nativeQuestions int
 	answered, progressed := false, false
 	waitingItem := fixture.MessageItemID(kind, "waiting-message")
 	for scan.Scan() {
-		var e events.SessionEvent
-		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		var eEnvelope rpcwire.ObservedEvent
+		s.Require().NoError(json.Unmarshal(scan.Bytes(), &eEnvelope))
+		e := eEnvelope.SessionEvent
 		if e.Native != nil && bytes.Contains(e.Native.Raw, []byte(`"futureCounter"`)) {
 			nativeQuestions++
 			s.Equal(kind, e.Native.AgentType)
@@ -87,7 +89,7 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 			}
 			answer := map[string]any{"action": "accept", "content": map[string]any{"answers": answers}}
 			type result struct {
-				receipt runtime.InteractionReceipt
+				receipt rpcwire.AnswerReceipt
 				err     error
 			}
 			clients := []*client.Client{
@@ -100,7 +102,7 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 			for _, c := range clients {
 				go func() {
 					<-start
-					var receipt runtime.InteractionReceipt
+					var receipt rpcwire.AnswerReceipt
 					err := workflowHTTP(c, answerCtx, "session.answer", workflowParams{Session: ref, Interaction: string(request.Interaction), Answer: answer}, &receipt)
 					results <- result{receipt, err}
 				}()
@@ -111,8 +113,8 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 				result := <-results
 				if result.err == nil {
 					successes++
-					s.Equal(runtime.Bool(true), result.receipt.Evidence.Sent)
-					s.Nil(result.receipt.Evidence.NativeAccepted)
+					s.Equal(rpcwire.EvidenceYes, result.receipt.Evidence.Sent)
+					s.Equal(rpcwire.EvidenceUnknown, result.receipt.Evidence.Accepted)
 				} else {
 					s.Require().ErrorAs(result.err, &public)
 					s.Equal("conflict", public.Code)

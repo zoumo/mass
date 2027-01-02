@@ -19,7 +19,6 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
-	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
 )
@@ -231,14 +230,14 @@ func (c *Client) ensureInitialized(ctx context.Context) (*rpc2.Conn, *rpcStream,
 }
 
 func (c *Client) call(ctx context.Context, method string, params, out any) error {
-	return c.callWith(ctx, method, params, out, false)
+	return c.callWith(ctx, method, params, out, false, nil)
 }
 
 func (c *Client) callWork(ctx context.Context, method string, params, out any) error {
-	return c.callWith(ctx, method, params, out, true)
+	return c.callWith(ctx, method, params, out, true, nil)
 }
 
-func (c *Client) callWith(ctx context.Context, method string, params, out any, work bool) error {
+func (c *Client) callWith(ctx context.Context, method string, params, out any, work bool, receiptOut *json.RawMessage) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -256,25 +255,12 @@ func (c *Client) callWith(ctx context.Context, method string, params, out any, w
 	var raw json.RawMessage
 	if err = waiter.Wait(ctx, &raw); err != nil {
 		var rpcErr *rpc2.Error
-		if errors.As(err, &rpcErr) && rpcErr.Code == rpcwire.CodeServiceError && rpcErr.Data != nil {
+		if receiptOut != nil && errors.As(err, &rpcErr) && rpcErr.Code == rpcwire.CodeServiceError && rpcErr.Data != nil {
 			var data struct {
 				Receipt json.RawMessage `json:"receipt"`
 			}
-			if json.Unmarshal(*rpcErr.Data, &data) == nil && len(data.Receipt) > 0 {
-				var target any
-				switch method {
-				case "session/inject", "session/cancel":
-					target = out
-				case "session/setConfig":
-					if updated, ok := out.(*resource.ConfigUpdated); ok {
-						target = &updated.Receipt
-					}
-				}
-				if target != nil {
-					if decodeErr := decodeResult(data.Receipt, target); decodeErr != nil {
-						return decodeErr
-					}
-				}
+			if json.Unmarshal(*rpcErr.Data, &data) == nil {
+				*receiptOut = data.Receipt
 			}
 		}
 		mapped := c.callError(ctx, stream, err)
@@ -420,9 +406,6 @@ func (c *Client) openStream(ctx context.Context) (*rpcStream, error) {
 }
 
 func (c *Client) callError(ctx context.Context, stream *rpcStream, err error) error {
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return ctxErr
-	}
 	if rpcErr, ok := errors.AsType[*rpc2.Error](err); ok {
 		if rpcErr.Code == rpcwire.CodeServiceError && rpcErr.Data != nil && len(*rpcErr.Data) > 0 {
 			var operation runtime.OperationError
@@ -435,6 +418,9 @@ func (c *Client) callError(ctx context.Context, stream *rpcStream, err error) er
 			response.Data = append(response.Data, (*rpcErr.Data)...)
 		}
 		return response
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
 	}
 	if errors.Is(err, rpc2.ErrClosed) {
 		if profileErr := stream.ProtocolError(); profileErr != nil {

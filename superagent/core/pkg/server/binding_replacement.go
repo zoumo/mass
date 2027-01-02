@@ -64,7 +64,7 @@ func (s *Server) replaceBindingInput(w http.ResponseWriter, r *http.Request, id 
 
 func (s *Server) writeRecovery(w http.ResponseWriter, recovery sessionpkg.Recovery) {
 	if recovery.Replacement.ExpectedConfigRevision == 0 {
-		s.write(w, http.StatusOK, recovery)
+		s.write(w, http.StatusOK, publicRecovery(recovery))
 		return
 	}
 	s.write(w, http.StatusOK, bindingReplacementResult{

@@ -8,7 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -21,8 +23,8 @@ func TestRoutingMarkdownPromptAcrossRestart(t *testing.T) {
 	binding := corefixture.WaitBinding(t, process, "router", "", "ready")
 	deliver := func(suffix string) {
 		t.Helper()
-		var session resource.Session
-		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
+		var session rpcwire.SessionV7
+		require.NoError(t, rpcfixture.SaveResult(&session)(massd.GetSessionV7(t.Context(), resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name})))
 		require.Contains(t, session.Spec.SystemPrompt, "requestEventIds")
 		input := corefixture.TriggerInput(suffix)
 		receipt := corefixture.SubmitTriggerInput(t, process, f, input)
@@ -41,7 +43,7 @@ func TestRoutingMarkdownPromptAcrossRestart(t *testing.T) {
 	process = f.Start()
 	restarted := corefixture.WaitBinding(t, process, "router", "", "ready")
 	require.Equal(t, binding.ID, restarted.ID)
-	require.Equal(t, binding.SessionUID, restarted.SessionUID)
+	require.Equal(t, binding.Namespace+"/"+binding.Name, restarted.Namespace+"/"+restarted.Name)
 	deliver("upgrade-after-restart")
 }
 

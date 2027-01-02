@@ -19,6 +19,7 @@ import (
 
 	rpcclient "github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
@@ -171,6 +172,7 @@ func ticket18RoundtripCase(t *testing.T, bin, choices, decision, name string, ki
 	})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: opened.Status.SessionID}
+	wireRef := resource.SessionRef{NativeID: opened.Status.NativeID}
 	pid, err := os.ReadFile(filepath.Join(dir, "pid"))
 	require.NoError(t, err)
 	identity, err := exec.CommandContext(fixture.Context(t), "ps", "-p", strings.TrimSpace(string(pid)), "-o", "pid=,lstart=,state=,args=").Output()
@@ -189,7 +191,7 @@ func ticket18RoundtripCase(t *testing.T, bin, choices, decision, name string, ki
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
-	watch, err := client.Subscribe(fixture.Context(t), ref)
+	watch, err := client.Subscribe(fixture.Context(t), wireRef)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = watch.Close() })
 	_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("authored offline approval")}})
@@ -247,7 +249,7 @@ approvalLoop:
 					require.False(t, seenInteractions["approval-request"], "rejected choices must not expose the root request")
 					_, statErr := os.Stat(filepath.Join(dir, "answer.json"))
 					require.ErrorIs(t, statErr, os.ErrNotExist, "rejected choices must not dispatch any native answer")
-					require.NoError(t, client.CloseSession(fixture.Context(t), ref, nil))
+					require.NoError(t, fixture.DiscardResult(client.CloseSessionV7(fixture.Context(t), wireRef, nil)))
 					return
 				}
 			case !expectRejected && p.Reason == "stale_native_request" && itemID == "wrong-work-request":
@@ -276,10 +278,10 @@ approvalLoop:
 				require.Equal(t, "approval-child", codexMeta(e)["sourceThreadId"])
 				require.Equal(t, "approval-session", codexMeta(e)["parentThreadId"])
 				require.Equal(t, "child-turn", codexMeta(e)["turnId"])
-				var receipt runtime.InteractionReceipt
+				var receipt rpcwire.AnswerReceipt
 				childAnswer := map[string]any{"outcome": "selected", "optionId": p.Request.Options[0].OptionID}
-				require.NoError(t, client.Answer(fixture.Context(t), ref, string(p.Interaction), childAnswer, &receipt))
-				require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
+				require.NoError(t, client.AnswerV7(fixture.Context(t), fixture.RefV7(wireRef), string(p.Interaction), childAnswer, &receipt))
+				require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "child-receipt"), nil, 0o600))
 				childAnswered = true
 				continue
@@ -300,11 +302,11 @@ approvalLoop:
 			require.Equal(t, kind, p.Request.Options[1].Kind)
 			require.Equal(t, scope, p.Request.Options[1].Scope)
 			if !ids["allow-once"] {
-				require.Error(t, client.Answer(fixture.Context(t), ref, string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "allow-once"}, nil), "no default accept may be invented when only structured decisions were offered")
+				require.Error(t, client.AnswerV7(fixture.Context(t), fixture.RefV7(wireRef), string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "allow-once"}, nil), "no default accept may be invented when only structured decisions were offered")
 			}
 			_, err := os.Stat(filepath.Join(dir, "answer.json"))
 			require.ErrorIs(t, err, os.ErrNotExist, "publishing an option must never auto-approve it")
-			var receipt runtime.InteractionReceipt
+			var receipt rpcwire.AnswerReceipt
 			valid := map[string]any{"outcome": "selected", "optionId": p.Request.Options[1].OptionID}
 			for _, invalid := range []map[string]any{
 				{"outcome": "selected", "optionId": "not-offered"},
@@ -312,17 +314,17 @@ approvalLoop:
 				{"outcome": "selected", "optionId": p.Request.Options[1].OptionID, "decision": "accept"},
 				{"outcome": "cancelled", "optionId": p.Request.Options[1].OptionID}, //nolint:misspell // Public permission protocol spelling.
 			} {
-				require.Error(t, client.Answer(fixture.Context(t), ref, string(p.Interaction), invalid, nil))
+				require.Error(t, client.AnswerV7(fixture.Context(t), fixture.RefV7(wireRef), string(p.Interaction), invalid, nil))
 			}
-			require.Error(t, client.Answer(fixture.Context(t), resource.SessionRef{SessionID: "foreign-session"}, string(p.Interaction), valid, nil))
+			require.Error(t, client.AnswerV7(fixture.Context(t), fixture.RefV7(resource.SessionRef{NativeID: "foreign-session"}), string(p.Interaction), valid, nil))
 			canceled, cancel := context.WithCancel(context.Background())
 			cancel()
-			require.ErrorIs(t, client.Answer(canceled, ref, string(p.Interaction), valid, nil), context.Canceled)
-			require.NoError(t, client.Answer(fixture.Context(t), ref, string(p.Interaction), valid, &receipt))
-			require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
-			require.Nil(t, receipt.Evidence.NativeAccepted)
+			require.ErrorIs(t, client.AnswerV7(canceled, fixture.RefV7(wireRef), string(p.Interaction), valid, nil), context.Canceled)
+			require.NoError(t, client.AnswerV7(fixture.Context(t), fixture.RefV7(wireRef), string(p.Interaction), valid, &receipt))
+			require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
+			require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "root-receipt"), nil, 0o600))
-			require.Error(t, client.Answer(fixture.Context(t), ref, string(p.Interaction), valid, nil), "consumed authority cannot answer twice")
+			require.Error(t, client.AnswerV7(fixture.Context(t), fixture.RefV7(wireRef), string(p.Interaction), valid, nil), "consumed authority cannot answer twice")
 			answered = true
 		}
 		if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && answered {
@@ -336,6 +338,6 @@ approvalLoop:
 	var original map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(answer, &original))
 	require.Len(t, original, 1)
-	require.NoError(t, client.CloseSession(fixture.Context(t), ref, nil))
-	require.Error(t, client.Answer(fixture.Context(t), ref, interaction, map[string]any{"outcome": "selected", "optionId": "allow-once"}, nil), "close must not resurrect old authority")
+	require.NoError(t, fixture.DiscardResult(client.CloseSessionV7(fixture.Context(t), wireRef, nil)))
+	require.Error(t, client.AnswerV7(fixture.Context(t), fixture.RefV7(wireRef), interaction, map[string]any{"outcome": "selected", "optionId": "allow-once"}, nil), "close must not resurrect old authority")
 }

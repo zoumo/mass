@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -14,12 +13,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -90,8 +89,6 @@ func (f ticket08Factory) New(name string, c runtime.Config) (runtime.Core, error
 type ticket08Core struct {
 	runtime.Core
 	requests       chan events.InteractionRequested
-	cancelEntered  chan struct{}
-	cancelOnce     sync.Once
 	loseCleanupAck bool
 	injected       atomic.Bool
 }
@@ -99,19 +96,6 @@ type ticket08Core struct {
 type ticket08Binding struct {
 	runtime.Session
 	owner *ticket08Core
-}
-
-func (session *ticket08Binding) CancelHistoryLoad(ctx context.Context) error {
-	d := session.owner
-	if d.cancelEntered != nil {
-		d.cancelOnce.Do(func() { close(d.cancelEntered) })
-	}
-	err := session.Session.CancelHistoryLoad(ctx)
-	if err == nil && d.loseCleanupAck {
-		d.injected.Store(true)
-		return runtime.Unavailable("injected cleanup acknowledgement lost")
-	}
-	return err
 }
 
 func (d *ticket08Core) NewSession(address runtime.Address) runtime.Session {
@@ -137,7 +121,7 @@ func (s ticket08Stream) Next(c context.Context) (events.StreamItem, error) {
 	return e, err
 }
 
-func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...func(*ticket08Core)) (*client.Client, chan events.InteractionRequested, string) {
+func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...func(*ticket08Core)) (*client.Client, chan events.InteractionRequested, string, *service.Service) {
 	t.Helper()
 	bin := fixtureBinary(t, "ticket08-lifecycle-peer")
 	binary, err := os.ReadFile(bin)
@@ -223,7 +207,7 @@ func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...fu
 			close(gate.release)
 		}
 	})
-	return c, requests, project
+	return c, requests, project, svc
 }
 
 func ticket08Wait(t *testing.T, ch <-chan struct{}) {
@@ -250,22 +234,22 @@ func ticket08Session(t *testing.T, c *client.Client, project, name string) resou
 	t.Helper()
 	cwd := filepath.Join(project, name)
 	require.NoError(t, os.MkdirAll(cwd, 0o700))
-	var s resource.Session
-	require.NoError(t, c.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}}, &s))
-	return resource.SessionRef{SessionID: s.Status.SessionID}
+	var s rpcwire.SessionV7
+	require.NoError(t, fixture.SaveResult(&s)(c.CreateSessionV7(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}})))
+	return resource.SessionRef{NativeID: s.Status.Agent.SessionID}
 }
 
 func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind, func(t *testing.T) {
 			gate := &ticket08Gate{item: fixture.MessageItemID(kind, "before-close"), entered: make(chan struct{}), release: make(chan struct{})}
-			c, requests, project := ticket08HTTP(t, kind, gate)
+			c, requests, project, _ := ticket08HTTP(t, kind, gate)
 			ref := ticket08Session(t, c, project, "active")
 			healthy := ticket08Session(t, c, project, "healthy")
 			observer, err := c.Subscribe(fixture.Context(t), ref)
 			require.NoError(t, err)
 			defer observer.Close()
-			require.NoError(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
+			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)))
 			current := ticket08Request(t, requests)
 			ticket08Wait(t, gate.entered)
 			for {
@@ -280,18 +264,18 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			require.Equal(t, "current", current.Request.ToolCallID)
 			require.Equal(t, "queued", queued.Request.ToolCallID)
 			closed := make(chan error, 1)
-			go func() { closed <- c.CloseSession(fixture.Context(t), ref, nil) }()
+			go func() { closed <- fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)) }()
 			deadline := fixture.Context(t)
 			for {
-				var s resource.Session
-				require.NoError(t, c.GetSession(deadline, ref, &s))
+				var s rpcwire.SessionV7
+				require.NoError(t, fixture.SaveResult(&s)(c.GetSessionV7(deadline, ref)))
 				if string(s.Status.State) == "closing" {
 					break
 				}
 				require.NoError(t, deadline.Err())
 			}
 			for _, p := range []events.InteractionRequested{current, queued} {
-				answerErr := c.Answer(fixture.Context(t), ref, string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "allow-once"}, nil)
+				answerErr := c.AnswerV7(fixture.Context(t), fixture.RefV7(ref), string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "allow-once"}, nil)
 				var public *transport.Error
 				require.ErrorAs(t, answerErr, &public)
 				require.Equal(t, "conflict", public.Code, "valid old answer must be rejected by lifecycle authority, not malformed input")
@@ -336,7 +320,7 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 				require.True(t, seen[facts[id]], "fact must be published before retiring binding")
 			}
 			for _, p := range []events.InteractionRequested{current, queued} {
-				answerErr := c.Answer(fixture.Context(t), ref, string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "allow-once"}, nil)
+				answerErr := c.AnswerV7(fixture.Context(t), fixture.RefV7(ref), string(p.Interaction), map[string]any{"outcome": "selected", "optionId": "allow-once"}, nil)
 				var public *transport.Error
 				require.ErrorAs(t, answerErr, &public)
 				require.Equal(t, "conflict", public.Code, "valid old answer must be rejected by lifecycle authority, not malformed input")
@@ -344,7 +328,7 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			healthyObserver, err := c.Subscribe(fixture.Context(t), healthy)
 			require.NoError(t, err)
 			defer healthyObserver.Close()
-			require.NoError(t, c.SendPrompt(fixture.Context(t), healthy, (runtime.Input{Content: []events.ContentBlock{events.Text("still healthy")}}).WithID(), nil))
+			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(fixture.Context(t), healthy, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("still healthy")}}).WithID(), nil)))
 			healthyID := fixture.MessageItemID(kind, "healthy-fact")
 			for {
 				e, nextErr := healthyObserver.Next(fixture.Context(t))
@@ -355,73 +339,5 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			}
 			require.NoError(t, c.StopRuntime(fixture.Context(t), "agent", nil))
 		})
-	}
-}
-
-func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing.T) {
-	for _, kind := range []string{"codex", "claude"} {
-		for _, unknown := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/unknown=%t", kind, unknown), func(t *testing.T) {
-				gate := &ticket08Gate{item: "saved-last", entered: make(chan struct{}), release: make(chan struct{})}
-				entered := make(chan struct{})
-				c, _, project := ticket08HTTP(t, kind, gate, func(core *ticket08Core) {
-					core.cancelEntered = entered
-					core.loseCleanupAck = unknown
-				})
-				var accepted resource.SessionLoadAccepted
-				require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: "11111111-1111-4111-8111-111111111111"}, &accepted))
-				ref := resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-				ticket08Wait(t, gate.entered)
-				var before store.HistoryPage
-				require.Eventually(t, func() bool {
-					return c.History(fixture.Context(t), ref, store.HistoryQuery{}, &before) == nil && len(before.Events) == 1
-				}, 5*time.Second, 10*time.Millisecond)
-				require.Len(t, before.Events, 1)
-				require.Equal(t, "saved-first", before.Events[0].Replay.NativeRecordID)
-				stopped := make(chan error, 1)
-				go func() { stopped <- c.StopRuntime(fixture.Context(t), "agent", nil) }()
-				ticket08Wait(t, entered)
-				require.Error(t, c.SendPrompt(fixture.Context(t), ref, (runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}}).WithID(), nil))
-				close(gate.release)
-				select {
-				case err := <-stopped:
-					if unknown {
-						require.Error(t, err)
-					} else {
-						require.NoError(t, err)
-					}
-				case <-fixture.Context(t).Done():
-					t.Fatal("stop failed to drain")
-				}
-				var session resource.Session
-				require.NoError(t, c.GetSession(fixture.Context(t), ref, &session))
-				require.NotNil(t, session.Status.HistoryLoad)
-				status := session.Status.HistoryLoad
-				require.Equal(t, accepted.LoadID, status.LoadID)
-				require.Equal(t, "canceled", status.Phase)
-				require.False(t, status.DeliveryCompleted, "an interrupted import is never complete")
-				require.Equal(t, !unknown, status.CleanupCompleted)
-				// An unknown native release can return before the lane drains.
-				// Wait for the exact fact the gate already observed, not the
-				// metadata watermark captured by that earlier response.
-				after := fixture.AwaitHistory(t, gate.targetEventID, func(page *store.HistoryPage) error {
-					return c.History(fixture.Context(t), ref, store.HistoryQuery{}, page)
-				})
-				require.Len(t, after.Events, 2)
-				require.Equal(t, before.Events[0].EventID, after.Events[0].EventID, "committed prefix cannot be replaced on stop")
-				for i, id := range []string{"saved-first", "saved-last"} {
-					require.Equal(t, id, after.Events[i].Replay.NativeRecordID)
-					require.Equal(t, accepted.LoadID, after.Events[i].Replay.LoadID)
-				}
-				var runtimeState resource.Runtime
-				require.NoError(t, c.GetRuntime(fixture.Context(t), "agent", &runtimeState))
-				if unknown {
-					require.NotEqual(t, "stopped", runtimeState.Status.State)
-					require.NotNil(t, status.Error)
-				} else {
-					require.Equal(t, "stopped", runtimeState.Status.State)
-				}
-			})
-		}
 	}
 }

@@ -97,10 +97,6 @@ func (d *exitFreezeDriver) emitState(ctx context.Context, t *testing.T, s resour
 	return ev
 }
 
-func (*exitFreezeDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return errors.New("unsupported")
-}
-func (*exitFreezeDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (*exitFreezeDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{}, nil
 }
@@ -199,8 +195,7 @@ type exitFreezeFactory struct {
 	nextDriver func() *exitFreezeDriver
 }
 
-func (exitFreezeFactory) Validate(runtime.Config) error            { return nil }
-func (exitFreezeFactory) ValidateInitialInput(runtime.Input) error { return nil }
+func (exitFreezeFactory) Validate(runtime.Config) error { return nil }
 func (f exitFreezeFactory) New(string, runtime.Config) (runtime.Core, error) {
 	driver := f.driver
 	if f.nextDriver != nil {
@@ -253,7 +248,7 @@ func readRawStoredSessionStatus(t *testing.T, dir, backendName string, session r
 		defer func() { require.NoError(t, conn.Close()) }()
 		_, err = conn.ExecContext(t.Context(), `PRAGMA busy_timeout=5000;`)
 		require.NoError(t, err)
-		require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE session_id=?", session.Status.SessionID).Scan(&payload))
+		require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE uid=?", session.Status.SessionID).Scan(&payload))
 	case "file":
 		var err error
 		payload, err = os.ReadFile(filepath.Join(dir, "sessions", session.Metadata.Namespace, session.Metadata.Name, "state.json"))

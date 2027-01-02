@@ -11,8 +11,8 @@ model SessionEventAddress {
   sessionName: AgentSDK.NonEmptyString;
 }
 
-model HistoryEventAddress extends SessionEventAddress {
-  /** 只有显式 load 使用此来源；它不授予交互控制权限。 */
+model LegacyHistoryEventAddress extends SessionEventAddress {
+  /** 仅用于解码旧 WAL，不授予交互控制权限。 */
   replay?: {
     loadId: string;
     nativeRecordId?: string;
@@ -28,7 +28,7 @@ alias LiveAddress = {
 alias SDKLiveEvent = AgentSDK.Event<LiveAddress>;
 
 /** Runtime 到 Service 的内部观察仍携带原生身份及待投影用户事实。 */
-alias RuntimeObservation = AgentSDK.Event<HistoryEventAddress>;
+alias RuntimeObservation = SDKLiveEvent;
 
 /** 复用 SDK 事件分支。SDK user.message 仅作内部观察，不在线上发布。 */
 union LiveEvent {
@@ -77,7 +77,7 @@ union SessionEventType {
   EventName.InteractionClosed,
 }
 
-/** 历史页只返回完整业务事实和覆盖状态，保留显式加载来源。 */
+/** 历史页只返回完整业务事实和覆盖状态。 */
 union HistoryEvent {
   dialogueUser: DialogueUserEvent,
   historyCoverage: HistoryCoverageEvent,
@@ -109,7 +109,7 @@ model HistoryCoverageEvent extends HistoryItemEvent<
 model HistoryItemEvent<Type extends string, Payload> extends AgentSDK.ItemEvent<
   Type,
   Payload,
-  HistoryEventAddress
+  LiveAddress
 > {
   native?: never;
 }

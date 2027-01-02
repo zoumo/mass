@@ -23,25 +23,22 @@ interface SessionService {
     | ConfigUpdated
     | OperationError;
 
-  /** 新空目标异步恢复同一原生会话并回放；可选 tools/mcpServers 是本次显式覆盖，
-   * 与当前 Runtime Session 默认值合并后交给 RuntimeSession。先建接收绑定，完成本地提交/分发后可直接输入。
-   * 接受不等于完成，结果查询 Session.status.historyLoad；普通 resume 的补读不属于显式回放。 */
+  /** 同步读原生历史；完成可查询提交后发布离线 Session，不建立附着。 */
   @parameterVisibility(Lifecycle.Create)
-  loadSession(input: SessionLoad): SessionLoadAccepted | OperationError;
+  importSession(
+    metadata: ObjectMetadata,
+    spec: SessionSpec,
+    sessionId: string,
+  ): Session | OperationError;
 
-  /** 取消尚未本地完成的原 load 并释放本次恢复资源；最终清理查询状态。
-   * 已 completed 拒绝，不误取消后续正常输入或其他客户端工作。 */
-  cancelHistoryLoad(session: SessionRef, loadId: string):
-    | HistoryLoadStatus
-    | OperationError;
   /** input.spec.runtimeRef 选择目标实例，input.metadata.namespace/name 指定名称键；
    * input.spec 中的 tools/mcpServers 是 Session 显式值，与当前 Runtime 默认值合并后交给 RuntimeSession。
    * 省略非空 config.permissionPreset 时，应用当前 Runtime 的非空预设并持久化到 Session spec。
    * 校验后按需启动所属 Runtime，启动失败不打开会话。
-   * 先空开并提交 S 和原生身份，再通过同一附着派发显式 initialInput。
+   * 先空开并提交 S 和原生身份，不派发输入。
    * 持久化 metadata.annotations 后，尝试用原附着设置 session.title。标题写入失败不改变创建结果。 */
   @parameterVisibility(Lifecycle.Create)
-  createSession(input: SessionCreate): SessionCreated | OperationError;
+  createSession(input: SessionCreate): Session | OperationError;
 
   /** 以 SessionRef 查询会话，包含已归档记录。查询不隐式恢复或启动。 */
   getSession(session: SessionRef): Session | OperationError;
@@ -57,18 +54,17 @@ interface SessionService {
     | Session
     | OperationError;
 
-  /** 保留 S；先配置并打开或接回目标，再提交路由并尽力释放原附着。仅在提交后派发可选输入。 */
-  handoffSession(session: SessionRef, options: SessionHandoff):
-    | SessionTransition
+  /** 保留 S；打开全新目标后提交路由，再尽力释放原附着。不派发输入。 */
+  handoffSession(session: SessionRef, target: SessionHandoffTarget):
+    | SessionHandoffResult
     | OperationError;
 
   /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
   unarchiveSession(session: SessionRef): Session | OperationError;
 
   /** 普通恢复通过授权后复用同一 Session uid 的有效运行，返回当前快照，保留工作、
-   * 待答交互、订阅和配置。普通恢复和显式输入共享一次打开，等待者可独立取消等待。
-   * 离线凭据轮换独占打开，与显式输入和系统指令互斥。
-   * 显式输入在打开前校验，绑定提交后按调用独立提交一次，切代后返回未发送。
+   * 待答交互、订阅和配置。并发普通恢复共享一次打开，等待者可独立取消等待。
+   * 离线凭据轮换独占打开，与系统指令互斥。
    * 关闭或停止期间拒绝冲突恢复。旧运行退出只清理原代次。
    * 从 offline 或无控制者且责任已结算的 unknown 打开时，校验后按需启动所属 Runtime，读取当前 Session 默认值
    * 并与持久 Session 显式值合并，再恢复原会话，
@@ -81,7 +77,7 @@ interface SessionService {
    * 缺件要求结构化材料证据、本次尝试结算和未派发输入，不证明旧控制释放。
    * 保留已释放 offline 的 session_recovery_missing。结果不明时不重发。 */
   resumeSession(session: SessionRef, options?: SessionResume):
-    | SessionTransition
+    | Session
     | OperationError;
 
   /**
@@ -112,11 +108,6 @@ interface SessionService {
     | InputReceipt
     | OperationError;
 
-  /** 按 S 和输入 ID 读取持久请求证据，不派发输入或改变工作状态。 */
-  inputEvidence(session: SessionRef, inputId: InputId):
-    | InputEvidence
-    | OperationError;
-
   /** 仅对当前已有有效运行的 Session 直接派发，不隐式恢复；无有效运行时在
    * 派发前返回当前状态并要求先 resume，过期交互不能转向恢复后的新请求。 */
   answerInteraction(
@@ -142,7 +133,7 @@ interface SessionService {
   subscribeEvents(session: SessionRef): EventSubscription | OperationError;
 
   /**
-   * 面向已绑定控制聊天的实时订阅，仅接受 sessionId 形式的 SessionRef。
+   * 面向已绑定控制聊天的实时订阅，两种 SessionRef 均解析到同一稳定身份。
    * 先在唯一 Broadcast 上登记实时订阅，再调用 RuntimeSession.pendingInteractions 读取当前在线运行的待答请求（原生不支持时按无候选继续转发实时流）。
    * 仅向该订阅补发原 session.interaction_requested 事件并按当前运行与交互 ID 去重；
    * 离线或不支持查询时继续转发实时流；Session 身份或 UID 变化时终止该订阅。

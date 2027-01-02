@@ -231,11 +231,20 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 			}
 			return s.store.listSessionWorkspace(ctx, limit, in.Role, in.Search, in.Cursor)
 		}
-		return s.store.listScoped(ctx, QueryRequest{
+		page, err := s.store.listScoped(ctx, QueryRequest{
 			Collection: kind, ThreadID: in.ThreadID, IssueID: in.IssueID, TicketID: in.TicketID, MessageID: in.MessageID,
 			updatedSince: in.UpdatedSince, issueCreatedAtFrom: in.IssueCreatedAtFrom,
 			Cursor: in.Cursor, Limit: limit, preview: in.Preview == "true", newest: in.Order == "newest", observerTrace: in.Trace == "true",
 		}, nil, nil)
+		if err == nil && kind == "session-bindings" {
+			for index, item := range page.Items {
+				page.Items[index], err = publicBindingJSON(item)
+				if err != nil {
+					return model.Page{}, err
+				}
+			}
+		}
+		return page, err
 	})
 }
 

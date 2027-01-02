@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -291,7 +290,6 @@ func (s *Server) reconcileSession(ctx context.Context, b sessionpkg.SessionBindi
 	if err := s.config.validateRetryTools(b, found.Spec); err != nil {
 		return err
 	}
-	ref = resource.SessionRef{SessionID: found.Status.SessionID}
 	switch found.Status.State {
 	case "offline", "unknown":
 		// The same authority may use the public resume path. Neither state
@@ -320,13 +318,13 @@ func (s *Server) reconcileSession(ctx context.Context, b sessionpkg.SessionBindi
 		return err
 	}
 	r.ResumedResource = found.Metadata.ResourceVersion
-	r.SessionID, r.SessionUID = found.Status.SessionID, found.Metadata.UID
+	r.SessionID, r.SessionUID = found.Status.NativeID, sessionpkg.StableSessionKey(found)
 	actual := observedBindingConfig(found)
 	r.ObservedConfig = &actual
 	return nil
 }
 
-func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b sessionpkg.SessionBinding) (resource.Session, error) {
+func resumeOriginalSession(ctx context.Context, c *coreMASS, ref resource.SessionRef, b sessionpkg.SessionBinding) (resource.Session, error) {
 	var resumed, found resource.Session
 	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !sessionpkg.BindingMatches(b, resumed) {
 		return found, model.Problem("failed_precondition", "massd could not resume the verified original Session")
@@ -352,7 +350,7 @@ func sessionOwnsClose(session resource.Session) bool {
 	return ownedOnlineSession(session) || session.Status.State == "closing" && session.Status.AppliedGeneration != 0
 }
 
-func closeOriginalSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, ref resource.SessionRef) (resource.Session, error) {
+func closeOriginalSession(ctx context.Context, c *coreMASS, b sessionpkg.SessionBinding, ref resource.SessionRef) (resource.Session, error) {
 	var closed resource.Session
 	if err := c.CloseSession(ctx, ref, &closed); err != nil || closed.Status.State != "offline" || !sessionpkg.BindingMatches(b, closed) {
 		return closed, model.Problem("failed_precondition", "massd did not confirm close of the original Session")
@@ -394,7 +392,6 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	if found.Status.State == "unknown" || found.Status.State == "opening" {
 		return model.Problem("failed_precondition", "massd cannot account for the original Session owner")
 	}
-	ref = resource.SessionRef{SessionID: found.Status.SessionID}
 	var targetRuntime resource.Runtime
 	if err := c.GetRuntime(ctx, b.RuntimeRef, &targetRuntime); err != nil {
 		return model.Problem("failed_precondition", "cannot verify the original Runtime type")
@@ -452,7 +449,7 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 		releaseVersion != "" && found.Metadata.ResourceVersion != releaseVersion {
 		return model.Problem("failed_precondition", "original Session identity was not verified offline after release")
 	}
-	r.SessionID, r.SessionUID = found.Status.SessionID, found.Metadata.UID
+	r.SessionID, r.SessionUID = found.Status.NativeID, sessionpkg.StableSessionKey(found)
 	actual := observedBindingConfig(found)
 	r.ObservedConfig = &actual
 	r.ClosedResource = found.Metadata.ResourceVersion
@@ -463,7 +460,7 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	return nil
 }
 
-func stopOwnedRuntime(ctx context.Context, c *client.Client, rt resource.Runtime) error {
+func stopOwnedRuntime(ctx context.Context, c *coreMASS, rt resource.Runtime) error {
 	if !localRuntimeConfig(rt) || rt.Status.AppliedGeneration == 0 || rt.Status.AppliedGeneration != rt.Metadata.Generation ||
 		(rt.Status.State != "running" && rt.Status.State != "stopping") {
 		return model.Problem("failed_precondition", "original local Runtime is not verified running or stopping")

@@ -56,8 +56,6 @@ type listingFactory struct{ provider agent.Core }
 
 func (listingFactory) Validate(runtime.Config) error { return nil }
 
-func (listingFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (factory listingFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return agentrelay.NewCore(factory.provider, agentrelay.Options{}), nil
 }

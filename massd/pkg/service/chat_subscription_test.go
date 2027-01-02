@@ -32,8 +32,6 @@ func (*chatTestDriver) ResumeSession(_ context.Context, id string, _ runtime.Add
 	return runtime.SessionInfo{SessionID: id, Source: events.NewSource()}, nil
 }
 
-func (*chatTestDriver) ValidateInitialInput(runtime.Input) error { return nil }
-
 func (*chatTestDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
 	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 }
@@ -112,7 +110,9 @@ func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
 	require.NoError(t, err)
 	defer other.Close()
 	require.Empty(t, other.TakeInitial())
-	require.Equal(t, []events.SessionEvent{duplicate}, sub.TakeInitial())
+	initial := duplicate
+	initial.Agent = &events.AgentOrigin{RuntimeName: "agent", SessionID: "one/same-name"}
+	require.Equal(t, []events.SessionEvent{initial}, sub.TakeInitial())
 	driver.setQuery(func(string, events.Source) ([]events.SessionEvent, bool, error) {
 		return chatTestNativeEvents("one/same-name", duplicate, fresh), true, nil
 	})
@@ -177,9 +177,10 @@ func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
 	require.NoError(t, err)
 	defer offline.Close()
 	require.Empty(t, offline.TakeInitial())
-	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
+	_, err = svc.ResumeSession(ctx, ref)
 	require.NoError(t, err)
-	require.Nil(t, resumed.PromptError)
+	_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+	require.NoError(t, err)
 	unblock()
 	select {
 	case completed := <-queried:
@@ -244,64 +245,6 @@ func readChatTestEvent(t *testing.T, ctx context.Context, sub *Subscription, wan
 	}
 }
 
-type chatLoadDriver struct {
-	*chatTestDriver
-	source events.Source
-}
-
-func (d *chatLoadDriver) Replay(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
-	route := events.StreamRoute{SessionID: id, Namespace: address.Namespace, SessionName: address.SessionName, Source: d.source}
-	if err := d.pipe.SendLoadControl(ctx, events.LoadControl{
-		StreamRoute: route, LoadID: loadID, Phase: "started", ResumedSession: &events.ResumedSession{SessionID: id},
-	}); err != nil {
-		return err
-	}
-	return d.pipe.SendLoadControl(ctx, events.LoadControl{
-		StreamRoute: route, LoadID: loadID, Phase: "native_completed", ResumedSession: &events.ResumedSession{SessionID: id},
-	})
-}
-
-func TestChatSubscriptionDeliversForCompletedLoad(t *testing.T) {
-	driver := &chatLoadDriver{
-		chatTestDriver: &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}},
-		source:         events.NewSource(),
-	}
-	svc, ctx := newProcessService(t, driver, nil)
-	loaded, err := svc.LoadSession(ctx, resource.SessionLoad{
-		Metadata: resource.Metadata{Namespace: "one", Name: "load-chat"}, RuntimeRef: "agent",
-		SessionID: "loaded-id", Cwd: t.TempDir(),
-	})
-	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: loaded.Session.Status.SessionID}
-	require.Eventually(t, func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		active := svc.runs["agent"].lanes[ref.SessionID]
-		return active != nil && active.load != nil && active.load.complete.Load()
-	}, 3*time.Second, time.Millisecond)
-
-	initial := chatTestRequest(t, loaded.Session, "initial", driver.source)
-	live := chatTestRequest(t, loaded.Session, "live", driver.source)
-	// Initially only one request exists. The other arrives through the Driver stream.
-	driver.setQuery(func(string, events.Source) ([]events.SessionEvent, bool, error) {
-		return chatTestNativeEvents(loaded.Session.Status.NativeID, initial), true, nil
-	})
-	sub, err := svc.SubscribeChatEvents(ref)
-	require.NoError(t, err)
-	defer sub.Close()
-	require.Equal(t, []events.SessionEvent{initial}, sub.TakeInitial())
-	delivered, err := sub.Deliver(initial)
-	require.NoError(t, err)
-	require.True(t, delivered)
-	driver.setQuery(func(string, events.Source) ([]events.SessionEvent, bool, error) {
-		return chatTestNativeEvents(loaded.Session.Status.NativeID, initial, live), true, nil
-	})
-	require.NoError(t, driver.pipe.Send(ctx, chatTestNativeEvents(loaded.Session.Status.NativeID, live)[0]))
-	delivered, err = sub.Deliver(readChatTestEvent(t, ctx, sub.Subscription, live))
-	require.NoError(t, err)
-	require.True(t, delivered)
-}
-
 func TestChatSubscriptionPassesLiveRequestsWithoutPendingDriver(t *testing.T) {
 	// Expose the base Driver interface only, without the optional query.
 	driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}}
@@ -346,6 +289,7 @@ func TestChatSubscriptionRejectsSessionIdentityChange(t *testing.T) {
 			if phase == "before delivery" {
 				require.NoError(t, err)
 				defer sub.Close()
+				request.Agent = &events.AgentOrigin{RuntimeName: "agent", SessionID: session.Status.NativeID}
 				require.Equal(t, []events.SessionEvent{request}, sub.TakeInitial())
 				changeUID()
 				var delivered bool
@@ -409,9 +353,10 @@ func TestChatSubscriptionDropsRequestsFromRunThatBecomesUnavailable(t *testing.T
 			require.False(t, delivered)
 			_, err = svc.CloseSession(ctx, ref)
 			require.NoError(t, err)
-			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{Prompt: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
+			_, err = svc.ResumeSession(ctx, ref)
 			require.NoError(t, err)
-			require.Nil(t, resumed.PromptError)
+			_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+			require.NoError(t, err)
 			svc.mu.Lock()
 			source := svc.runs["agent"].lanes[ref.SessionID].source
 			svc.mu.Unlock()

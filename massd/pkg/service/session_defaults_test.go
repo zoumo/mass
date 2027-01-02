@@ -89,8 +89,6 @@ type defaultsFactory struct{ driver *defaultsDriver }
 
 func (defaultsFactory) Validate(runtime.Config) error { return nil }
 
-func (defaultsFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f defaultsFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -342,27 +340,26 @@ func TestResumeCredentialRotation(t *testing.T) {
 		Recovery: serviceTestRecovery(t, svc),
 	})
 	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: original.Status.SessionID}
-	rotation := resource.CredentialRotation{
-		SessionUID: original.Metadata.UID, ResourceVersion: original.Metadata.ResourceVersion,
-		PreviousPath: path, Previous: old, Next: next,
+	ref := resource.SessionRef{Namespace: original.Metadata.Namespace, Name: original.Metadata.Name}
+	rotation := resource.CredentialRotationV7{
+		ResourceVersion: original.Metadata.ResourceVersion,
+		PreviousPath:    path, Previous: old, Next: next,
 	}
-	resume := func(r resource.CredentialRotation) error {
-		_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{CredentialRotation: &r})
+	resume := func(r resource.CredentialRotationV7) error {
+		_, err := svc.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{CredentialRotation: &r})
 		return err
 	}
 	require.NoError(t, os.Symlink(path, target))
 	require.Error(t, resume(rotation))
 	require.NoError(t, os.Remove(target))
 	require.NoError(t, os.WriteFile(target, []byte("AUTHORIZATION=example"), 0o600))
-	for _, mutate := range []func(*resource.CredentialRotation){
-		func(r *resource.CredentialRotation) { r.SessionUID = "another" },
-		func(r *resource.CredentialRotation) { r.ResourceVersion = "stale" },
-		func(r *resource.CredentialRotation) { r.Previous.ID = "another" },
-		func(r *resource.CredentialRotation) { r.PreviousPath = filepath.Join(dir, "other.env") },
-		func(r *resource.CredentialRotation) { r.Next.Generation = 1 },
-		func(r *resource.CredentialRotation) { r.Next.ID = old.ID },
-		func(r *resource.CredentialRotation) { r.Next.ID = "../other" },
+	for _, mutate := range []func(*resource.CredentialRotationV7){
+		func(r *resource.CredentialRotationV7) { r.ResourceVersion = "stale" },
+		func(r *resource.CredentialRotationV7) { r.Previous.ID = "another" },
+		func(r *resource.CredentialRotationV7) { r.PreviousPath = filepath.Join(dir, "other.env") },
+		func(r *resource.CredentialRotationV7) { r.Next.Generation = 1 },
+		func(r *resource.CredentialRotationV7) { r.Next.ID = old.ID },
+		func(r *resource.CredentialRotationV7) { r.Next.ID = "../other" },
 	} {
 		bad := rotation
 		mutate(&bad)
@@ -371,7 +368,7 @@ func TestResumeCredentialRotation(t *testing.T) {
 	before, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, original, before)
-	raceResume := func(owner, contender resource.SessionResume, openErr error) error {
+	raceResume := func(owner, contender resource.SessionResumeV7, openErr error) error {
 		t.Helper()
 		entered, release := make(chan struct{}), make(chan struct{})
 		unblock := sync.OnceFunc(func() { close(release) })
@@ -385,7 +382,7 @@ func TestResumeCredentialRotation(t *testing.T) {
 		driver.mu.Unlock()
 		done := make(chan error, 1)
 		go func() {
-			_, err := svc.ResumeSessionWithOptions(ctx, ref, owner)
+			_, err := svc.ResumeSessionV7(ctx, ref, owner)
 			done <- err
 		}()
 		select {
@@ -397,15 +394,15 @@ func TestResumeCredentialRotation(t *testing.T) {
 		}
 		wait, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
-		_, err := svc.ResumeSessionWithOptions(wait, ref, contender)
+		_, err := svc.ResumeSessionV7(wait, ref, contender)
 		var conflict *runtime.OperationError
 		require.ErrorAs(t, err, &conflict)
 		require.Equal(t, runtime.ResumeReasonOwnerConflict, conflict.Reason)
 		unblock()
 		return <-done
 	}
-	plain := resource.SessionResume{}
-	rotate := resource.SessionResume{CredentialRotation: &rotation}
+	plain := resource.SessionResumeV7{}
+	rotate := resource.SessionResumeV7{CredentialRotation: &rotation}
 	require.Error(t, raceResume(rotate, plain, runtime.ErrResourcesReleased))
 	failed, err := svc.GetSession(ref)
 	require.NoError(t, err)

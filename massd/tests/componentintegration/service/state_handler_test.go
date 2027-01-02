@@ -229,7 +229,7 @@ func TestFailedStateObservationContinuesWithoutReplayOrControl(t *testing.T) {
 
 func TestActiveStateConflictRechecksLatestIdentityVersionAndTerminalState(t *testing.T) {
 	for _, kind := range []string{"sqlite", "file"} {
-		for _, change := range []string{"spec", "closing", "offline", "identity"} {
+		for _, change := range []string{"spec", "closing", "offline", "binding"} {
 			t.Run(kind+"/"+change, func(t *testing.T) {
 				meta, err := backend.Open(t.TempDir(), metastore.Config{Backend: kind}, false)
 				require.NoError(t, err)
@@ -261,46 +261,33 @@ func TestActiveStateConflictRechecksLatestIdentityVersionAndTerminalState(t *tes
 					t.Fatal("state write not entered")
 				}
 				<-gate.reads // Original stale snapshot.
-				if change == "identity" {
-					original := r
-					require.NoError(t, meta.DeleteSession(ref, r.Metadata.ResourceVersion))
-					r.Metadata = resource.Metadata{Namespace: "one", Name: "demo"}
-					r.Status.SessionID = uuid.NewString()
-					r, err = meta.CreateSession(r)
-					require.NotEqual(t, ref.SessionID, r.Metadata.UID)
-					replacement := r
-					t.Cleanup(func() {
-						require.NoError(t, meta.DeleteSession(resource.SessionRef{SessionID: replacement.Status.SessionID}, replacement.Metadata.ResourceVersion))
-						original.Metadata = resource.Metadata{Namespace: original.Metadata.Namespace, Name: original.Metadata.Name}
-						_, err := meta.CreateSession(original)
-						require.NoError(t, err)
-					})
+				if change == "binding" {
+					r.Recovery.Previous = map[string]resource.SessionTarget{
+						r.Spec.RuntimeRef: {NativeID: r.Status.NativeID, RuntimeUID: r.Recovery.RuntimeUID, Spec: r.Spec.SessionSpec},
+					}
+					r.Recovery.Route++
+					r.Recovery.RuntimeUID = uuid.NewString()
+					r.Spec.RuntimeRef, r.Status.NativeID, r.Status.State = "switched", "replacement", "offline"
 				} else {
 					r.Spec.Cwd = "/new-spec"
 					if change != "spec" {
 						r.Status.State = events.SessionState(change)
 					}
-					r, err = meta.UpdateSession(r)
 				}
+				r, err = meta.UpdateSession(r)
 				require.NoError(t, err)
 				release()
-				if change == "identity" {
-					select {
-					case err := <-gate.writes:
-						require.EqualError(t, err, "session identities are immutable")
-					case <-time.After(time.Second):
-						t.Fatal("stale state write did not settle")
-					}
-					_, err = meta.GetSession(ref)
-					require.ErrorIs(t, err, store.ErrNotFound)
-					ref = resource.SessionRef{SessionID: r.Status.SessionID}
-				} else {
-					select {
-					case reread := <-gate.reads:
-						require.Equal(t, r.Metadata.ResourceVersion, reread.Metadata.ResourceVersion)
-					case <-time.After(time.Second):
-						t.Fatal("conditional conflict did not re-read")
-					}
+				select {
+				case err := <-gate.writes:
+					require.ErrorIs(t, err, store.ErrConflict)
+				case <-time.After(time.Second):
+					t.Fatal("stale state write did not settle")
+				}
+				select {
+				case reread := <-gate.reads:
+					require.Equal(t, r.Metadata.ResourceVersion, reread.Metadata.ResourceVersion)
+				case <-time.After(time.Second):
+					t.Fatal("conditional conflict did not re-read")
 				}
 				if change == "spec" {
 					require.Eventually(t, func() bool {

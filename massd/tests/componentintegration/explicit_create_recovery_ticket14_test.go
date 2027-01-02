@@ -33,7 +33,7 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
-func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T) {
+func TestTicket14ExplicitInputDurableReopenAndNativeImportNeverReplay(t *testing.T) {
 	bin := filepath.Join(root, "ticket14-recovery-peer")
 	linkFixture(t, bin, "ticket14-recovery-peer")
 	binary, err := os.ReadFile(bin)
@@ -104,13 +104,6 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 				return runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
 			}
 			resumeWithInput := func(svc *service.Service, text string) error {
-				if kind == "claude" {
-					resumed, err := svc.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{Prompt: new(input(text))})
-					if err == nil {
-						require.Nil(t, resumed.PromptError)
-					}
-					return err
-				}
 				if _, err := svc.ResumeSession(fixture.Context(t), ref); err != nil {
 					return err
 				}
@@ -120,14 +113,15 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			data := t.TempDir()
 			svc, closeFirst := open(data, true)
 			firstInput := input("first explicit input")
-			created, err := svc.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{Metadata: resource.Metadata{Namespace: "default", Name: "first"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}, InitialInput: &firstInput})
+			created, err := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "first"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}})
 			require.NoError(t, err)
 			id, nativeID = created.Status.SessionID, created.Status.NativeID
 			require.NotEqual(t, id, nativeID)
 			ref = resource.SessionRef{SessionID: id}
 			_, err = uuid.Parse(id)
 			require.NoError(t, err)
-			require.NotNil(t, created.InitialInputReceipt)
+			_, err = svc.SendPrompt(fixture.Context(t), ref, firstInput)
+			require.NoError(t, err)
 			first := waitHistory(svc, 1)
 			require.Equal(t, events.Text("first explicit input"), first.Events[0].Payload().(events.AgentMessage).Content[0])
 			_, err = svc.CloseSession(fixture.Context(t), ref)
@@ -155,28 +149,26 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			// Import the history actually written by those three native inputs into
 			// a fresh MASS authority; no preset transcript or metadata-only proof.
 			loaded, closeLoaded := open(t.TempDir(), true)
-			accepted, err := loaded.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "default", Name: "imported"}, RuntimeRef: "agent", Cwd: work, SessionID: nativeID})
+			importedSession, err := loaded.ImportSession(fixture.Context(t), resource.Metadata{Namespace: "default", Name: "imported"},
+				resource.SessionSpec{RuntimeRef: "agent", Cwd: work}, nativeID)
 			require.NoError(t, err)
-			require.Equal(t, nativeID, accepted.Session.Status.NativeID)
-			require.NotEqual(t, id, accepted.Session.Status.SessionID)
-			ref = resource.SessionRef{SessionID: accepted.Session.Status.SessionID}
-			var state resource.Session
-			require.Eventually(t, func() bool {
-				state, err = loaded.GetSession(ref)
-				return err == nil && (state.Status.HistoryLoad.Phase == "completed" || state.Status.HistoryLoad.Phase == "failed")
-			}, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, "completed", state.Status.HistoryLoad.Phase, "%+v", state.Status.HistoryLoad)
-			require.True(t, state.Status.HistoryLoad.DeliveryCompleted)
-			imported := awaitServiceHistory(t, loaded, ref, state.Status.HistoryLoad.LastCommittedEventID)
+			require.Equal(t, nativeID, importedSession.Status.NativeID)
+			require.NotEqual(t, id, importedSession.Status.SessionID)
+			require.EqualValues(t, "offline", importedSession.Status.State)
+			ref = resource.SessionRef{SessionID: importedSession.Status.SessionID}
+			imported, err := loaded.ListHistoryEvents(ref, store.HistoryQuery{})
+			require.NoError(t, err)
 			require.Len(t, imported.Events, 6)
 			for i, text := range []string{"first explicit input", "after close resume", "after durable restart"} {
 				require.Equal(t, events.Text(text), imported.Events[2*i].Payload().(agent.DialogueUser).Content[0])
 				require.Equal(t, events.Text(text), imported.Events[2*i+1].Payload().(events.AgentMessage).Content[0])
 			}
-			_, err = loaded.SendPrompt(fixture.Context(t), ref, input("after native load"))
+			_, err = loaded.ResumeSession(fixture.Context(t), ref)
+			require.NoError(t, err)
+			_, err = loaded.SendPrompt(fixture.Context(t), ref, input("after native import"))
 			require.NoError(t, err)
 			continued := waitHistory(loaded, 4)
-			require.Equal(t, events.Text("after native load"), continued.Events[3].Payload().(events.AgentMessage).Content[0])
+			require.Equal(t, events.Text("after native import"), continued.Events[3].Payload().(events.AgentMessage).Content[0])
 			_, err = loaded.CloseSession(fixture.Context(t), ref)
 			require.NoError(t, err)
 			closeLoaded()
@@ -205,7 +197,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 					texts = append(texts, call.Params["text"].(string))
 				}
 			}
-			require.Equal(t, []string{"first explicit input", "after close resume", "after durable restart", "after native load"}, texts, "no close/resume/restart/load may resubmit creation input")
+			require.Equal(t, []string{"first explicit input", "after close resume", "after durable restart", "after native import"}, texts, "no close/resume/restart/load may resubmit creation input")
 			if kind == "codex" {
 				require.Equal(t, 1, starts)
 				require.Equal(t, 3, resumes)

@@ -77,7 +77,17 @@ func (s *Service) UnarchiveSession(ref resource.SessionRef) (resource.Session, e
 		return r, err
 	}
 	defer unlock()
-	return s.commitArchive(context.Background(), resource.SessionRef{SessionID: r.Status.SessionID}, false)
+	fixed := resource.SessionRef{SessionID: r.Status.SessionID}
+	if ref.NativeID != "" {
+		current, err := s.readSession(fixed)
+		if err != nil {
+			return current, err
+		}
+		if !sameSessionRoute(r, current) {
+			return current, runtime.FailedPrecondition("Session target changed before unarchive")
+		}
+	}
+	return s.commitArchive(context.Background(), fixed, false)
 }
 
 func (s *Service) commitArchive(ctx context.Context, ref resource.SessionRef, archived bool) (resource.Session, error) {

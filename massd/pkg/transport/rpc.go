@@ -360,7 +360,7 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		return
 	}
 	if req.Method == "session/subscribe" {
-		ref, pending, err := decodeSubscribeParams(req.Params)
+		ref, pending, err := decodeSubscribeV7Params(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)
 			return
@@ -376,7 +376,7 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		return
 	}
 	if req.Method == "session/unsubscribe" {
-		subscriptionID, err := decodeSubscriptionID(req.Params)
+		subscriptionID, err := decodeSubscriptionV7ID(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)
 			return
@@ -384,9 +384,9 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		dispatch(func() { c.dispatchUnsubscribe(ctx, conn, req, subscriptionID) })
 		return
 	}
-	call, known, paramsErr := c.prepareRuntimeCall(req.Method, req.Params)
+	call, known, paramsErr := c.prepareRuntimeV7Call(req.Method, req.Params)
 	if !known {
-		call, known, paramsErr = c.prepareSessionCall(req.Method, req.Params)
+		call, known, paramsErr = c.prepareSessionV7Call(req.Method, req.Params)
 	}
 	if !known {
 		reply(rpcErrorResponse(req.ID, rpc2.CodeMethodNotFound, "Method not found", ""), false)
@@ -402,7 +402,7 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 // Keep control operations available when ordinary calls are waiting for them.
 func isControlRPC(method string) bool {
 	switch method {
-	case "session/unsubscribe", "session/cancel", "session/cancelLoad", "session/answer", "session/close", "runtime/stop":
+	case "session/unsubscribe", "session/cancel", "session/answer", "session/close", "runtime/stop":
 		return true
 	default:
 		return false
@@ -534,7 +534,7 @@ func decodeInitialize(raw *json.RawMessage) (*rpcwire.InitializeParams, bool) {
 		return nil, false
 	}
 	var params rpcwire.InitializeParams
-	if rpcwire.DecodeStrict(data, &params) != nil || params.ProtocolVersion == "" {
+	if rpcwire.DecodeFixed(data, &params) != nil || params.ProtocolVersion == "" {
 		return nil, false
 	}
 	if clientInfo, present := fields["clientInfo"]; present {
@@ -542,7 +542,7 @@ func decodeInitialize(raw *json.RawMessage) (*rpcwire.InitializeParams, bool) {
 			return nil, false
 		}
 		var info rpcwire.PeerInfo
-		if rpcwire.DecodeStrict(clientInfo, &info) != nil || info.Name == "" || info.Version == "" {
+		if rpcwire.DecodeFixed(clientInfo, &info) != nil || info.Name == "" || info.Version == "" {
 			return nil, false
 		}
 		params.ClientInfo = &info

@@ -31,7 +31,7 @@ func (a *liveConfigAPI) SetSessionConfig(_ context.Context, _ resource.SessionRe
 		Session: resource.Session{
 			Metadata: resource.Metadata{Namespace: "one", Name: "name"},
 			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
-			Status:   resource.SessionStatus{SessionID: "native", State: events.Idle},
+			Status:   resource.SessionStatus{NativeID: "native", State: events.Idle},
 		},
 		Receipt: runtime.ConfigReceipt{
 			Change:      change,
@@ -81,7 +81,7 @@ func TestLiveSessionConfigurationRPCValidation(t *testing.T) {
 	for i, tc := range cases {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
 			id := fmt.Sprintf("invalid-%d", i)
-			sendCall(t, conn, id, "session/setConfig", fmt.Sprintf(`{"session":{"sessionId":"native"},"change":%s}`, tc.change))
+			sendCall(t, conn, id, "session/setConfig", fmt.Sprintf(`{"sessionRef":{"sessionId":"native"},"change":%s}`, tc.change))
 			response := readRPC(t, conn)
 			require.NotNil(t, response.Error)
 			require.Equal(t, tc.code, response.Error.Code)
@@ -97,7 +97,7 @@ func TestLiveSessionConfigurationRPCValidation(t *testing.T) {
 	invalidUTF8 := dialRPC(t, server, nil)
 	sendText(t, invalidUTF8, initializeMessage(`"init-invalid-utf8"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, invalidUTF8).Error)
-	sendText(t, invalidUTF8, `{"jsonrpc":"2.0","id":"invalid-utf8","method":"session/setConfig","params":{"session":{"sessionId":"native"},"change":{"id":"model","value":"`+string([]byte{0xff})+`"}}}`)
+	sendText(t, invalidUTF8, `{"jsonrpc":"2.0","id":"invalid-utf8","method":"session/setConfig","params":{"sessionRef":{"sessionId":"native"},"change":{"id":"model","value":"`+string([]byte{0xff})+`"}}}`)
 	_, _, err := invalidUTF8.ReadMessage()
 	var closeErr *websocket.CloseError
 	require.ErrorAs(t, err, &closeErr)
@@ -115,7 +115,7 @@ func TestLiveSessionConfigurationRPCWireReceipt(t *testing.T) {
 		sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 		require.Nil(t, readRPC(t, conn).Error)
 		sendCall(t, conn, "set", "session/setConfig", fmt.Sprintf(`{
-			"session":%s,
+			"sessionRef":%s,
 			"change":{"id":"model","value":" Native Model "}
 		}`, session))
 		response := readRPC(t, conn)
@@ -126,14 +126,14 @@ func TestLiveSessionConfigurationRPCWireReceipt(t *testing.T) {
 		require.NoError(t, json.Unmarshal(response.Result, &wire))
 		require.JSONEq(t, `{
 			"change":{"id":"model","value":" Native Model "},
-			"acceptance":{"sent":true,"nativeAccepted":false},
+			"evidence":{"sent":"yes","accepted":"no"},
 			"persistence":"not_attempted"
 		}`, string(wire.Receipt))
 		require.NotContains(t, string(wire.Receipt), `"ID"`)
 		require.NotContains(t, string(wire.Receipt), `"NativeAccepted"`)
-		var updated resource.ConfigUpdated
+		var updated rpcwire.ConfigUpdatedV7
 		require.NoError(t, json.Unmarshal(response.Result, &updated))
-		require.Equal(t, "native", updated.Session.Status.SessionID)
+		require.Equal(t, "native", updated.Session.Status.Agent.SessionID)
 		require.Equal(t, "model", string(updated.Receipt.Change.ID))
 		require.Equal(t, " Native Model ", updated.Receipt.Change.Value)
 		require.Equal(t, runtime.ConfigPersistenceNotAttempted, updated.Receipt.Persistence)
@@ -148,7 +148,7 @@ func TestLiveSessionConfigurationRPCErrorReceipt(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	sendCall(t, conn, "set", "session/setConfig", `{
-		"session":{"sessionId":"native"},
+		"sessionRef":{"sessionId":"native"},
 		"change":{"id":"effort","value":"high"}
 	}`)
 	response := readRPC(t, conn)
@@ -160,7 +160,7 @@ func TestLiveSessionConfigurationRPCErrorReceipt(t *testing.T) {
 	require.NoError(t, json.Unmarshal(response.Error.Data, &data))
 	require.JSONEq(t, `{
 		"change":{"id":"effort","value":"high"},
-		"acceptance":{"sent":true,"nativeAccepted":false},
+		"evidence":{"sent":"yes","accepted":"no"},
 		"persistence":"not_attempted"
 	}`, string(data.Receipt))
 }
@@ -189,7 +189,7 @@ func TestRemovedSessionMetadataMethodsAreMethodNotFound(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	for i, method := range []string{"session.patchAnnotations", "session.update"} {
-		sendCall(t, conn, fmt.Sprintf("removed-%d", i), method, `{"session":{"sessionId":"native"},"annotations":{"note":"x"}}`)
+		sendCall(t, conn, fmt.Sprintf("removed-%d", i), method, `{"sessionRef":{"sessionId":"native"},"annotations":{"note":"x"}}`)
 		response := readRPC(t, conn)
 		require.NotNil(t, response.Error)
 		require.Equal(t, int64(-32601), response.Error.Code, method)

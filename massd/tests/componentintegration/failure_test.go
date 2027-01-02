@@ -633,12 +633,10 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 	data, err = json.Marshal(scenario)
 	s.Require().NoError(err)
 	s.Require().NoError(os.WriteFile(path, data, 0o600))
-	resumed, err := s.svc.ResumeSessionWithOptions(fixture.Context(s.T()), ref, resource.SessionResume{})
+	resumed, err := s.svc.ResumeSession(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)
 	s.Equal(ref.SessionID, resumed.Status.SessionID)
 	s.Equal(original.Metadata.UID, resumed.Metadata.UID)
-	s.Nil(resumed.PromptReceipt)
-	s.Nil(resumed.PromptError)
 
 	_, err = s.svc.CloseSession(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)
@@ -891,7 +889,7 @@ func dialSubscriptionOverflow(t *testing.T, server *httptest.Server, ref resourc
 		"jsonrpc": "2.0",
 		"id":      "subscribe",
 		"method":  "session/subscribe",
-		"params":  map[string]any{"session": ref},
+		"params":  map[string]any{"sessionRef": fixture.RefV7(ref)},
 	}))
 	frame := readSubscriptionOverflowFrame(t, conn)
 	var result struct {
@@ -949,13 +947,13 @@ func (s *failureSuite) TestSubscriptionOverflowIsExplicit() {
 	defer handler.Shutdown()
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	conn, subscriptionID := dialSubscriptionOverflow(s.T(), server, ref)
+	conn, subscriptionID := dialSubscriptionOverflow(s.T(), server, resource.SessionRef{NativeID: session.Status.NativeID})
 
 	first := readSubscriptionOverflowFrame(s.T(), conn)
 	s.Equal("session/event", first.Method)
 	var firstParams struct {
-		SubscriptionID string              `json:"subscriptionId"`
-		Event          events.SessionEvent `json:"event"`
+		SubscriptionID string                `json:"subscriptionId"`
+		Event          rpcwire.ObservedEvent `json:"event"`
 	}
 	s.Require().NoError(json.Unmarshal(first.Params, &firstParams))
 	s.Equal(subscriptionID, firstParams.SubscriptionID)

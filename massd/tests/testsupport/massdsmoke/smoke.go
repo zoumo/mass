@@ -14,6 +14,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -46,27 +47,27 @@ type Stage struct {
 
 // Report records the outcomes and cleanup for a candidate smoke run.
 type Report struct {
-	Status           string                `json:"status"`
-	Mode             string                `json:"mode"`
-	Provider         string                `json:"provider"`
-	Candidate        string                `json:"candidate"`
-	CandidateSHA256  string                `json:"candidateSHA256,omitempty"`
-	CLI              string                `json:"cli"`
-	CLIVersion       string                `json:"cliVersion,omitempty"`
-	RequestedModel   string                `json:"requestedModel,omitempty"`
-	ObservedModel    string                `json:"observedModel,omitempty"`
-	Platform         string                `json:"platform"`
-	Timeout          string                `json:"timeout"`
-	Authentication   string                `json:"authentication,omitempty"`
-	Blockers         []string              `json:"blockers,omitempty"`
-	Stages           map[string]Stage      `json:"stages"`
-	Input            *runtime.InputReceipt `json:"input,omitempty"`
-	AssistantEventID string                `json:"assistantEventId,omitempty"`
-	DaemonCleanup    *daemon.Cleanup       `json:"daemonCleanup,omitempty"`
-	RuntimeStopped   bool                  `json:"runtimeStopped"`
-	NativeProcesses  int                   `json:"nativeProcesses"`
-	NativeGroupsGone bool                  `json:"nativeGroupsGone"`
-	WorkspaceRemoved bool                  `json:"workspaceRemoved"`
+	Status           string                 `json:"status"`
+	Mode             string                 `json:"mode"`
+	Provider         string                 `json:"provider"`
+	Candidate        string                 `json:"candidate"`
+	CandidateSHA256  string                 `json:"candidateSHA256,omitempty"`
+	CLI              string                 `json:"cli"`
+	CLIVersion       string                 `json:"cliVersion,omitempty"`
+	RequestedModel   string                 `json:"requestedModel,omitempty"`
+	ObservedModel    string                 `json:"observedModel,omitempty"`
+	Platform         string                 `json:"platform"`
+	Timeout          string                 `json:"timeout"`
+	Authentication   string                 `json:"authentication,omitempty"`
+	Blockers         []string               `json:"blockers,omitempty"`
+	Stages           map[string]Stage       `json:"stages"`
+	Input            *rpcwire.PromptReceipt `json:"input,omitempty"`
+	AssistantEventID string                 `json:"assistantEventId,omitempty"`
+	DaemonCleanup    *daemon.Cleanup        `json:"daemonCleanup,omitempty"`
+	RuntimeStopped   bool                   `json:"runtimeStopped"`
+	NativeProcesses  int                    `json:"nativeProcesses"`
+	NativeGroupsGone bool                   `json:"nativeGroupsGone"`
+	WorkspaceRemoved bool                   `json:"workspaceRemoved"`
 }
 
 // Run checks a candidate with the selected CLI. Controlled mode uses a test peer.
@@ -180,18 +181,17 @@ func Run(parent context.Context, opts Options, controlled bool) (result Report) 
 }
 
 func (r *Report) runTurn(ctx context.Context, api *client.Client, workingDir, model string) {
-	var session resource.Session
-	err := api.CreateSession(ctx, resource.Session{
+	session, err := api.CreateSessionV7(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "smoke", Name: "one-turn"},
 		Spec: resource.SessionSpec{RuntimeRef: runtimeName, SessionSpec: runtime.SessionSpec{
 			Cwd: workingDir, Config: &runtime.InitialSessionConfig{Model: model},
 		}},
-	}, &session)
-	if err != nil || session.Status.SessionID == "" {
+	})
+	if err != nil || session.Status.Agent.SessionID == "" {
 		r.set("session", failed, detail(err, "session creation did not return an identity"))
 		return
 	}
-	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	ref := resource.SessionRef{Namespace: session.Metadata.Namespace, Name: session.Metadata.Name}
 	observer, err := api.Subscribe(ctx, ref)
 	if err != nil {
 		r.set("session", failed, detail(err, "event subscription failed"))
@@ -200,15 +200,14 @@ func (r *Report) runTurn(ctx context.Context, api *client.Client, workingDir, mo
 	defer observer.Close()
 	r.set("session", passed, "")
 
-	var receipt runtime.InputReceipt
-	err = api.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text(prompt)}}).WithID(), &receipt)
+	receipt, err := api.SendPromptFromSessionV7(ctx, session, (runtime.PromptInput{Content: []events.ContentBlock{events.Text(prompt)}}).WithID())
 	if err != nil {
-		r.set("admission", failed, detail(err, "session.input failed"))
+		r.set("admission", failed, detail(err, "session/prompt failed"))
 		return
 	}
 	r.Input = &receipt
 	if !inputAccepted(receipt, r.Provider) {
-		r.set("admission", failed, "session.input did not confirm submission")
+		r.set("admission", failed, "session/prompt did not confirm submission")
 		return
 	}
 	r.set("admission", passed, "")
@@ -216,7 +215,7 @@ func (r *Report) runTurn(ctx context.Context, api *client.Client, workingDir, mo
 		r.set("completion", failed, detail(err, "subscription did not confirm completion"))
 		return
 	}
-	if err := api.GetSession(ctx, ref, &session); err != nil || session.Status.State != events.Idle {
+	if current, err := api.GetSessionV7(ctx, ref); err != nil || current.Status.State != events.Idle || current.Status.Agent != session.Status.Agent {
 		r.set("completion", failed, detail(err, "session/get did not confirm idle"))
 		return
 	}
@@ -228,16 +227,9 @@ func (r *Report) runTurn(ctx context.Context, api *client.Client, workingDir, mo
 	r.set("history", passed, "")
 }
 
-func inputAccepted(receipt runtime.InputReceipt, provider string) bool {
-	if receipt.Submission == "" || receipt.Acceptance.Sent == nil || !*receipt.Acceptance.Sent {
-		return false
-	}
-	switch receipt.Result {
-	case agent.InputApplied:
-		return provider != "codex" || receipt.Acceptance.NativeAccepted != nil && *receipt.Acceptance.NativeAccepted
-	default:
-		return false
-	}
+func inputAccepted(receipt rpcwire.PromptReceipt, provider string) bool {
+	return receipt.Submission != "" && receipt.Evidence.Sent == rpcwire.EvidenceYes &&
+		(provider != "codex" || receipt.Evidence.Accepted == rpcwire.EvidenceYes)
 }
 
 func (r *Report) observeCompletion(ctx context.Context, observation *client.Subscription, ref resource.SessionRef) error {
@@ -247,7 +239,7 @@ func (r *Report) observeCompletion(ctx context.Context, observation *client.Subs
 		if err != nil {
 			return err
 		}
-		if event.SessionID != ref.SessionID {
+		if event.Namespace != ref.Namespace || event.SessionName != ref.Name {
 			return errors.New("subscription returned a different session")
 		}
 		switch payload := event.Payload().(type) {
@@ -303,8 +295,8 @@ func readHistory(ctx context.Context, api *client.Client, ref resource.SessionRe
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		var page store.HistoryPage
-		if err := api.History(ctx, ref, query, &page); err != nil {
+		page, err := api.HistoryV7(ctx, ref, query)
+		if err != nil {
 			return err
 		}
 		for _, event := range page.Events {

@@ -10,10 +10,10 @@ import (
 
 // Only explicit HTTP Authorization references in the original credential
 // group participate. Runtime defaults and all other headers remain independent.
-func rotatedCredentialServers(session resource.Session, rotation resource.CredentialRotation) (*[]runtime.MCPServer, error) {
+func rotatedCredentialServers(session resource.Session, rotation resource.CredentialRotationV7) (*[]runtime.MCPServer, error) {
 	meta := session.Metadata
 	previous, next := rotation.Previous, rotation.Next
-	if session.Status.State != "offline" || meta.UID == "" || meta.UID != rotation.SessionUID ||
+	if session.Status.State != "offline" || meta.UID == "" ||
 		meta.ResourceVersion == "" || meta.ResourceVersion != rotation.ResourceVersion || session.Spec.MCPServers == nil {
 		return nil, resumeOwnerConflict()
 	}

@@ -1,5 +1,37 @@
 # 设计知识包更新记录
 
+## 2027-01-02
+
+- [TypeSpec v0.3.69](typespec/README.md)：[Prompt](bindings/jsonrpc.md#v7-独立-prompt) 只接受普通输入；前置条件仅含原生 `sessionId`，去重限当前进程的有界近期记录。旧账本只读，不恢复去重；保留历史与三态回执，不改变方法集。
+- [同步导入](modules/service/import.md#原生读取)持久保存用户来源；Claude 回放、摘要及其他非原话标记优先于人工来源标签，旧无分类的用户正文仍可查但不进入交接首问。
+- [同步导入](modules/service/import.md#原生读取)持久保存助手来源；交接首问只引用来源已证实为主线的导入助手正文，不改变实时历史规则。
+- [Core 批次结算](modules/service/session.md#输入身份与证据)：匹配的成功 Prompt 响应可证明写出，不由此推断接纳。自动恢复复用原 Prompt ID；经 Operator 授权的重新派发使用新 ID。不变更 MASS wire 或持久格式。
+- [TypeSpec v0.3.68](typespec/README.md)：[标题配置回执](modules/runtime/session-config.md#接受证据与失败)在 Runtime 合同中保留可归属本次请求的完整写出或匹配响应；标题拒绝与接纳未知仍分别报告，不改变 v7 wire 形状。
+- [TypeSpec v0.3.67](typespec/README.md)：移除 Runtime 异步加载的打开参数、内部控制事件及取消方法。原生历史继续使用[只读同步导入](modules/service/import.md)；保留[旧快照与 WAL 解码](modules/service/load.md)，不恢复旧加载，不变更 v7 方法集或存储格式。
+- [TypeSpec v0.3.66](typespec/README.md)：移除 Runtime 的生命周期输入校验接口及 Go 组合首问入口，创建与恢复不校验或提交 Prompt。保留独立 Prompt 回执、凭据轮换和旧输入账本读取；不改变 v7 wire 或存储格式。
+- [Core HTTP 投影](bindings/jsonrpc.md#v7-列表历史与订阅)：观察事件以结构化 `sessionRef` 表示稳定身份，保留原始 Agent 来源且不回填。Core 和 Web 保留 Prompt、Cancel、Answer 错误中的已有三态回执。不变更 MASS wire 或握手。
+
+## 2027-01-01
+
+- [TypeSpec v0.3.65](typespec/README.md)：MASS 应用 [JSON-RPC](bindings/jsonrpc.md) 切换至 v7，只提供 26 个请求和 2 个通知；无旧版参数分流。原生历史使用同步导入；SQLite 旧身份格式通过显式离线迁移。
+- [TypeSpec v0.3.64](typespec/README.md)：删除输入证据查询。Core 和 Web [独立恢复与派发](bindings/jsonrpc.md#v7-独立-prompt)，保留可用的原 Prompt ID，校验稳定名称和原生目标；不将缺失或未知回执判为成功。握手仍留待统一切换。
+
+- [TypeSpec v0.3.63](typespec/README.md)：[v7 同步导入](bindings/jsonrpc.md#v7-同步导入)先占用名称及原生 ID，只读核对来源，历史可查询后发布离线 Session；失败按未完成 UID 回收。显式恢复按原生记录和事件去除重叠；不改变 v6 握手或持久格式。
+
+- [TypeSpec v0.3.62](typespec/README.md)：[v7 交接](bindings/jsonrpc.md#v7-交接)每次新建且零发送，含同 Runtime；原子更新原生寻址，待释放旧端仍防双控。首个合格独立 Prompt 默认携带可转交背景。无新表，不改变 v6 握手。
+
+- [TypeSpec v0.3.61](typespec/README.md)：[v7 Session 操作回执](bindings/jsonrpc.md#v7-session-操作回执)覆盖 inject、answer、cancel 和 setConfig。统一三态发送与接纳证据，业务错误保留已知回执；取消控制与工作结束、配置接纳与持久化分别报告。不改变 v6 握手或持久格式。
+
+- [TypeSpec v0.3.60](typespec/README.md)：[v7 创建与恢复](bindings/jsonrpc.md#v7-创建与恢复)只返回 Session，不接收首问。凭据轮换按永久名称和资源版本保护，不暴露 UID。需要发问的 Go 与 massctl 调用方从同一就绪快照构造独立 Prompt 前置条件。不改变 v6 握手。
+
+- [TypeSpec v0.3.59](typespec/README.md)：[v7 列表、历史与订阅](bindings/jsonrpc.md#v7-列表历史与订阅)统一顶层分页，导入占位不参与可见分页；历史游标和通知无内部 Session UID，双引用订阅绑定稳定名称身份，事件保留产生时的 Agent 来源。
+
+- [TypeSpec v0.3.58](typespec/README.md)：[v7 独立 Prompt](bindings/jsonrpc.md#v7-独立-prompt) 使用扁平参数和可选双目标前置条件。复用私有输入账本，以内部 Session 身份和 prompt ID 去重；三态发送与接纳证据进入成功或错误回执，不提供证据查询。不改变 v6 握手或数据库结构。
+
+- [TypeSpec v0.3.57](typespec/README.md)：[v7 Session 身份](bindings/jsonrpc.md#v7-session-身份)使用永久名称或当前原生 ID 寻址，UID 保留在内部。[SQLite 权威格式 6](bindings/storage.md#元数据提交与读取)从旧 payload 的原生 ID 回填可空列并加入唯一索引；失败的导入占位可以回收，已确认释放的旧目标只保留历史归属。v7 Runtime 和 Session 引用复用同一个 `RuntimeRef`。
+
+- [TypeSpec v0.3.56](typespec/README.md)：定义 [v7 Runtime 请求绑定](bindings/jsonrpc.md#v7-runtime-绑定)。创建参数展开为 metadata、spec，单 Runtime 操作使用 `{name}`，固定键精确匹配，重复键在派发前拒绝。此合同尚未启用，不改变 v6 握手、方法集或持久格式。
+
 ## 2026-12-31
 
 - [JSON-RPC 绑定](bindings/jsonrpc.md#基础规则)区分顶层操作错误与结果中的子操作错误；明确恢复和交接拒绝显式非法的 `prompt.inputId`。沿用 v6 和既有 TypeSpec 输入声明。
@@ -24,7 +56,7 @@
 
 ## 2026-12-26
 
-- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 v4 可选扩展 `runtime/listModels`（见[现行合同](bindings/jsonrpc.md#v6-可选扩展)），不改变当时的 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
+- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 v4 可选扩展 `runtime/listModels`（见[模型目录](bindings/jsonrpc.md#v7-runtime-绑定)），不改变当时的 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
 
 ## 2026-12-25
 

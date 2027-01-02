@@ -29,7 +29,7 @@ func drainSession(stream events.Stream) {
 	}
 }
 
-func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
+func TestClaudeProviderZeroInputResumeAndIndependentPrompt(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude-provider-peer")
 	linkFixture(t, bin, "claude-load-peer")
 	work, err := filepath.EvalSymlinks(t.TempDir())
@@ -84,7 +84,6 @@ func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 	active = resumed.SessionID
 	require.NoError(t, err)
 	require.Equal(t, opened.SessionID, resumed.SessionID)
-	require.Nil(t, resumed.InitialInputReceipt)
 	require.NoError(t, session.Close(fixture.Context(t)))
 	active = ""
 	data, err := os.ReadFile(evidence)
@@ -106,7 +105,6 @@ func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 	active = resumed.SessionID
 	require.NoError(t, err)
 	require.Equal(t, opened.SessionID, active)
-	require.Nil(t, resumed.InitialInputReceipt)
 	receipt, err := session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
 	require.NoError(t, err)
 	require.EqualValues(t, "applied", receipt.Result)

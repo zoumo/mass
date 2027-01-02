@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -122,12 +123,14 @@ func testTicket05NativeProviderIsolation(t *testing.T, mixed bool) {
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
 			refs := map[string]resource.SessionRef{}
+			wireRefs := map[string]resource.SessionRef{}
 			for _, name := range []string{"healthy", "damaged"} {
 				work := filepath.Join(ownedRoot, name)
 				require.NoError(t, os.Mkdir(work, 0o700))
 				r, e := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work, DisableNativeEvents: !mixed}}})
 				require.NoError(t, e)
 				refs[name] = resource.SessionRef{SessionID: r.Status.SessionID}
+				wireRefs[name] = resource.SessionRef{NativeID: r.Status.NativeID}
 			}
 			gate.id = refs["damaged"].SessionID
 			expectProcesses = true
@@ -139,7 +142,7 @@ func testTicket05NativeProviderIsolation(t *testing.T, mixed bool) {
 			c := fixture.NewRPCClient(t, server.URL, "synthetic")
 			observation, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			watch, err := c.Subscribe(observation, refs["healthy"])
+			watch, err := c.Subscribe(observation, wireRefs["healthy"])
 			require.NoError(t, err)
 			defer watch.Close()
 			var slowWatch *service.Subscription
@@ -157,8 +160,8 @@ func testTicket05NativeProviderIsolation(t *testing.T, mixed bool) {
 					slowStream <- got
 				}()
 			}
-			input := runtime.Input{Content: []events.ContentBlock{events.Text("synthetic")}}
-			require.NoError(t, c.SendPrompt(observation, refs["damaged"], input.WithID(), nil))
+			input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("synthetic")}}
+			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(observation, wireRefs["damaged"], input.WithID(), nil)))
 			select {
 			case <-gate.entered:
 			case <-observation.Done():
@@ -166,15 +169,15 @@ func testTicket05NativeProviderIsolation(t *testing.T, mixed bool) {
 			}
 			if !mixed {
 				require.Eventually(t, func() bool {
-					var r resource.Session
-					return c.GetSession(observation, refs["damaged"], &r) == nil && r.Status.State == "closing"
+					var r rpcwire.SessionV7
+					return fixture.SaveResult(&r)(c.GetSessionV7(observation, wireRefs["damaged"])) == nil && r.Status.State == "closing"
 				}, 3*time.Second, 10*time.Millisecond)
 				if os.Getenv("MASS_REVIEW_OVERLOAD_FAIL") == kind {
 					t.Fatal("injected failure after saturation before gate release")
 				}
-				requireOverloadOrResumeRequired(t, c.SendPrompt(observation, refs["damaged"], input.WithID(), nil))
+				requireOverloadOrResumeRequired(t, fixture.DiscardResult(c.SendPromptV7(observation, wireRefs["damaged"], input.WithID(), nil)))
 			}
-			require.NoError(t, c.SendPrompt(observation, refs["healthy"], input.WithID(), nil))
+			require.NoError(t, fixture.DiscardResult(c.SendPromptV7(observation, wireRefs["healthy"], input.WithID(), nil)))
 			var healthyID string
 			nativeMarker := []byte("synthetic pressure")
 			if kind == "claude" {
@@ -197,30 +200,30 @@ func testTicket05NativeProviderIsolation(t *testing.T, mixed bool) {
 			}
 			var healthy store.HistoryPage
 			require.Eventually(t, func() bool {
-				return c.History(observation, refs["healthy"], store.HistoryQuery{Types: []string{"agent.message"}}, &healthy) == nil && len(healthy.Events) == 1
+				return fixture.SaveResult(&healthy)(c.HistoryV7(observation, wireRefs["healthy"], store.HistoryQuery{Types: []string{"agent.message"}})) == nil && len(healthy.Events) == 1
 			}, 5*time.Second, 10*time.Millisecond)
 			require.Len(t, healthy.Events, 1)
 			require.Equal(t, healthyID, healthy.Events[0].EventID)
 			var slow store.HistoryPage
-			require.NoError(t, c.History(observation, refs["damaged"], store.HistoryQuery{Types: []string{"agent.message"}}, &slow))
+			require.NoError(t, fixture.SaveResult(&slow)(c.HistoryV7(observation, wireRefs["damaged"], store.HistoryQuery{Types: []string{"agent.message"}})))
 			require.Empty(t, slow.Events, "healthy native turn completed after saturation while slow storage remained gated")
 			if mixed {
 				require.True(t, healthyNative, "the healthy turn retained native events at the default setting")
-				var r resource.Session
-				require.NoError(t, c.GetSession(observation, refs["damaged"], &r))
+				var r rpcwire.SessionV7
+				require.NoError(t, fixture.SaveResult(&r)(c.GetSessionV7(observation, wireRefs["damaged"])))
 				require.NotEqual(t, events.SessionState("closing"), r.Status.State, "mixed transport pressure is not business overload")
 			}
 			release()
 			if mixed {
 				require.Eventually(t, func() bool {
-					return c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200, Types: []string{"agent.message"}}, &slow) == nil &&
+					return fixture.SaveResult(&slow)(c.HistoryV7(observation, wireRefs["damaged"], store.HistoryQuery{Limit: 200, Types: []string{"agent.message"}})) == nil &&
 						len(slow.Events) == wantSlowFacts
 				}, 10*time.Second, 10*time.Millisecond, "mixed stream drains all native facts when storage resumes")
 			}
 			_, err = svc.CloseSession(observation, refs["damaged"])
 			require.NoError(t, err)
 			require.Eventually(t, func() bool {
-				return c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200, Types: []string{"agent.message"}}, &slow) == nil && len(slow.Events) == wantSlowFacts
+				return fixture.SaveResult(&slow)(c.HistoryV7(observation, wireRefs["damaged"], store.HistoryQuery{Limit: 200, Types: []string{"agent.message"}})) == nil && len(slow.Events) == wantSlowFacts
 			}, 5*time.Second, 10*time.Millisecond)
 			require.Len(t, slow.Events, wantSlowFacts)
 			if mixed {
@@ -248,6 +251,8 @@ func testTicket05NativeProviderIsolation(t *testing.T, mixed bool) {
 				expectedID := fixture.MessageItemID(kind, fmt.Sprintf("final-%d", i))
 				require.Equal(t, expectedID, message.MessageID)
 				require.Equal(t, []events.ContentBlock{events.Text("complete synthetic fact")}, message.Content)
+				require.Equal(t, "default/damaged", e.SessionID)
+				e.SessionID = refs["damaged"].SessionID
 				requireCommittedFact(t, st.Events, e)
 			}
 			require.NoError(t, svc.Shutdown(observation))

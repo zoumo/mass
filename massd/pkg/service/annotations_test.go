@@ -70,29 +70,12 @@ func (d *metadataConfigDriver) SetSessionTitle(ctx context.Context, id, title st
 	return err
 }
 
-func (d *metadataConfigDriver) ValidateInitialInput(input runtime.Input) error {
-	return runtime.ValidateInput(input)
-}
-
 func (d *metadataConfigDriver) SendPrompt(_ context.Context, _ string, _ runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{
 		Submission: "initial-input",
 		Result:     agent.InputApplied,
 		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)},
 	}, nil
-}
-
-func (d *metadataConfigDriver) OpenSessionWithInput(ctx context.Context, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
-	native, err := d.defaultsDriver.OpenSession(ctx, address, spec)
-	if err != nil {
-		return native, err
-	}
-	native.InitialInputReceipt = &runtime.InputReceipt{
-		Submission: "initial-input",
-		Result:     agent.InputApplied,
-		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)},
-	}
-	return native, nil
 }
 
 func (d *metadataConfigDriver) SetSessionConfig(ctx context.Context, _ string, change runtime.ConfigChange) (runtime.ConfigReceipt, error) {
@@ -151,10 +134,6 @@ func (m *metadataStore) UpdateSession(session resource.Session) (resource.Sessio
 type metadataConfigFactory struct{ driver runtimefixture.Scenario }
 
 func (metadataConfigFactory) Validate(runtime.Config) error { return nil }
-
-func (f metadataConfigFactory) ValidateInitialInput(input runtime.Input) error {
-	return runtimefixture.ValidateInitialInput(f.driver, input)
-}
 
 func (f metadataConfigFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
@@ -251,7 +230,7 @@ func TestCreateSessionTitleOutcomeDoesNotChangeCreation(t *testing.T) {
 	}
 }
 
-func TestCreateSessionTitleAttemptPreservesInitialInputReceipt(t *testing.T) {
+func TestCreateSessionTitleAttemptDoesNotAffectIndependentPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -266,17 +245,14 @@ func TestCreateSessionTitleAttemptPreservesInitialInputReceipt(t *testing.T) {
 			driver.titleErr = tc.err
 			input := runtime.Input{Content: []events.ContentBlock{events.Text("explicit initial input")}}
 			request := configSession("one", map[string]string{resource.SessionTitleAnnotation: "initial"}, nil)
-			created, err := svc.CreateSessionWithInput(t.Context(), resource.SessionCreateInput{
-				Metadata:     request.Metadata,
-				Spec:         request.Spec,
-				InitialInput: &input,
-			})
+			created, err := svc.CreateSession(t.Context(), request)
 			require.NoError(t, err)
 			require.Equal(t, "initial", created.Metadata.Annotations[resource.SessionTitleAnnotation])
-			require.NotNil(t, created.InitialInputReceipt)
-			require.Equal(t, "initial-input", created.InitialInputReceipt.Submission)
-			require.Equal(t, agent.InputApplied, created.InitialInputReceipt.Result)
-			require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, created.InitialInputReceipt.Acceptance)
+			receipt, err := svc.SendPrompt(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, input)
+			require.NoError(t, err)
+			require.Equal(t, "initial-input", receipt.Submission)
+			require.Equal(t, agent.InputApplied, receipt.Result)
+			require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, receipt.Acceptance)
 			require.Len(t, driver.titles, 1)
 		})
 	}
@@ -396,12 +372,13 @@ func TestSetConfigTitlePersistsOnlyAfterNativeAcceptance(t *testing.T) {
 			if tc.success {
 				require.NoError(t, err)
 				require.Equal(t, "unsupported", result.Receipt.Skipped)
-				require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.Receipt.Persistence)
 			} else {
 				var public *runtime.OperationError
 				require.ErrorAs(t, err, &public)
 				require.Equal(t, tc.code, public.Code)
 			}
+			require.Equal(t, runtime.Acceptance{}, result.Receipt.Acceptance)
+			require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.Receipt.Persistence)
 			saved, getErr := failureService.GetSession(failureRef)
 			require.NoError(t, getErr)
 			require.Empty(t, saved.Metadata.Annotations[resource.SessionTitleAnnotation])
@@ -415,6 +392,7 @@ func TestSetConfigTitlePersistsOnlyAfterNativeAcceptance(t *testing.T) {
 	result, err := svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "skipped"})
 	require.NoError(t, err)
 	require.Equal(t, "unsupported", result.Receipt.Skipped)
+	require.Equal(t, runtime.Acceptance{Sent: new(false)}, result.Receipt.Acceptance)
 	require.Empty(t, result.Session.Metadata.Annotations[resource.SessionTitleAnnotation])
 }
 
@@ -596,8 +574,5 @@ func TestSetConfigSerializesPerSessionAndRejectsOffline(t *testing.T) {
 }
 
 func (d *metadataConfigDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID == "" && request.InitialInput != nil {
-		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
-	}
 	return d.defaultsDriver.Open(ctx, address, request)
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
@@ -360,13 +361,13 @@ func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
 		}},
 	}, nil))
 	require.NoError(t, rpc.StartRuntime(ctx, "shared-offline", nil))
-	var session resource.Session
-	require.NoError(t, rpc.CreateSession(ctx, resource.Session{
+	var session rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&session)(rpc.CreateSessionV7(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "shared-test", Name: "continuity"},
 		Spec:     resource.SessionSpec{RuntimeRef: "shared-offline", SessionSpec: runtime.SessionSpec{Cwd: f.home}},
-	}, &session))
-	require.NotEmpty(t, session.Status.SessionID)
-	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	})))
+	require.NotEmpty(t, session.Status.Agent.SessionID)
+	ref := resource.SessionRef{NativeID: session.Status.Agent.SessionID}
 	require.NoError(t, rpc.Close())
 	require.NoError(t, first.cmd.Process.Kill())
 	require.Error(t, first.wait(t))
@@ -380,12 +381,12 @@ func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, os.SameFile(socketBefore, socketAfter))
 	follow := f.rpc(t)
-	var resumed resource.Session
-	require.NoError(t, follow.GetSession(ctx, ref, &resumed))
-	require.Equal(t, session.Status.SessionID, resumed.Status.SessionID)
+	var resumed rpcwire.SessionV7
+	require.NoError(t, rpcfixture.SaveResult(&resumed)(follow.GetSessionV7(ctx, ref)))
+	require.Equal(t, session.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
 	subscription, err := follow.Subscribe(ctx, ref)
 	require.NoError(t, err)
-	require.NoError(t, follow.SendPrompt(ctx, ref, (runtime.Input{Content: []events.ContentBlock{events.Text("continue after reconnect")}}).WithID(), nil))
+	require.NoError(t, rpcfixture.DiscardResult(follow.SendPromptV7(ctx, ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("continue after reconnect")}}).WithID(), nil)))
 	for {
 		event, err := subscription.Next(ctx)
 		require.NoError(t, err)
@@ -411,9 +412,9 @@ func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
 	var upgradedInit rpcwire.Initialized
 	require.NoError(t, upgradedRPC.Initialize(ctx, nil, &upgradedInit))
 	require.NotEqual(t, originalInit.ServerInfo.Version, upgradedInit.ServerInfo.Version)
-	require.NoError(t, upgradedRPC.GetSession(ctx, ref, &resumed))
+	require.NoError(t, rpcfixture.SaveResult(&resumed)(upgradedRPC.GetSessionV7(ctx, ref)))
 	var history store.HistoryPage
-	require.NoError(t, upgradedRPC.History(ctx, ref, store.HistoryQuery{}, &history))
+	require.NoError(t, rpcfixture.SaveResult(&history)(upgradedRPC.HistoryV7(ctx, ref, store.HistoryQuery{})))
 	raw, err := json.Marshal(history)
 	require.NoError(t, err)
 	require.Contains(t, string(raw), "reply: continue after reconnect")
@@ -427,8 +428,8 @@ func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
 	var rollbackInit rpcwire.Initialized
 	require.NoError(t, rolledBack.Initialize(ctx, nil, &rollbackInit))
 	require.Equal(t, originalInit.ServerInfo.Version, rollbackInit.ServerInfo.Version)
-	require.NoError(t, rolledBack.GetSession(ctx, ref, &resumed))
-	require.Equal(t, session.Status.SessionID, resumed.Status.SessionID)
+	require.NoError(t, rpcfixture.SaveResult(&resumed)(rolledBack.GetSessionV7(ctx, ref)))
+	require.Equal(t, session.Status.Agent.SessionID, resumed.Status.Agent.SessionID)
 	require.Equal(t, "invalid legacy content: [", readFixtureFile(t, old))
 }
 

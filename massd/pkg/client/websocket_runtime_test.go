@@ -44,8 +44,6 @@ type blockingRuntimeFactory struct{ driver *blockingRuntimeDriver }
 
 func (blockingRuntimeFactory) Validate(runtime.Config) error { return nil }
 
-func (blockingRuntimeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f blockingRuntimeFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -110,9 +108,9 @@ func TestClientRuntimeCRUDAndConcurrentQueries(t *testing.T) {
 	require.NoError(t, wsClient.GetRuntime(t.Context(), "agent", &got))
 	require.Equal(t, created.Metadata.UID, got.Metadata.UID)
 
-	var listed []resource.Runtime
+	var listed resource.RuntimePage
 	require.NoError(t, wsClient.ListRuntimes(t.Context(), resource.RuntimeQuery{Type: "fixture", State: "stopped"}, &listed))
-	require.Len(t, listed, 1)
+	require.Len(t, listed.Items, 1)
 
 	var updated resource.Runtime
 	require.NoError(t, wsClient.UpdateRuntime(t.Context(), "agent", resource.RuntimeSpec{
@@ -134,7 +132,7 @@ func TestClientRuntimeCRUDAndConcurrentQueries(t *testing.T) {
 	defer cancelQuery()
 	var duringStart resource.Runtime
 	require.NoError(t, wsClient.GetRuntime(queryCtx, "agent", &duringStart), "runtime/get must not wait for a slow start")
-	var listedDuringStart []resource.Runtime
+	var listedDuringStart resource.RuntimePage
 	require.NoError(t, wsClient.ListRuntimes(queryCtx, resource.RuntimeQuery{}, &listedDuringStart))
 
 	close(driver.startRelease)

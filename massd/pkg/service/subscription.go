@@ -26,9 +26,6 @@ type ChatSubscription struct {
 }
 
 func (s *Service) SubscribeChatEvents(ref resource.SessionRef) (*ChatSubscription, error) {
-	if ref.SessionID == "" || ref.Namespace != "" || ref.Name != "" {
-		return nil, runtime.InvalidArgument("chat subscription requires a Session ID")
-	}
 	session, live, err := s.subscribeEvents(ref, true)
 	if err != nil {
 		return nil, err
@@ -123,7 +120,7 @@ func (sub *ChatSubscription) pending(expected events.Source) ([]events.SessionEv
 		if !sessionRouteMatches(item.Route(), session) || !source.SameRun(event.Source()) {
 			return nil, false, supported, nil
 		}
-		mapped[index] = mapSessionIdentity(item, session.Status.SessionID).Event
+		mapped[index] = mapSessionIdentity(item, session).Event
 	}
 	return mapped, true, supported, nil
 }
@@ -155,7 +152,6 @@ func (sub *ChatSubscription) activeLaneLocked() (*lane, error) {
 	failed := active != nil && active.err != nil
 	if active == nil || active.parked || run.stopping || run.processExited ||
 		active.closing || active.releasing || active.processExited || active.nativeClosed || failed ||
-		(active.load != nil && !active.load.complete.Load()) ||
 		service.sessionCloseAcceptedLocked(id) {
 		return nil, nil
 	}

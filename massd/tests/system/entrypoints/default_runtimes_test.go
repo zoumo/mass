@@ -18,6 +18,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -67,9 +68,9 @@ func TestDefaultRuntimeRegistration(t *testing.T) {
 				t.Helper()
 				out, err := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "runtime", "list").CombinedOutput()
 				require.NoError(t, err, string(out))
-				var runtimes []resource.Runtime
+				var runtimes resource.RuntimePage
 				require.NoError(t, json.Unmarshal(out, &runtimes))
-				return runtimes
+				return runtimes.Items
 			}
 			require.Empty(t, list())
 			remote := runtime.Config{"connect": map[string]any{"url": "unix://" + filepath.Join(home, "never-dial.sock")}}
@@ -281,26 +282,26 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 					spec.Config = &runtime.InitialSessionConfig{PermissionPreset: scenario.preset}
 					expected = scenario.preset
 				}
-				input := runtime.Input{Content: []events.ContentBlock{events.Text("seed native history")}}
-				var created resource.SessionCreated
-				require.NoError(t, c.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{
-					Metadata: resource.Metadata{Namespace: "default", Name: "original"}, Spec: spec, InitialInput: new(input.WithID()),
-				}, &created))
-				require.NotNil(t, created.InitialInputReceipt)
+				input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("seed native history")}}
+				created, receipt, err := fixture.CreateThenPrompt(fixture.Context(t), c, resource.Session{
+					Metadata: resource.Metadata{Namespace: "default", Name: "original"}, Spec: spec,
+				}, input)
+				require.NoError(t, err)
+				require.NotEmpty(t, receipt.PromptID)
 				if scenario.sdkDefault {
 					require.Nil(t, created.Spec.Config)
 				} else {
 					require.NotNil(t, created.Spec.Config)
 					require.Equal(t, expected, created.Spec.Config.PermissionPreset)
 				}
-				ref := resource.SessionRef{SessionID: created.Status.SessionID}
+				ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 				require.Eventually(t, func() bool {
 					var page store.HistoryPage
-					var current resource.Session
-					return c.History(fixture.Context(t), ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page) == nil && len(page.Events) == 1 &&
-						c.GetSession(fixture.Context(t), ref, &current) == nil && current.Status.State == events.Idle
+					var current rpcwire.SessionV7
+					return fixture.SaveResult(&page)(c.HistoryV7(fixture.Context(t), ref, store.HistoryQuery{Types: []string{"agent.message"}})) == nil && len(page.Events) == 1 &&
+						fixture.SaveResult(&current)(c.GetSessionV7(fixture.Context(t), ref)) == nil && current.Status.State == events.Idle
 				}, 5*time.Second, 10*time.Millisecond)
-				require.NoError(t, c.CloseSession(fixture.Context(t), ref, &resource.Session{}))
+				require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 				require.NoError(t, c.StopRuntime(fixture.Context(t), kind, &resource.Runtime{}))
 
 				var r resource.Runtime
@@ -313,18 +314,18 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				stop()
 
 				c, _, _ = defaultRuntimeDaemon(t, backend, data, env)
-				var persisted, resumed resource.Session
-				require.NoError(t, c.GetSession(fixture.Context(t), ref, &persisted))
+				var persisted, resumed rpcwire.SessionV7
+				require.NoError(t, fixture.SaveResult(&persisted)(c.GetSessionV7(fixture.Context(t), ref)))
 				require.Equal(t, created.Spec.Config, persisted.Spec.Config)
-				require.NoError(t, c.ResumeSession(fixture.Context(t), ref, &resumed))
-				require.Equal(t, ref.SessionID, resumed.Status.SessionID)
+				require.NoError(t, fixture.SaveResult(&resumed)(c.ResumeSessionV7(fixture.Context(t), ref, resource.SessionResumeV7{})))
+				require.Equal(t, ref.NativeID, resumed.Status.Agent.SessionID)
 				require.Equal(t, created.Spec.Config, resumed.Spec.Config)
-				require.NoError(t, c.CloseSession(fixture.Context(t), ref, &resource.Session{}))
+				require.NoError(t, fixture.DiscardResult(c.CloseSessionV7(fixture.Context(t), ref, nil)))
 
 				var methods []string
 				for _, call := range fixture.ReadNativeCalls(t, wire) {
 					if kind == "claude" && call.Method == "full_access" {
-						require.Equal(t, created.Status.NativeID, call.Params["sessionId"])
+						require.Equal(t, created.Status.Agent.SessionID, call.Params["sessionId"])
 						methods = append(methods, "full_access")
 					}
 					if kind == "codex" && (call.Method == "thread/start" || call.Method == "thread/resume") {

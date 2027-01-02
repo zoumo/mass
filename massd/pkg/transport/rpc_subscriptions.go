@@ -22,27 +22,20 @@ type subscribedRPC struct {
 	SubscriptionID string `json:"subscriptionId"`
 }
 
-type subscribeRPCParams struct {
-	Session             json.RawMessage `json:"session"`
-	PendingInteractions json.RawMessage `json:"pendingInteractions"`
-}
-
-func decodeSubscribeParams(raw *json.RawMessage) (resource.SessionRef, bool, error) {
-	var params subscribeRPCParams
-	if decodeRPCParams(raw, &params) != nil {
+func decodeSubscribeV7Params(raw *json.RawMessage) (resource.SessionRef, bool, error) {
+	var params struct {
+		sessionRefV7Params
+		PendingInteractions json.RawMessage `json:"pendingInteractions"`
+	}
+	if decodeFixedObject(raw, &params) != nil {
 		return resource.SessionRef{}, false, errInvalidRPCParams
 	}
-	ref, err := decodeSessionRef(params.Session)
+	ref, err := decodeSessionV7Ref(params.SessionRef)
 	if err != nil {
 		return resource.SessionRef{}, false, err
 	}
 	pending, err := decodeOptionalValue[bool](params.PendingInteractions)
 	return ref, pending != nil && *pending, err
-}
-
-type sessionEventRPC struct {
-	SubscriptionID string              `json:"subscriptionId"`
-	Event          events.SessionEvent `json:"event"`
 }
 
 type subscriptionClosedRPC struct {
@@ -87,9 +80,9 @@ func subscriptionAlreadyActive() *Error {
 	}
 }
 
-func decodeSubscriptionID(raw *json.RawMessage) (string, error) {
+func decodeSubscriptionV7ID(raw *json.RawMessage) (string, error) {
 	var params unsubscribeRPCParams
-	if decodeRPCParams(raw, &params) != nil || params.SubscriptionID == nil {
+	if decodeFixedObject(raw, &params) != nil || params.SubscriptionID == nil || *params.SubscriptionID == "" {
 		return "", errInvalidRPCParams
 	}
 	return *params.SubscriptionID, nil
@@ -362,14 +355,14 @@ func (s *rpcSubscription) notifyEvent(ctx context.Context, event events.SessionE
 		native.Raw = raw
 		event.Native = &native
 	}
-	params := sessionEventRPC{
-		SubscriptionID: s.id,
-		Event:          event,
-	}
-	if err := rpcwire.ValidateLossless(params); err != nil {
+	params := struct {
+		SubscriptionID string                `json:"subscriptionId"`
+		Event          rpcwire.ObservedEvent `json:"event"`
+	}{s.id, rpcwire.ObservedEvent{SessionEvent: event}}
+	if err := rpcwire.ValidateLossless(event.Payload()); err != nil {
 		return err
 	}
-	if err := rpcwire.ValidateLossless(event.Payload()); err != nil {
+	if err := rpcwire.ValidateLossless(params); err != nil {
 		return err
 	}
 	return s.conn.Notify(ctx, "session/event", params)

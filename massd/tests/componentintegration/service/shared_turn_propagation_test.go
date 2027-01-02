@@ -191,12 +191,10 @@ type sharedTurnCoreFactory struct {
 	sdk *sharedTurnSDKCore
 }
 
-func (sharedTurnCoreFactory) Validate(runtime.Config) error            { return nil }
-func (sharedTurnCoreFactory) ValidateInitialInput(runtime.Input) error { return nil }
+func (sharedTurnCoreFactory) Validate(runtime.Config) error { return nil }
 func (f sharedTurnCoreFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return agentrelay.NewCore(f.sdk, agentrelay.Options{
 		SharedConnection: true,
-		Validate:         func(runtime.Input) error { return nil },
 		Prepare:          func(runtime.SessionSpec, *agent.OpenOptions) error { return nil },
 	}), nil
 }
@@ -215,9 +213,6 @@ func (c *sharedTurnInterceptCore) Start(ctx context.Context) (agent.Capabilities
 }
 func (c *sharedTurnInterceptCore) Stop(ctx context.Context) error { return c.inner.Stop(ctx) }
 func (c *sharedTurnInterceptCore) Wait(ctx context.Context) error { return c.inner.Wait(ctx) }
-func (c *sharedTurnInterceptCore) ValidateInitialInput(in runtime.Input) error {
-	return c.inner.ValidateInitialInput(in)
-}
 
 func (c *sharedTurnInterceptCore) NewSession(addr runtime.Address) runtime.Session {
 	s := &sharedTurnInterceptSession{
@@ -232,11 +227,7 @@ func (c *sharedTurnInterceptCore) NewSession(addr runtime.Address) runtime.Sessi
 				s.merged.End(err)
 				return
 			}
-			if item.Control != nil {
-				_ = s.merged.SendLoadControl(context.Background(), *item.Control)
-			} else {
-				_ = s.merged.Send(context.Background(), item.Event)
-			}
+			_ = s.merged.Send(context.Background(), item.Event)
 		}
 	}()
 	c.mu.Lock()
@@ -257,12 +248,10 @@ type sharedTurnInterceptFactory struct {
 	core *sharedTurnInterceptCore
 }
 
-func (*sharedTurnInterceptFactory) Validate(runtime.Config) error            { return nil }
-func (*sharedTurnInterceptFactory) ValidateInitialInput(runtime.Input) error { return nil }
+func (*sharedTurnInterceptFactory) Validate(runtime.Config) error { return nil }
 func (f *sharedTurnInterceptFactory) New(string, runtime.Config) (runtime.Core, error) {
 	relay := agentrelay.NewCore(f.sdk, agentrelay.Options{
 		SharedConnection: true,
-		Validate:         func(runtime.Input) error { return nil },
 		Prepare:          func(runtime.SessionSpec, *agent.OpenOptions) error { return nil },
 	})
 	f.core = &sharedTurnInterceptCore{inner: relay}
@@ -761,10 +750,10 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 
-	resumed, err := svc.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{})
+	resumed, err := svc.ResumeSession(t.Context(), ref)
 	require.NoError(t, err)
-	require.Equal(t, ref.SessionID, resumed.Session.Status.SessionID)
-	require.Equal(t, sessionID, resumed.Session.Status.NativeID)
+	require.Equal(t, ref.SessionID, resumed.Status.SessionID)
+	require.Equal(t, sessionID, resumed.Status.NativeID)
 	coverage, ok := nextSubEvent(t, sub).Payload().(events.HistoryCoverage)
 	require.True(t, ok)
 	require.Equal(t, "delivery_boundary_unverified", coverage.Reason)

@@ -26,6 +26,7 @@ type historySession struct {
 	pendingBytes int64
 	syncErr      error
 	frozen       bool
+	discarding   bool
 	generation   uint64 // Writes to frozen and generation also hold projectionMu.
 	lastUse      time.Time
 
@@ -116,6 +117,9 @@ func (s *Store) appendSession(id string, records []events.SessionEvent) (*histor
 }
 
 func (s *Store) ensureWAL(session *historySession) error {
+	if session.discarding {
+		return store.ErrNotFound
+	}
 	if session.walErr != nil {
 		return session.walErr
 	}

@@ -272,7 +272,9 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 	if unknown {
 		// Serialize through the SDK write gate so the interrupt write has
 		// deregistered its cancellation AfterFunc before controlCtx cancels.
-		require.NoError(t, session.SetTitle(ctx, "interrupt-write-barrier"))
+		titleEvidence, titleErr := session.SetTitle(ctx, "interrupt-write-barrier")
+		require.NoError(t, titleErr)
+		require.Equal(t, runtime.Acceptance{Sent: new(true), NativeAccepted: new(true)}, titleEvidence)
 		stop()
 	}
 	control := <-results

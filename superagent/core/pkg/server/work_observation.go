@@ -51,11 +51,10 @@ func (s *Server) observeTicketSession(ctx context.Context, sessionBindingID stri
 	}
 	defer func() { _ = c.Close() }()
 	var session resource.Session
-	if err := c.GetSession(ctx, resource.SessionRef{SessionID: b.SessionID}, &session); err != nil {
+	if err := c.GetSession(ctx, bindingSessionRef(b), &session); err != nil {
 		return observation
 	}
-	if session.Metadata.UID != b.SessionUID || session.Status.SessionID != b.SessionID ||
-		session.Metadata.Namespace != b.Namespace || session.Metadata.Name != b.Name {
+	if !previewSessionMatches(session, b) {
 		observation.ObservationGap = "ticket_session_identity_mismatch"
 		return observation
 	}

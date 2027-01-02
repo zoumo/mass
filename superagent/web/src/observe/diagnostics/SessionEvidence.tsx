@@ -116,8 +116,8 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
           此 Ticket 的事件历史
         </button>
       )}
-      {isBinding && (detail.sessionId && detail.sessionUid
-        ? <SessionPreview key={identity(detail) + ':' + detail.sessionUid} sessionBindingId={identity(detail)}/>
+      {isBinding && (detail.sessionId && detail.generation
+        ? <SessionPreview key={identity(detail) + ':' + detail.generation} sessionBindingId={identity(detail)}/>
         : <p>{detail.state === 'unassigned' ? '首次派发后启动 Session。' : '核心服务记录 Session 标识后，即可查看历史。'}</p>)}
     </>
   )

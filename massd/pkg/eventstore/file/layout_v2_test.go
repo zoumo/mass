@@ -39,11 +39,16 @@ func TestSessionWALNamesAndIndependentReopen(t *testing.T) {
 		{uuid.NewString(), opaque},
 	} {
 		id := item.id
-		session, err := meta.CreateSession(resource.Session{
+		candidate := resource.Session{
 			Metadata: resource.Metadata{Namespace: namespace, Name: name},
 			Spec:     resource.SessionSpec{RuntimeRef: "codex"},
 			Status:   resource.SessionStatus{SessionID: id, NativeID: item.native, State: "offline"},
-		})
+		}
+		if id == standard {
+			candidate.Status.State = "opening"
+			candidate.Recovery.ImportPending = true
+		}
+		session, err := meta.CreateSession(candidate)
 		require.NoError(t, err)
 		eventID := uuid.NewString()
 		fact, err := events.NewEvent(events.EventBase{

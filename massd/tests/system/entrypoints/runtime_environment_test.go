@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -90,7 +91,7 @@ exec "$MASS_AGENT" "$@"
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.update", workflowParams{Name: name, Spec: &r.Spec}, nil)
 
-	ref := json.RawMessage(`{"runtimeRef":"file-env"}`)
+	ref := json.RawMessage(`{"runtimeRef":{"name":"file-env"}}`)
 	for _, content := range []string{
 		"",
 		"OTHER_KEY='" + string(marker) + "'\n",
@@ -123,10 +124,10 @@ exec "$MASS_AGENT" "$@"
 			Metadata: resource.Metadata{Namespace: "demo", Name: "file-env"},
 			Spec:     resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}},
 		}
-		var session resource.Session
+		var session rpcwire.SessionV7
 		s.call("session.create", workflowParams{Create: &create}, &session)
-		s.Require().NotEmpty(session.Status.SessionID)
-		s.call("session.close", workflowParams{Session: resource.SessionRef{SessionID: session.Status.SessionID}}, nil)
+		s.Require().NotEmpty(session.Status.Agent.SessionID)
+		s.call("session.close", workflowParams{Session: resource.SessionRef{NativeID: session.Status.Agent.SessionID}}, nil)
 	}
 	result, err := os.ReadFile(evidence)
 	s.Require().NoError(err)

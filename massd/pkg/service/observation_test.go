@@ -49,7 +49,7 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 	s := &Service{meta: st.Meta, runs: map[string]*runBinding{"agent": run}, sessionOps: map[string]*sessionOperation{}}
 
 	<-relay.Done()
-	l.binding = &sessionBinding{}
+	l.binding = &sessionBinding{sessionID: saved.Status.SessionID}
 	s.streamEnded(t.Context(), run, l.binding, relay.Err())
 	require.Eventually(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return l.err != nil }, time.Second, time.Millisecond)
 	require.Eventually(t, func() bool {

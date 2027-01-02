@@ -17,6 +17,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
@@ -75,7 +76,7 @@ func startReminderWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Pr
 
 func watchNative(t *testing.T, massd *client.Client, b sessionpkg.SessionBinding) *client.Subscription {
 	t.Helper()
-	sub, err := massd.Subscribe(t.Context(), resource.SessionRef{SessionID: b.SessionID})
+	sub, err := massd.SubscribeChat(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sub.Close()) })
 	return sub
@@ -214,7 +215,9 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	require.Contains(t, string(native.Raw), `"type":"futureNativeItem"`)
 	require.False(t, ev.Persistent())
 	unsupportedEventID := ev.EventID
-	require.Equal(t, b.SessionID, ev.SessionID)
+	require.Equal(t, b.Namespace, ev.Namespace)
+	require.Equal(t, b.Name, ev.SessionName)
+	require.Equal(t, &events.AgentOrigin{RuntimeName: b.RuntimeRef, SessionID: second.session}, ev.Agent)
 	require.Equal(t, "work-two", ev.Meta["codex"].(map[string]any)["turnId"])
 
 	second.notify("thread/status/changed", map[string]any{
@@ -238,8 +241,8 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 	saved := corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+work.SessionBinding.ID)
 	require.Equal(t, "sent", saved.Reminder.Status)
-	var history store.HistoryPage
-	require.NoError(t, massd.History(t.Context(), resource.SessionRef{SessionID: b.SessionID}, store.HistoryQuery{}, &history))
+	history, err := massd.HistoryV7(t.Context(), resource.SessionRef{Namespace: b.Namespace, Name: b.Name}, store.HistoryQuery{})
+	require.NoError(t, err)
 	for _, historical := range history.Events {
 		require.NotEqual(t, unsupportedEventID, historical.EventID)
 	}
@@ -790,7 +793,7 @@ func TestObservationReplyBeforeUpdateSettlement(t *testing.T) {
 	}
 }
 
-func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
+func TestObservationReplyAfterCrashBeforePromptRetry(t *testing.T) {
 	for _, scenario := range []string{"ended", "running", "earlier_attempt"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
@@ -805,10 +808,10 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 				pauseAt = 2
 			}
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-				if method == "session/inputEvidence" && recovering.Load() {
+				if method == "session/prompt" && recovering.Load() {
 					count := reads.Add(1)
 					if count < pauseAt {
-						return "not_found", "fixture_evidence_withheld", true
+						return "outcome_unknown", "fixture_prompt_acceptance_unconfirmed", true
 					}
 					if count == pauseAt {
 						history.enter(method)
@@ -839,16 +842,11 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 				waitWorkGate(t, gate, stage)
 			}
 			db := issueRecoveryDB(t, f)
-			var originalAttempt string
-			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT attempts->>'$[0].id' FROM internal_events WHERE event_id=?`, update.NotificationEventID).Scan(&originalAttempt))
-			require.NotEmpty(t, originalAttempt)
 			p.Stop(t, true)
 			recovering.Store(true)
 			p = f.Start()
-			require.Equal(t, "session/inputEvidence", history.next(t))
+			require.Equal(t, "session/prompt", history.next(t))
 			if scenario == "earlier_attempt" {
-				current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID)
-				require.Equal(t, "dispatch_effect_unconfirmed", current.LastError)
 				peer.quiet(t, 250*time.Millisecond)
 			}
 			require.Equal(t, initial, submitObservationReply(t, f, p, b, "first"))
@@ -860,13 +858,7 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			}
 			history.open()
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
-			var count int
-			var confirmedAttempt, proof string
-			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),attempts->>'$[0].id',
- attempts->>'$[0].confirmedBy' FROM internal_events WHERE event_id=?`, update.NotificationEventID).Scan(&count, &confirmedAttempt, &proof))
-			require.Equal(t, 1, count)
-			require.Equal(t, originalAttempt, confirmedAttempt)
-			require.Equal(t, "input_evidence", proof)
+			requirePromptRetrySettlement(t, db, update.NotificationEventID, b)
 			deliverReminderTestReply(t, p, peer, owner)
 			corefixture.WaitWorkEvent(t, p, answer.EventID, "sent")
 			require.Equal(t, answer, submitObservationReply(t, f, p, b, "second"))
@@ -885,14 +877,70 @@ func TestReminderRecoveryWithCommittedInputHistory(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
-	f, _ := corefixture.EventFixture(t, endpoint)
+	type promptExchange struct {
+		params json.RawMessage
+		reply  json.RawMessage
+	}
+	var ticket atomic.Pointer[rpcwire.SessionRefV7]
+	exchanges := make(chan promptExchange, 16)
+	proxy := corefixture.ProxyRPCWithResponses(t, endpoint, func(string, json.RawMessage, func()) bool { return false }, func() {},
+		func(method string, params, response json.RawMessage) {
+			ref := ticket.Load()
+			if method != "session/prompt" || ref == nil {
+				return
+			}
+			var target struct {
+				SessionRef rpcwire.SessionRefV7 `json:"sessionRef"`
+			}
+			if json.Unmarshal(params, &target) == nil && target.SessionRef == *ref {
+				select {
+				case exchanges <- promptExchange{params, response}:
+				case <-t.Context().Done():
+				}
+			}
+		})
+	f, _ := corefixture.EventFixture(t, proxy)
 	gate := t.TempDir()
 	release := filepath.Join(gate, "release")
+	defer corefixture.WriteFile(t, release, "")
 	corefixture.WriteFile(t, release, "")
 	const stage = "internal_event_before_settlement"
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
 	issue, _ := startReminderIssue(t, f, p, peer)
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
+	ticket.Store(&rpcwire.SessionRefV7{Namespace: b.Namespace, Name: b.Name})
+	nextPrompt := func(call nativeSubmitCall) rpcwire.PromptReceipt {
+		t.Helper()
+		var exchange promptExchange
+		select {
+		case exchange = <-exchanges:
+		case <-time.After(5 * time.Second):
+			t.Fatal("missing ticket Prompt response")
+		}
+		var request struct {
+			SessionRef   rpcwire.SessionRefV7       `json:"sessionRef"`
+			Precondition rpcwire.PromptPrecondition `json:"precondition"`
+			PromptID     string                     `json:"promptId"`
+			Purpose      json.RawMessage            `json:"purpose"`
+			Content      []events.ContentBlock      `json:"content"`
+		}
+		require.NoError(t, json.Unmarshal(exchange.params, &request))
+		require.Equal(t, *ticket.Load(), request.SessionRef)
+		require.Equal(t, rpcwire.PromptPrecondition{SessionID: call.session}, request.Precondition)
+		require.Empty(t, request.Purpose)
+		require.Equal(t, []events.ContentBlock{events.Text(call.text)}, request.Content)
+		var response struct {
+			Result rpcwire.PromptReceipt `json:"result"`
+			Error  json.RawMessage       `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(exchange.reply, &response))
+		require.Empty(t, response.Error)
+		require.NotEmpty(t, request.PromptID)
+		require.Equal(t, request.PromptID, response.Result.PromptID)
+		require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}, response.Result.Evidence)
+		t.Logf("MASS Prompt %s on %s/%s native=%s evidence=%+v", response.Result.PromptID, b.Namespace, b.Name, call.session, response.Result.Evidence)
+		return response.Result
+	}
 	require.NoError(t, os.Remove(release))
 	require.NoError(t, os.Remove(filepath.Join(gate, stage)))
 	acceptThenCrash := func(call nativeSubmitCall, id string) {
@@ -902,16 +950,52 @@ func TestReminderRecoveryWithCommittedInputHistory(t *testing.T) {
 		require.NoError(t, os.Remove(filepath.Join(gate, stage)))
 	}
 	acceptThenCrash(first, "accepted-work")
+	workReceipt := nextPrompt(first)
+	db := issueRecoveryDB(t, f)
+	attempts := func(eventID string) string {
+		t.Helper()
+		var saved string
+		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT attempts FROM internal_events WHERE event_id=?", eventID).Scan(&saved))
+		return saved
+	}
+	require.Contains(t, attempts(work.NotificationEventID), workReceipt.PromptID)
+	corefixture.WriteFile(t, release, "")
 	p = f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
-	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent").SentAt)
+	require.Equal(t, workReceipt, nextPrompt(first))
+	require.Equal(t, workReceipt.PromptID, requirePromptRetrySettlement(t, db, work.NotificationEventID, b))
 	ended := waitReminder(t, p, &b)
 	reminder := checkReminderCall(t, peer, b, ended)
+	require.NoError(t, os.Remove(release))
+	require.NoError(t, os.Remove(filepath.Join(gate, stage)))
 	acceptThenCrash(reminder, "accepted-reminder")
+	reminderReceipt := nextPrompt(reminder)
+	require.NotEqual(t, workReceipt.PromptID, reminderReceipt.PromptID)
+	reminderAttempts := attempts(ended.ReminderEventID)
+	var pending []struct {
+		PromptID string          `json:"promptId"`
+		Outcome  json.RawMessage `json:"outcome"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(reminderAttempts), &pending))
+	require.Len(t, pending, 1)
+	require.Equal(t, reminderReceipt.PromptID, pending[0].PromptID)
+	require.Empty(t, pending[0].Outcome)
+
 	p = f.Start()
-	corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "sent")
+	require.Eventually(t, func() bool {
+		current := corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+b.ID)
+		return current.LastError == "dispatch_effect_unconfirmed"
+	}, 5*time.Second, 25*time.Millisecond)
+	peer.quiet(t, 300*time.Millisecond)
+	require.Empty(t, exchanges, "recovery must not submit another reminder Prompt")
+	unknown := corefixture.ReadRecord[corefixture.WorkEventRecord](t, p, "internal-events/"+ended.ReminderEventID)
+	require.Equal(t, "dispatching", unknown.Status)
+	require.Empty(t, unknown.SentAt)
+	require.Equal(t, reminderAttempts, attempts(ended.ReminderEventID))
+	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent").SentAt)
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"))
-	peer.quiet(t, 300*time.Millisecond)
+	t.Logf("Core settled work %s after the confirmed retry; reminder %s remains unconfirmed without a durable Core receipt", work.NotificationEventID, ended.ReminderEventID)
 }
 
 func TestObservationRecoveryRunningThenBlock(t *testing.T) {
@@ -958,7 +1042,7 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			var missing atomic.Pointer[sessionpkg.SessionBinding]
 			var reads atomic.Int32
 			proxy := corefixture.MissingSessionRPC(t, endpoint, func(id string) bool {
-				if target := missing.Load(); target != nil && id == target.SessionID {
+				if target := missing.Load(); target != nil && id == target.Namespace+"/"+target.Name {
 					reads.Add(1)
 					return true
 				}
@@ -1042,7 +1126,7 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			next.answer <- nativeSubmitAnswer{workID: "B"}
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
 			restored := corefixture.WaitBinding(t, p, "ticket", b.ID, "ready")
-			require.Equal(t, b.SessionUID, restored.SessionUID)
+			require.Equal(t, b.Namespace+"/"+b.Name, restored.Namespace+"/"+restored.Name)
 			require.Len(t, corefixture.WorkEvents(t, p, kind), 1)
 			require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
 		})

@@ -48,6 +48,12 @@ func (s *Service) Prepare(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			if r.Recovery.ImportPending {
+				if err := s.discardImport(resource.SessionRef{SessionID: r.Status.SessionID}); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := s.recoverDialogue(r); err != nil {
 				return err
 			}

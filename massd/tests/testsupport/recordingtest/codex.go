@@ -27,6 +27,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -508,29 +509,26 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		h.diagnostic.report.Boundaries["sdk"] = "runtime_started"
 		h.diagnostic.phase("native-open")
 	}
-	var session resource.Session
-	var receipt runtime.InputReceipt
-	input := runtime.Input{Content: []events.ContentBlock{events.Text(c.prompt)}}
-	if c.initialInput {
-		var created resource.SessionCreated
-		require.NoError(t, api.CreateSessionWithInput(h.ctx, resource.SessionCreateInput{Metadata: resource.Metadata{Name: c.name, Namespace: "default"}, Spec: resource.SessionSpec{RuntimeRef: "recording", SessionSpec: runtime.SessionSpec{Cwd: c.project, Config: c.sessionConfig}}, InitialInput: new(input.WithID())}, &created))
-		session = created.Session
-		require.NotNil(t, created.InitialInputReceipt)
-		receipt = *created.InitialInputReceipt
-	} else {
-		require.NoError(t, api.CreateSession(h.ctx, resource.Session{Metadata: resource.Metadata{Name: c.name, Namespace: "default"}, Spec: resource.SessionSpec{RuntimeRef: "recording", SessionSpec: runtime.SessionSpec{Cwd: c.project, Config: c.sessionConfig}}}, &session))
-	}
-	require.NotEmpty(t, session.Status.SessionID)
-	require.NotEmpty(t, session.Status.NativeID)
-	require.NotEqual(t, session.Status.SessionID, session.Status.NativeID)
+	input := (runtime.PromptInput{Content: []events.ContentBlock{events.Text(c.prompt)}}).WithID()
+	session, err := api.CreateSessionV7(h.ctx, resource.Session{
+		Metadata: resource.Metadata{Name: c.name, Namespace: "default"},
+		Spec:     resource.SessionSpec{RuntimeRef: "recording", SessionSpec: runtime.SessionSpec{Cwd: c.project, Config: c.sessionConfig}},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, session.Status.Agent.SessionID)
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["native_open"] = "session_id_observed"
 	}
-	ref := resource.SessionRef{SessionID: session.Status.SessionID}
-	var byName resource.Session
-	require.NoError(t, api.GetSession(h.ctx, resource.SessionRef{Namespace: "default", Name: c.name}, &byName))
-	require.Equal(t, session.Status.SessionID, byName.Status.SessionID)
-	require.Equal(t, session.Status.NativeID, byName.Status.NativeID)
+	ref := resource.SessionRef{Namespace: "default", Name: c.name}
+	byID, err := api.GetSessionV7(h.ctx, resource.SessionRef{NativeID: session.Status.Agent.SessionID})
+	require.NoError(t, err)
+	require.Equal(t, session.Metadata, byID.Metadata)
+	require.Equal(t, session.Status.Agent, byID.Status.Agent)
+	var receipt rpcwire.PromptReceipt
+	if c.initialInput {
+		receipt, err = sendReplayPrompt(h.ctx, api, session, input)
+		require.NoError(t, err)
+	}
 	observer, err := api.Subscribe(h.ctx, ref)
 	require.NoError(t, err)
 	defer observer.Close()
@@ -541,16 +539,18 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		if h.diagnostic != nil {
 			h.diagnostic.phase("native-input")
 		}
-		require.NoError(t, api.SendPrompt(h.ctx, ref, input.WithID(), &receipt))
+		receipt, err = sendReplayPrompt(h.ctx, api, session, input)
+		require.NoError(t, err)
 	}
-	require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
+	require.Equal(t, input.InputID, receipt.PromptID)
+	require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Sent)
 	if provider == "codex" {
-		require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+		require.Equal(t, rpcwire.EvidenceYes, receipt.Evidence.Accepted)
 		if h.diagnostic != nil {
 			h.diagnostic.report.Boundaries["native_input_ack"] = "native_accepted"
 		}
 	} else {
-		require.Nil(t, receipt.Acceptance.NativeAccepted)
+		require.Equal(t, rpcwire.EvidenceUnknown, receipt.Evidence.Accepted)
 		if h.diagnostic != nil {
 			h.diagnostic.report.Boundaries["native_input_ack"] = "sent_native_acceptance_unknown"
 		}
@@ -565,9 +565,9 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			writeJSON(t, filepath.Join(c.evidence, "subscription-events.json"), observedEvents)
 		}()
 	}
-	result := facts{SessionID: session.Status.NativeID, Accepted: true}
+	result := facts{SessionID: session.Status.Agent.SessionID, Accepted: true}
 	if provider == "claude" {
-		result.Input = &inputFacts{Sent: true, NativeAccepted: receipt.Acceptance.NativeAccepted}
+		result.Input = &inputFacts{Sent: true, NativeAccepted: nativeAcceptance(receipt.Evidence.Accepted)}
 	}
 	running := c.initialInput
 	answered := false
@@ -578,12 +578,12 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		// Prove the subscription still delivers the complete work after the
 		// public session has already settled.
 		require.Eventually(t, func() bool {
-			var settled resource.Session
-			if api.GetSession(h.ctx, ref, &settled) != nil || settled.Status.State != events.Idle {
+			settled, err := api.GetSessionV7(h.ctx, ref)
+			if err != nil || settled.Status.State != events.Idle {
 				return false
 			}
-			var history store.HistoryPage
-			if api.History(h.ctx, ref, store.HistoryQuery{}, &history) != nil {
+			history, err := api.HistoryV7(h.ctx, ref, store.HistoryQuery{})
+			if err != nil {
 				return false
 			}
 			return slices.ContainsFunc(history.Events, func(event events.SessionEvent) bool {
@@ -593,7 +593,8 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		}, 10*time.Second, 10*time.Millisecond)
 	}
 	if c.initialInput && c.subscriptionReady == "" {
-		require.NoError(t, api.GetSession(h.ctx, ref, &session))
+		session, err = api.GetSessionV7(h.ctx, ref)
+		require.NoError(t, err)
 		switch session.Status.State {
 		case events.Idle:
 			finished = true
@@ -608,7 +609,8 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	for !finished {
 		event, err := observer.Next(h.ctx)
 		require.NoError(t, err)
-		require.Equal(t, ref.SessionID, event.SessionID)
+		require.Equal(t, ref.Namespace, event.Namespace)
+		require.Equal(t, ref.Name, event.SessionName)
 		observedEvents = append(observedEvents, event)
 		result.StreamKinds = append(result.StreamKinds, event.Type())
 		if h.diagnostic != nil {
@@ -659,7 +661,9 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	}
 	require.NotEmpty(t, persistent)
 	history := historyfixture.AwaitHistory(t, persistent[len(persistent)-1].EventID, func(page *store.HistoryPage) error {
-		return api.History(h.ctx, ref, store.HistoryQuery{}, page)
+		var err error
+		*page, err = api.HistoryV7(h.ctx, ref, store.HistoryQuery{})
+		return err
 	})
 	require.Empty(t, history.Next)
 	historyFromSubscribe := history.Events
@@ -675,7 +679,8 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	userCount := 0
 	assistant := false
 	for _, event := range history.Events {
-		require.Equal(t, ref.SessionID, event.SessionID)
+		require.Equal(t, ref.Namespace, event.Namespace)
+		require.Equal(t, ref.Name, event.SessionName)
 		fact := factEvent{Kind: event.Type()}
 		switch payload := event.Payload().(type) {
 		case agent.DialogueUser:
@@ -757,8 +762,8 @@ func isAllowOnce(option events.PermissionOption) bool {
 
 func (h *harness) answerPendingInteraction(api *client.Client, ref resource.SessionRef, result *facts, answered *bool, state events.SessionState, c flowCase) error {
 	h.t.Helper()
-	var history store.HistoryPage
-	if err := api.History(h.ctx, ref, store.HistoryQuery{}, &history); err != nil {
+	history, err := api.HistoryV7(h.ctx, ref, store.HistoryQuery{})
+	if err != nil {
 		return err
 	}
 	for _, event := range slices.Backward(history.Events) {
@@ -775,8 +780,8 @@ func (h *harness) awaitSessionState(api *client.Client, ref resource.SessionRef,
 	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
 	defer cancel()
 	for {
-		var session resource.Session
-		require.NoError(h.t, api.GetSession(ctx, ref, &session))
+		session, err := api.GetSessionV7(ctx, ref)
+		require.NoError(h.t, err)
 		state := session.Status.State
 		if state == want {
 			return state
@@ -803,7 +808,9 @@ func (h *harness) answerPermissionWithState(api *client.Client, ref resource.Ses
 	if len(request.Request.Content) == 0 {
 		// The stream can deliver the request before SQL projects its tool call.
 		_, err := awaitReplayHistory(h.ctx, func(ctx context.Context, page *store.HistoryPage) error {
-			return api.History(ctx, ref, store.HistoryQuery{}, page)
+			var err error
+			*page, err = api.HistoryV7(ctx, ref, store.HistoryQuery{})
+			return err
 		}, func(page store.HistoryPage) bool {
 			visible := false
 			for _, event := range page.Events {
@@ -826,13 +833,13 @@ func (h *harness) answerPermissionWithState(api *client.Client, ref resource.Ses
 	require.Equal(h.t, events.RequiresAction, state)
 	option, ok := allowedOption(request.Request.Options)
 	require.True(h.t, ok, "real agent must offer an allow option")
-	var answer runtime.InteractionReceipt
-	if err := api.Answer(h.ctx, ref, string(request.Interaction), map[string]any{"outcome": "selected", "optionId": option.OptionID}, &answer); err != nil {
+	var answer rpcwire.AnswerReceipt
+	if err := api.AnswerV7(h.ctx, wireSessionRef(ref), string(request.Interaction), map[string]any{"outcome": "selected", "optionId": option.OptionID}, &answer); err != nil {
 		return err
 	}
 	require.Equal(h.t, string(request.Interaction), answer.Interaction)
-	require.Equal(h.t, runtime.Bool(true), answer.Evidence.Sent)
-	require.Nil(h.t, answer.Evidence.NativeAccepted)
+	require.Equal(h.t, rpcwire.EvidenceYes, answer.Evidence.Sent)
+	require.Equal(h.t, rpcwire.EvidenceUnknown, answer.Evidence.Accepted)
 	result.Permission = &permissionFacts{
 		Interaction:       string(request.Interaction),
 		Request:           request.Request,
@@ -840,7 +847,7 @@ func (h *harness) answerPermissionWithState(api *client.Client, ref resource.Ses
 		Answer: permissionAnswer{
 			OptionID:       option.OptionID,
 			Sent:           true,
-			NativeAccepted: answer.Evidence.NativeAccepted,
+			NativeAccepted: nativeAcceptance(answer.Evidence.Accepted),
 		},
 	}
 	*answered = true
@@ -980,6 +987,12 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 	require.NoError(h.t, verifyExecution(session, material))
 	h.t.Logf("strict replay %s/%s matched public results and verified fullConsumption=true nativeLaunched=false cleanupComplete=true", plan.AgentType, c.name)
 	return session
+}
+
+func sendReplayPrompt(ctx context.Context, api *client.Client, session rpcwire.SessionV7, input runtime.PromptInput) (rpcwire.PromptReceipt, error) {
+	ref := resource.SessionRef{Namespace: session.Metadata.Namespace, Name: session.Metadata.Name}
+	expected := rpcwire.PromptPrecondition{SessionID: session.Status.Agent.SessionID}
+	return api.SendPromptV7(ctx, ref, input, &expected)
 }
 
 func (h *harness) codexWorkspaceLauncher(session, material, local, recorded, peer string, mode ...string) string {
@@ -1802,4 +1815,19 @@ func RunRecordCodexPermission(t *testing.T) {
 		h.diagnostic.report.Status = "ready"
 	}
 	t.Logf("real permission recording and two strict replays passed; export=%s source=%s hashes=%v permission=%+v", filepath.Base(export), index.SourceSession, index.Hashes, *observed.Permission)
+}
+
+func wireSessionRef(ref resource.SessionRef) rpcwire.SessionRefV7 {
+	return rpcwire.SessionRefV7{Namespace: ref.Namespace, Name: ref.Name, SessionID: ref.NativeID}
+}
+
+func nativeAcceptance(evidence rpcwire.EvidenceValue) *bool {
+	switch evidence {
+	case rpcwire.EvidenceYes:
+		return new(true)
+	case rpcwire.EvidenceNo:
+		return new(false)
+	default:
+		return nil
+	}
 }

@@ -4,8 +4,8 @@ title: Session 配置选项
 description: 主 Session 初始配置、在线单项更新与 ACP 配置观察。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-14T03:58:09+08:00"
+  by: "codex/group/coder"
+  at: "2027-01-02T01:33:00+08:00"
 sources:
 - id: acp
   resource: https://agentclientprotocol.com/protocol/v1/session-config-options
@@ -24,7 +24,7 @@ sources:
 
 ## 初始配置与恢复
 
-RuntimeSessionSpec 及 SessionSpec 可提供 `config: {model?, effort?, permissionPreset?}`，SessionLoad 提供同形字段。
+RuntimeSessionSpec 及 SessionSpec 可提供 `config: {model?, effort?, permissionPreset?}`；导入保存同一配置，等恢复时应用。
 仅接受对象和字符串；省略、空对象及字段空字符串按 SDK 省略，null、非字符串、NUL、
 非法 UTF-8 或不能编码的值在任何原生副作用前拒绝。model 和 effort 原样传入
 SDK Open/Resume 的 Config。非空权限预设仅接受 `manualReview`、`autoReview` 和 `fullAccess`，
@@ -32,7 +32,7 @@ SDK Open/Resume 的 Config。非空权限预设仅接受 `manualReview`、`autoR
 解析预设。Session 和 Runtime 都省略时，Service 将预设留空。SDK Open/Resume 使用自身默认值 `fullAccess` 处理省略的预设。
 
 Session spec 保存初始配置，包括创建时继承的 Runtime 预设。resume 重新请求保存的初始值。
-load 保存和使用本次显式值。可变配置不属于恢复身份；
+import 保存本次显式值，直到独立 resume 才向原生会话应用。可变配置不属于恢复身份；
 由 SDK 按持久 ID 和 cwd 恢复，返回的原生 ID 必须匹配。旧 spec 省略 config 保持可读，
 不迁移个人运行数据。初始配置不是当前生效值快照。
 
@@ -53,7 +53,7 @@ ACK 推断生效，不制造配置事件或完整目录。ACP 完整观察仅在
 
 Service 接纳时一次解析持久身份，固定 runBinding、Runtime、Session/source，并承担原运行在途责任。
 仅当前有效在线运行可派发，准入沿用 prompt（包括首次状态观察前已验证 live 绑定的例外）。
-offline、detached unknown、opening、closing、未完成 load 及 Runtime stop 栅栏拒绝；不隐式 start/resume。
+offline、detached unknown、opening、closing、旧版未完成加载及 Runtime stop 栅栏拒绝；不隐式 start/resume。
 active/running/requires_action 无需 idle。close/stop 封闭新更新；已接纳更新仍归原运行，
 旧响应不能改写后来运行。网络调用不持有全局锁；取消调用者 context 不证明未执行。
 
@@ -68,8 +68,9 @@ model/effort 写 spec.config，实际改变时递增 generation；title 写 `ses
 重复值仍派发，持久记录无变化时返回 persistence=unchanged。title 不支持时返回
 persistence=not_attempted 与 skipped=unsupported，不报业务错误。原生接受后持久化失败或结果未知时
 返回错误并保留接受证据，不重发原生调用。
-未发出 sent=false；明确原生拒绝 sent=true/nativeAccepted=false；派发未知 sent=true 且
-nativeAccepted 缺失。SDK 证据较弱时 MASS 不补强，不按本地入队填 sent。
+确认未发出时 sent=false；本次请求的匹配原生拒绝证明已发出且未接受。完整写出但没有可确认响应时
+sent=true，nativeAccepted 缺失；部分写出或证据不能归属本次请求时 sent 缺失。错误分类和本地入队本身都不证明完整写出。
+标题能力缺失不派发；若原生通过匹配响应告知不支持，保留完整写出证据，但不填接纳结论。
 Go 调用者同时取得回执和错误。公开消息使用 [JSON-RPC 错误模型](../../bindings/jsonrpc.md#错误模型)。
 
 | 观察到的结果 | 业务错误 |
@@ -88,4 +89,4 @@ Runtime 把初始 model、effort 和权限预设交给原生打开或恢复操�
 
 ## 实时原文开关
 
-`SessionSpec.disableNativeEvents` 设为 `true` 时关闭实时原文。省略或 `false` 时透传 SDK 的全部实时原文，沿用 SDK 的类型与顺序。Service 保存该值并在加载、恢复和运行时重建时传入 SDK。该开关在建立附着时确定。[实时事件](events.md)
+`SessionSpec.disableNativeEvents` 设为 `true` 时关闭实时原文。省略或 `false` 时透传 SDK 的全部实时原文，沿用 SDK 的类型与顺序。Service 保存该值并在恢复和运行时重建时传入 SDK。该开关在建立附着时确定。[实时事件](events.md)

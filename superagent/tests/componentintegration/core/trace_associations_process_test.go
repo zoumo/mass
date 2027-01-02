@@ -146,7 +146,7 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 	require.Len(t, attempted, 1, "the reconciliation dispatch must not resubmit the native batch")
 	db := issueRecoveryDB(t, f)
 	for _, receipt := range receipts {
-		require.Equal(t, attempted[0].InputID, requireInputEvidenceSettlement(t, db, receipt.EventID, router))
+		require.Equal(t, attempted[0].InputID, requirePromptRetrySettlement(t, db, receipt.EventID, router))
 	}
 	require.NotEmpty(t, attempted[0].Content)
 	require.NotNil(t, attempted[0].Content[0].Text)

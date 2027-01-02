@@ -148,16 +148,6 @@ func (s SessionStatus) MarshalJSON() ([]byte, error) {
 	return json.Marshal(wire)
 }
 
-type SessionLoad struct {
-	Config              *runtime.InitialSessionConfig `json:"config,omitempty"`
-	Metadata            Metadata                      `json:"metadata"`
-	RuntimeRef          string                        `json:"runtimeRef"`
-	Cwd                 string                        `json:"cwd"`
-	SessionID           string                        `json:"sessionId"`
-	DisableNativeEvents bool                          `json:"disableNativeEvents,omitempty"`
-	Tools               *runtime.ToolOptions          `json:"tools,omitempty"`
-	MCPServers          *[]runtime.MCPServer          `json:"mcpServers,omitempty"`
-}
 type HistoryLoadStatus struct {
 	LoadID               string                  `json:"loadId"`
 	Phase                string                  `json:"phase" enum:"accepted,replaying,native_completed,completed,failed,canceled"`
@@ -169,10 +159,6 @@ type HistoryLoadStatus struct {
 	LastCommittedEventID string                  `json:"lastCommittedEventId,omitempty"`
 	Error                *runtime.OperationError `json:"error,omitempty"`
 }
-type SessionLoadAccepted struct {
-	Session Session `json:"session"`
-	LoadID  string  `json:"loadId"`
-}
 type Session struct {
 	Metadata Metadata        `json:"metadata"`
 	Spec     SessionSpec     `json:"spec"`
@@ -181,17 +167,28 @@ type Session struct {
 }
 
 type SessionRecovery struct {
-	RuntimeUID        string                       `json:"runtimeUid"`
-	LocalCwd          string                       `json:"localCwd,omitempty"`
-	RuntimeGeneration uint64                       `json:"runtimeGeneration,omitempty"`
-	Anchor            *agent.HistoryCoverageAnchor `json:"anchor,omitempty"`
-	InputJournalHead  string                       `json:"inputJournalHead,omitempty"`
-	Route             uint64                       `json:"route,omitempty"`
-	Previous          map[string]SessionTarget     `json:"previous,omitempty"`
-	HandoffHistory    HandoffHistory               `json:"handoffHistory,omitzero"`
+	ImportPending     bool                            `json:"importPending,omitempty"`
+	ImportedThrough   uint64                          `json:"importedThrough,omitempty"`
+	RuntimeUID        string                          `json:"runtimeUid"`
+	LocalCwd          string                          `json:"localCwd,omitempty"`
+	RuntimeGeneration uint64                          `json:"runtimeGeneration,omitempty"`
+	Anchor            *agent.HistoryCoverageAnchor    `json:"anchor,omitempty"`
+	InputJournalHead  string                          `json:"inputJournalHead,omitempty"`
+	Route             uint64                          `json:"route,omitempty"`
+	Previous          map[string]SessionTarget        `json:"previous,omitempty"`
+	Retired           map[uint64]RetiredSessionTarget `json:"retired,omitempty"`
+	HandoffHistory    HandoffHistory                  `json:"handoffHistory,omitzero"`
+}
+
+type RetiredSessionTarget struct {
+	RuntimeRef       string `json:"runtimeRef"`
+	RuntimeUID       string `json:"runtimeUid"`
+	NativeID         string `json:"nativeId"`
+	ReleaseConfirmed bool   `json:"releaseConfirmed,omitempty"`
 }
 
 type SessionTarget struct {
+	ReleaseConfirmed  bool                         `json:"releaseConfirmed,omitempty"`
 	RuntimeUID        string                       `json:"runtimeUid"`
 	RuntimeGeneration uint64                       `json:"runtimeGeneration"`
 	NativeID          string                       `json:"nativeId"`
@@ -204,6 +201,7 @@ type HandoffHistory struct {
 	After      uint64 `json:"after"`
 	Through    uint64 `json:"through"`
 	EndEventID string `json:"endEventId,omitempty"`
+	AttemptID  string `json:"attemptId,omitempty"`
 }
 
 type SessionHandoffTarget struct {
@@ -212,27 +210,12 @@ type SessionHandoffTarget struct {
 	Effort     string `json:"effort,omitempty"`
 }
 
-type SessionHandoff struct {
-	Target         SessionHandoffTarget `json:"target"`
-	WithoutHistory bool                 `json:"withoutHistory,omitempty"`
-	Prompt         *runtime.Input       `json:"prompt,omitempty"`
+type SessionHandoffResult struct {
+	Session  Session
+	Warnings []SessionWarning
 }
 
 const ManagedBindingAnnotation = "superagent.mass/binding-id"
-
-// SessionCreateInput is transient operation data, not a persistent Session.
-type SessionCreateInput struct {
-	Metadata     Metadata       `json:"metadata"`
-	Spec         SessionSpec    `json:"spec"`
-	InitialInput *runtime.Input `json:"initialInput,omitempty"`
-}
-
-// SessionCreated preserves the resource response shape without persisting receipt.
-type SessionCreated struct {
-	Session
-	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
-	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
-}
 
 // ConfigUpdated is the persistent Session and the evidence from one setConfig call.
 type ConfigUpdated struct {
@@ -252,19 +235,16 @@ func (b CredentialBinding) FileName(namespace, name string) string {
 	return fmt.Sprintf("g%d-%x.env", b.Generation, digest)
 }
 
-type CredentialRotation struct {
-	SessionUID      string            `json:"sessionUid"`
+type CredentialRotationV7 struct {
 	ResourceVersion string            `json:"resourceVersion"`
 	PreviousPath    string            `json:"previousPath"`
 	Previous        CredentialBinding `json:"previous"`
 	Next            CredentialBinding `json:"next"`
 }
 
-type SessionResume struct {
-	CredentialRotation *CredentialRotation `json:"credentialRotation,omitempty"`
-	// SystemPrompt overrides the saved additional instructions for this attachment.
-	SystemPrompt *string        `json:"systemPrompt,omitempty"`
-	Prompt       *runtime.Input `json:"prompt,omitempty"`
+type SessionResumeV7 struct {
+	SystemPrompt       *string               `json:"systemPrompt,omitempty"`
+	CredentialRotation *CredentialRotationV7 `json:"credentialRotation,omitempty"`
 }
 
 type SessionWarning struct {
@@ -277,56 +257,11 @@ const (
 	SessionWarningSourceCleanupUnconfirmed = "source_cleanup_unconfirmed"
 )
 
-// SessionTransition is the resume or handoff outcome, not a durable resource.
-type SessionTransition struct {
-	Session       `json:"session"`
-	PromptReceipt *runtime.InputReceipt   `json:"promptReceipt,omitempty"`
-	PromptError   *runtime.OperationError `json:"promptError,omitempty"`
-	Warnings      []SessionWarning        `json:"warnings,omitempty"`
-}
-
-// MarshalJSON omits unknown fields on partial receipts. A definite
-// not_applied receipt retains the SDK's required empty submission.
-func (r SessionTransition) MarshalJSON() ([]byte, error) {
-	type response SessionTransition
-	return json.Marshal(struct {
-		response
-		Receipt any `json:"promptReceipt,omitempty"`
-	}{response(r), initialInputReceiptJSON(r.PromptReceipt)})
-}
-
-func initialInputReceiptJSON(receipt *runtime.InputReceipt) any {
-	if receipt == nil {
-		return nil
-	}
-	if receipt.Result != "" {
-		return receipt
-	}
-	return struct {
-		InputID    string             `json:"inputId,omitempty"`
-		Submission string             `json:"submission,omitempty"`
-		Acceptance runtime.Acceptance `json:"acceptance"`
-	}{receipt.InputID, receipt.Submission, receipt.Acceptance}
-}
-
-func InitialInputError(operation string, receipt *runtime.InputReceipt) *runtime.OperationError {
-	if receipt != nil {
-		switch receipt.Result {
-		case agent.InputNotApplied:
-			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Initial input was not applied"}
-		case agent.InputApplied:
-			if receipt.Submission != "" && (receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
-				return nil
-			}
-		}
-	}
-	return &runtime.OperationError{Code: "outcome_unknown", Reason: operation + "_input_unverified", Message: "Initial input result unconfirmed; inspect the event stream before sending again"}
-}
-
 type SessionRef struct {
 	Namespace string `json:"namespace,omitempty"`
 	Name      string `json:"name,omitempty"`
 	SessionID string `json:"sessionId,omitempty"`
+	NativeID  string `json:"-"`
 }
 
 // SessionClosePrecondition fences close to the Session snapshot a caller
@@ -335,9 +270,23 @@ type SessionClosePrecondition struct {
 	ResourceVersion string `json:"resourceVersion" minLength:"1"`
 }
 
+type SessionPromptPrecondition struct {
+	NativeID string
+}
+
 type RuntimeQuery struct {
 	Type  string `json:"type,omitempty"`
 	State string `json:"state,omitempty"`
+}
+
+type PageRequest struct {
+	After string `json:"after,omitempty"`
+	Limit int    `json:"limit,omitempty"`
+}
+
+type RuntimePage struct {
+	Items []Runtime `json:"items"`
+	Next  string    `json:"next,omitempty"`
 }
 
 // SessionArchiveFilter selects Sessions by archive visibility.
@@ -360,13 +309,14 @@ func ValidateSessionArchiveFilter(filter SessionArchiveFilter) error {
 }
 
 type SessionQuery struct {
-	Namespace  string               `json:"namespace,omitempty"`
-	RuntimeRef string               `json:"runtimeRef,omitempty"`
-	State      events.SessionState  `json:"state,omitempty"`
-	SessionID  string               `json:"sessionId,omitempty"`
-	Archive    SessionArchiveFilter `json:"archive,omitempty"`
-	After      string               `json:"after,omitempty"`
-	Limit      int                  `json:"limit,omitempty"`
+	Namespace     string               `json:"namespace,omitempty"`
+	RuntimeRef    string               `json:"runtimeRef,omitempty"`
+	State         events.SessionState  `json:"state,omitempty"`
+	SessionID     string               `json:"sessionId,omitempty"`
+	Archive       SessionArchiveFilter `json:"archive,omitempty"`
+	After         string               `json:"after,omitempty"`
+	Limit         int                  `json:"limit,omitempty"`
+	PublishedOnly bool                 `json:"-"`
 }
 type SessionPage struct {
 	Items []Session `json:"items"`

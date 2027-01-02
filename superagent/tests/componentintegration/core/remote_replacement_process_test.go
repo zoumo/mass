@@ -14,8 +14,10 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -101,10 +103,10 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 			router := corefixture.WaitBinding(t, process, "router", "", "ready")
 			original, source := nativeWorkIssue(t, fixture, process, peer, startRoleMCP(t, fixture, router), "remote-replacement")
 			oldEvent := corefixture.WaitDelivered(t, process, source.MessageID, "issue", original.OwnerID)
-			ref := resource.SessionRef{SessionID: original.SessionID}
+			ref := resource.SessionRef{Namespace: original.Namespace, Name: original.Name}
 			require.Eventually(t, func() bool {
-				var value resource.Session
-				return mass.GetSession(t.Context(), ref, &value) == nil && value.Status.State == "idle"
+				var value rpcwire.SessionV7
+				return rpcfixture.SaveResult(&value)(mass.GetSessionV7(t.Context(), ref)) == nil && value.Status.State == "idle"
 			}, 5*time.Second, 50*time.Millisecond)
 			var applied resource.Runtime
 			require.NoError(t, mass.GetRuntime(t.Context(), original.RuntimeRef, &applied))
@@ -150,8 +152,8 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 			}
 			process.Stop(t, false)
 			closeReleasedIssueSession(t, mass, original)
-			var released resource.Session
-			require.NoError(t, mass.GetSession(t.Context(), ref, &released))
+			var released rpcwire.SessionV7
+			require.NoError(t, rpcfixture.SaveResult(&released)(mass.GetSessionV7(t.Context(), ref)))
 			db := issueRecoveryDB(t, fixture)
 			if scenario.legacyClose != "" {
 				method := scenario.legacyClose
@@ -175,11 +177,11 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 				require.NoError(t, err)
 				defer probe.Close()
 				require.NoError(t, probe.SetReadDeadline(time.Now().Add(3*time.Second)))
-				require.Equal(t, peer.nativeID(t, original.SessionID), released.Status.NativeID)
-				require.NoError(t, probe.WriteJSON(map[string]any{"id": 1, "method": "thread/read", "params": map[string]any{"threadId": released.Status.NativeID}}))
+				require.Equal(t, peer.nativeID(t, original.SessionID), released.Status.Agent.SessionID)
+				require.NoError(t, probe.WriteJSON(map[string]any{"id": 1, "method": "thread/read", "params": map[string]any{"threadId": released.Status.Agent.SessionID}}))
 				_, reply, err := probe.ReadMessage()
 				require.NoError(t, err)
-				require.Contains(t, string(reply), released.Status.NativeID, "stopping MASS did not remove A from the external service")
+				require.Contains(t, string(reply), released.Status.Agent.SessionID, "stopping MASS did not remove A from the external service")
 				require.Contains(t, string(reply), original.Workspace)
 			}
 			const pending = "evt-remote-replacement"
@@ -208,9 +210,9 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 			}
 			if scenario.stop && !scenario.changeSpec {
 				missRecovery.Store(false)
-				var resumed resource.Session
-				require.NoError(t, mass.ResumeSession(t.Context(), ref, &resumed))
-				require.Equal(t, original.SessionUID, resumed.Metadata.UID)
+				var resumed rpcwire.SessionV7
+				require.NoError(t, rpcfixture.SaveResult(&resumed)(mass.ResumeSessionV7(t.Context(), ref, resource.SessionResumeV7{})))
+				require.Equal(t, original.Namespace+"/"+original.Name, resumed.Metadata.Namespace+"/"+resumed.Metadata.Name)
 				var ready sessionpkg.SessionBinding
 				require.Eventually(t, func() bool {
 					ready = corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
@@ -218,7 +220,7 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 				}, 28*time.Second, 100*time.Millisecond)
 				require.Equal(t, original.ID, ready.ID)
 				require.Equal(t, original.SessionID, ready.SessionID)
-				require.Equal(t, original.SessionUID, ready.SessionUID)
+				require.Equal(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
 				require.Len(t, corefixture.Bindings(t, process), 2)
 			}
 		})
@@ -265,5 +267,5 @@ func TestRemoteCodexRouterTimeoutCannotReplace(t *testing.T) {
 	call.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, process, queued.EventID, "sent")
 	require.Equal(t, original.ID, ready.ID)
-	require.Equal(t, original.SessionUID, ready.SessionUID)
+	require.Equal(t, original.Namespace+"/"+original.Name, ready.Namespace+"/"+ready.Name)
 }

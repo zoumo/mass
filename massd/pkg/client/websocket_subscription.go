@@ -85,9 +85,15 @@ func (c *Client) SubscribeBusiness(ctx context.Context, ref resource.SessionRef)
 }
 
 func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, mode subscriptionMode) (_ *Subscription, resultErr error) {
-	if err := validateSessionRef(ref); err != nil {
+	target, err := encodeSessionRefV7(ref)
+	if err != nil {
 		return nil, err
 	}
+	pending := mode == subscriptionChat
+	params := struct {
+		SessionRef          sessionRefV7 `json:"sessionRef"`
+		PendingInteractions bool         `json:"pendingInteractions,omitempty"`
+	}{target, pending}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -99,7 +105,6 @@ func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, mode su
 		queue:   make(chan events.SessionEvent, c.subscriptionQueueCapacity),
 		done:    make(chan struct{}),
 	}
-	pending := mode == subscriptionChat
 	if pending && c.chatSubscriptionQueueWait > 0 {
 		subscription.queueWait = c.chatSubscriptionQueueWait
 		subscription.queueSpace = make(chan struct{}, 1)
@@ -135,16 +140,7 @@ func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, mode su
 	}
 
 	var raw json.RawMessage
-	params := struct {
-		Session             resource.SessionRef `json:"session"`
-		PendingInteractions bool                `json:"pendingInteractions,omitempty"`
-	}{Session: ref, PendingInteractions: pending}
 	err = conn.Call(ctx, "session/subscribe", params, &raw, stream.callOptions(ctx)...)
-	if rpcErr, ok := errors.AsType[*rpc2.Error](err); pending && ok && rpcErr.Code == rpc2.CodeInvalidParams && ctx.Err() == nil {
-		// Older v1 servers reject the extra field before reserving a subscription.
-		params.PendingInteractions = false
-		err = conn.Call(ctx, "session/subscribe", params, &raw, stream.callOptions(ctx)...)
-	}
 	if err != nil {
 		err = c.callError(ctx, stream, err)
 		subscription.failSetup(err)
@@ -294,7 +290,7 @@ func (s *Subscription) handle(req *rpc2.Request) {
 			s.protocolFailure("invalid session/event notification")
 			return
 		}
-		if err := rpcwire.DecodeStrict(*req.Params, &notification); err != nil {
+		if err := s.decodeEvent(*req.Params, &notification); err != nil {
 			if errors.Is(err, events.ErrLegacyEventSchema) {
 				s.finish(err)
 				return
@@ -325,6 +321,19 @@ func (s *Subscription) handle(req *rpc2.Request) {
 	default:
 		s.protocolFailure("unexpected server notification")
 	}
+}
+
+func (s *Subscription) decodeEvent(raw json.RawMessage, notification *sessionEventNotification) error {
+	var wire struct {
+		SubscriptionID string          `json:"subscriptionId"`
+		Event          json.RawMessage `json:"event"`
+	}
+	if err := rpcwire.DecodeStrict(raw, &wire); err != nil {
+		return err
+	}
+	event, err := decodeSessionEventV7(wire.Event)
+	*notification = sessionEventNotification{SubscriptionID: wire.SubscriptionID, Event: event}
+	return err
 }
 
 func (s *Subscription) enqueue(event events.SessionEvent) {

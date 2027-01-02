@@ -1,9 +1,12 @@
 import "../modules/service/main.tsp";
+import "./runtime-v7.tsp";
+import "./jsonrpc-session-v7.tsp";
+import "./jsonrpc-observe-v7.tsp";
 
 namespace MASS.Design.RPC;
 
 /** MASS 应用协议版本；与信封中的 JSON-RPC 2.0 分开表达。 */
-alias ProtocolVersion = "6";
+alias ProtocolVersion = "7";
 
 @minValue(0)
 @maxValue(9007199254740991)
@@ -31,8 +34,11 @@ model Error {
   message: string;
   data?:
     | MASS.Design.OperationError
-    | InjectFailure
-    | CancelFailure
+    | V7.PromptFailure
+    | V7.SessionReceiptFailure<V7.InjectReceipt>
+    | V7.SessionReceiptFailure<V7.AnswerReceipt>
+    | V7.SessionReceiptFailure<V7.CancelReceipt>
+    | V7.SessionReceiptFailure<V7.ConfigReceipt>
     | ProtocolErrorData;
 }
 
@@ -67,75 +73,18 @@ model Subscribed {
   subscriptionId: string;
 }
 
-/** v6 必选方法。命名参数映射为 params 对象；RPC 错误由 Failure 表达。 */
-interface Methods {
+/** v7 的全部请求。命名参数映射为 params 对象；错误映射为 Failure。 */
+interface Methods
+  extends V7.RuntimeMethods,
+    V7.SessionIdentityMethods,
+    V7.PromptMethods,
+    V7.SessionReceiptMethods,
+    V7.SessionObservationMethods {
   initialize(
     protocolVersion: ProtocolVersion,
     clientInfo?: PeerInfo,
   ): Initialized;
-
-  @parameterVisibility(Lifecycle.Create)
-  `runtime/create`(input: RuntimeCreate): Runtime;
-  `runtime/get`(runtimeRef: string): Runtime;
-  `runtime/list`(query?: RuntimeQuery): Runtime[];
-  `runtime/update`(runtimeRef: string, spec: RuntimeSpec): Runtime;
-  `runtime/start`(runtimeRef: string): Runtime;
-  `runtime/stop`(runtimeRef: string): Runtime;
-  `runtime/delete`(runtimeRef: string): null;
-
-  @parameterVisibility(Lifecycle.Create)
-  `session/create`(input: SessionCreate): SessionCreated;
-  `session/get`(session: SessionRef): Session;
-  `session/list`(query?: SessionQuery): Page<Session>;
-  `session/archive`(session: SessionRef, force?: boolean): Session;
-  `session/unarchive`(session: SessionRef): Session;
-  /** Service 错误仍用 -32000；附带的提问失败则保留 result.session 和可用回执。 */
-  `session/resume`(session: SessionRef, ...SessionResume): SessionTransition;
-  `session/handoff`(session: SessionRef, ...SessionHandoff): SessionTransition;
-  /** 可选 resourceVersion 前置条件；省略保持普通 close。版本变化返回 conflict 且不关闭。 */
-  `session/close`(
-    session: SessionRef,
-    precondition?: SessionClosePrecondition,
-  ): Session;
-  `session/inject`(session: SessionRef, input: SessionInput): InjectReceipt;
-  `session/prompt`(session: SessionRef, input: SessionInput): InputReceipt;
-  `session/inputEvidence`(session: SessionRef, inputId: InputId): InputEvidence;
-  `session/answer`(
-    session: SessionRef,
-    interaction: InteractionRef,
-    answer: InteractionAnswer,
-  ): InteractionReceipt;
-  `session/setConfig`(session: SessionRef, change: ConfigChange): ConfigUpdated;
-  `session/cancel`(session: SessionRef): CancelReceipt;
-  `session/history`(session: SessionRef, query?: HistoryQuery): HistoryPage;
-
-  @parameterVisibility(Lifecycle.Create)
-  `session/load`(input: SessionLoad): SessionLoadAccepted;
-  `session/cancelLoad`(session: SessionRef, loadId: string): HistoryLoadStatus;
-  /** pendingInteractions 为 true 时仅接受 sessionId 形式的 SessionRef，
-   * 先返回订阅成功响应，再按序发送当前运行的待答交互补发事件与实时事件。 */
-  `session/subscribe`(
-    session: SessionRef,
-    pendingInteractions?: boolean,
-  ): Subscribed;
-  `session/unsubscribe`(subscriptionId: string): null;
-}
-
-/** v6 可选扩展，不改变 initialize。未实现时按未知方法返回 -32601。 */
-interface OptionalMethods {
-  /** 默认 refresh 为 false；目录状态在 result，操作失败在 error。 */
-  `runtime/listModels`(
-    runtimeRef: string,
-    refresh?: boolean,
-  ): RuntimeModelCatalog;
 }
 
 /** 服务端通知无 ID；没有要求客户端回执的反向业务请求。 */
-interface Notifications {
-  /** event.native.raw 遵守通用 JSON 校验，发送前可归一化重复键和孤立 UTF-16 代理项。 */
-  `session/event`(subscriptionId: string, event: SessionEvent): void;
-  `subscription/closed`(
-    subscriptionId: string,
-    error?: MASS.Design.OperationError,
-  ): void;
-}
+interface Notifications extends V7.SessionObservationNotifications {}

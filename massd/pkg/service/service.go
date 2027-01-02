@@ -56,6 +56,7 @@ type RuntimeService interface {
 	CreateRuntime(resource.Runtime) (resource.Runtime, error)
 	GetRuntime(string) (resource.Runtime, error)
 	ListRuntimes(resource.RuntimeQuery) ([]resource.Runtime, error)
+	ListRuntimePage(resource.RuntimeQuery, resource.PageRequest) (resource.RuntimePage, error)
 	UpdateRuntime(string, resource.RuntimeSpec) (resource.Runtime, error)
 	DeleteRuntime(string) error
 	StopRuntime(context.Context, string) (resource.Runtime, error)
@@ -63,23 +64,18 @@ type RuntimeService interface {
 	ListRuntimeModels(context.Context, string, bool) (resource.RuntimeModelCatalog, error)
 }
 type SessionService interface {
-	HandoffSession(context.Context, resource.SessionRef, resource.SessionHandoff) (resource.SessionTransition, error)
+	HandoffSessionV7(context.Context, resource.SessionRef, resource.SessionHandoffTarget) (resource.SessionHandoffResult, error)
 	Inject(context.Context, resource.SessionRef, runtime.Input) (runtime.InjectReceipt, error)
 	SetSessionConfig(context.Context, resource.SessionRef, runtime.ConfigChange) (resource.ConfigUpdated, error)
-	ResolveSession(namespace, nameOrID string) (resource.SessionRef, error)
 	CreateSession(context.Context, resource.Session) (resource.Session, error)
-	CreateSessionWithInput(context.Context, resource.SessionCreateInput) (resource.SessionCreated, error)
 	GetSession(resource.SessionRef) (resource.Session, error)
 	ListSessions(resource.SessionQuery) (resource.SessionPage, error)
-	ArchiveSession(resource.SessionRef) (resource.Session, error)
 	ArchiveSessionWithForce(context.Context, resource.SessionRef, bool) (resource.Session, error)
 	UnarchiveSession(resource.SessionRef) (resource.Session, error)
-	CloseSession(context.Context, resource.SessionRef) (resource.Session, error)
 	CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error)
-	ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionTransition, error)
-	LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error)
-	CancelHistoryLoad(context.Context, resource.SessionRef, string) (resource.HistoryLoadStatus, error)
-	SendPrompt(context.Context, resource.SessionRef, runtime.Input) (runtime.InputReceipt, error)
+	ResumeSessionV7(context.Context, resource.SessionRef, resource.SessionResumeV7) (resource.Session, error)
+	ImportSession(context.Context, resource.Metadata, resource.SessionSpec, string) (resource.Session, error)
+	SendPromptV7(context.Context, resource.SessionRef, runtime.PromptInput, *resource.SessionPromptPrecondition) (runtime.InputReceipt, error)
 	Cancel(context.Context, resource.SessionRef) (runtime.CancelReceipt, error)
 	AnswerInteraction(context.Context, resource.SessionRef, string, any) (runtime.InteractionReceipt, error)
 	ListHistoryEvents(resource.SessionRef, store.HistoryQuery) (store.HistoryPage, error)
@@ -97,6 +93,7 @@ type runBinding struct {
 	err           error
 	pending       map[string]*opening
 	lanes         map[string]*lane
+	retired       map[*sessionBinding]*lane
 	op            sync.Mutex
 	admission     sync.RWMutex
 	started       bool
@@ -183,13 +180,11 @@ type lane struct {
 	parked              bool
 	handoffCleaning     bool
 	route               uint64
-	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding
 	inputInFlight       bool // protected by Service.mu
 	pendingRequests     map[agent.InteractionRef]struct{}
 	configMu            sync.Mutex
 	unconfirmedConfig   map[agent.ConfigID]struct{}
-	load                *historyLoad
 	admission           sync.RWMutex
 	releasing           bool
 	processExited       bool
@@ -237,7 +232,8 @@ type Service struct {
 	meta               metastore.MetaStore
 	history            EventStore
 	registry           *runtime.Registry
-	startup            sync.Mutex
+	startup            sync.RWMutex
+	imports            int
 	mu                 sync.Mutex
 	runs               map[string]*runBinding
 	broadcasts         map[string]*sessionBroadcast
@@ -247,6 +243,7 @@ type Service struct {
 	closing            bool
 	resumes            map[string]*resumeAttempt
 	resumeSlots        chan struct{}
+	prompts            promptCache
 	idleTimeout        time.Duration
 	clock              Clock
 	telemetry          serviceTelemetry
@@ -300,30 +297,31 @@ func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runt
 }
 
 func (s *Service) AnswerInteraction(ctx context.Context, ref resource.SessionRef, interaction string, answer any) (runtime.InteractionReceipt, error) {
+	notSent := runtime.InteractionReceipt{Interaction: interaction, Evidence: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	if err := ctx.Err(); err != nil {
-		return runtime.InteractionReceipt{}, err
+		return notSent, err
 	}
 	r, resolveErr := s.readSession(ref)
 	if resolveErr != nil {
-		return runtime.InteractionReceipt{}, resolveErr
+		return notSent, resolveErr
 	}
 	ref = resource.SessionRef{SessionID: r.Status.SessionID}
 	if interaction == "" || !utf8.ValidString(interaction) {
-		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid interaction reference")
+		return notSent, runtime.InvalidArgument("invalid interaction reference")
 	}
 	if err := events.CheckDynamicJSON(answer); err != nil {
-		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid JSON answer")
+		return notSent, runtime.InvalidArgument("invalid JSON answer")
 	}
 	raw, err := json.Marshal(answer)
 	if err != nil {
-		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid JSON answer")
+		return notSent, runtime.InvalidArgument("invalid JSON answer")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	if err = decoder.Decode(&answer); err != nil {
-		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid JSON answer")
+		return notSent, runtime.InvalidArgument("invalid JSON answer")
 	}
-	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.answer", route: &r}, runtime.InteractionReceipt{}, func(owner context.Context, run *runBinding, lane *lane) (runtime.InteractionReceipt, error) {
+	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.answer", route: &r}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InteractionReceipt, error) {
 		evidence, err := lane.binding.AnswerInteraction(owner, interaction, answer)
 		return runtime.InteractionReceipt{Interaction: interaction, Evidence: evidence}, err
 	})
@@ -501,17 +499,7 @@ func (s *Service) startRuntime(ctx context.Context, name string) (_ resource.Run
 
 var uuidSessionName = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-func (s *Service) CreateSession(ctx context.Context, r resource.Session) (resource.Session, error) {
-	result, err := s.createSession(ctx, r, nil)
-	return result.Session, err
-}
-
-// CreateSessionWithInput accepts transient caller input exactly once during open.
-func (s *Service) CreateSessionWithInput(ctx context.Context, input resource.SessionCreateInput) (resource.SessionCreated, error) {
-	return s.createSession(ctx, resource.Session{Metadata: input.Metadata, Spec: input.Spec}, input.InitialInput)
-}
-
-func (s *Service) createSession(ctx context.Context, r resource.Session, initial *runtime.Input) (_ resource.SessionCreated, resultErr error) {
+func (s *Service) CreateSession(ctx context.Context, r resource.Session) (_ resource.Session, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.create")
 	owned := false
 	defer func() {
@@ -520,44 +508,44 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		}
 	}()
 	if err := ctx.Err(); err != nil {
-		return resource.SessionCreated{}, err
+		return resource.Session{}, err
 	}
 	if uuidSessionName.MatchString(r.Metadata.Name) {
-		return resource.SessionCreated{}, &runtime.OperationError{Code: "invalid_argument", Reason: "session_name_is_uuid", Message: "Session creation name must not be a UUID"}
+		return resource.Session{}, &runtime.OperationError{Code: "invalid_argument", Reason: "session_name_is_uuid", Message: "Session creation name must not be a UUID"}
 	}
 	if err := validateMetadata(r.Metadata, true); err != nil {
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	if title, present := r.Metadata.Annotations[resource.SessionTitleAnnotation]; present {
 		if err := resource.ValidateSessionTitle(title); err != nil {
-			return resource.SessionCreated{}, err
+			return resource.Session{}, err
 		}
 	}
 	r.Metadata.Annotations = maps.Clone(r.Metadata.Annotations)
 	r.Metadata.Labels = maps.Clone(r.Metadata.Labels)
 	if r.Spec.Archived {
-		return resource.SessionCreated{}, runtime.InvalidArgument("session archived flag is read-only on creation")
+		return resource.Session{}, runtime.InvalidArgument("session archived flag is read-only on creation")
 	}
 	if r.Status.SessionID != "" || r.Status.NativeID != "" || r.Status.State != "" || r.Status.LastWorkState != "" || r.Status.AppliedGeneration != 0 || r.Status.RuntimeGeneration != 0 || r.Status.Capabilities != nil || r.Status.EffectiveTools != nil {
-		return resource.SessionCreated{}, runtime.InvalidArgument("system status is read-only")
+		return resource.Session{}, runtime.InvalidArgument("system status is read-only")
 	}
 	if !validName(r.Spec.RuntimeRef) {
-		return resource.SessionCreated{}, runtime.InvalidArgument("invalid runtime reference")
+		return resource.Session{}, runtime.InvalidArgument("invalid runtime reference")
 	}
 	if !filepath.IsAbs(r.Spec.Cwd) {
-		return resource.SessionCreated{Session: r}, runtime.InvalidArgument("absolute cwd required")
+		return r, runtime.InvalidArgument("absolute cwd required")
 	}
 	if err := validateSessionConfig(r.Spec.SessionSpec); err != nil {
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	if r.Metadata.UID != "" || r.Metadata.Generation != 0 || r.Metadata.ResourceVersion != "" || !r.Metadata.CreatedAt.IsZero() {
-		return resource.SessionCreated{Session: r}, runtime.InvalidArgument("system metadata is read-only")
+		return r, runtime.InvalidArgument("system metadata is read-only")
 	}
 	if _, err := s.meta.GetSession(resource.SessionRef{Namespace: r.Metadata.Namespace, Name: r.Metadata.Name}); !errors.Is(err, store.ErrNotFound) {
 		if err == nil {
 			err = store.ErrConflict
 		}
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
@@ -565,7 +553,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	closing := s.closing
 	s.mu.Unlock()
 	if closing {
-		return resource.SessionCreated{Session: r}, errors.New("service closing")
+		return r, errors.New("service closing")
 	}
 	if startRuntime {
 		if _, err := s.StartRuntime(ctx, r.Spec.RuntimeRef); err != nil {
@@ -574,7 +562,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 					Code: "not_found", Reason: runtime.CreateReasonRuntimeNotFound, Message: "Runtime not found; Session creation did not start",
 				}, err)
 			}
-			return resource.SessionCreated{Session: r}, err
+			return r, err
 		}
 	}
 	s.mu.Lock()
@@ -582,35 +570,24 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	closing = s.closing
 	s.mu.Unlock()
 	if run == nil || closing {
-		return resource.SessionCreated{Session: r}, errors.New("runtime unavailable")
+		return r, errors.New("runtime unavailable")
 	}
 	span.SetAttributes(providerAttribute(run.provider))
 	resolvedSpec, err := s.resolveSessionSpec(run, r.Spec.SessionSpec, true)
 	if err != nil {
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	r.Spec.Config = resolvedSpec.Config
-
-	if initial != nil {
-		copyInput, err := runtime.CopyInput(*initial)
-		if err != nil {
-			return resource.SessionCreated{}, err
-		}
-		initial = &copyInput
-		if err := run.core.ValidateInitialInput(*initial); err != nil {
-			return resource.SessionCreated{}, err
-		}
-	}
 	s.mu.Lock()
 	if s.closing || run.admissionError() != nil || !run.started || run.stopping {
 		s.mu.Unlock()
-		return resource.SessionCreated{Session: r}, errors.New("runtime unavailable")
+		return r, errors.New("runtime unavailable")
 	}
 	a := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	k := addressKey(a)
 	if run.pending[k] != nil || len(run.pending)+len(run.lanes) >= queueCapacity {
 		s.mu.Unlock()
-		return resource.SessionCreated{Session: r}, store.ErrConflict
+		return r, store.ErrConflict
 	}
 	owner, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	sessionID := uuid.NewString()
@@ -626,24 +603,22 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		if err == nil {
 			err = store.ErrConflict
 		}
-		return resource.SessionCreated{Session: r}, err
+		return r, err
 	}
 	type result struct {
-		session resource.SessionCreated
+		session resource.Session
 		err     error
 	}
 	resultCh := make(chan result, 1)
-	var settled *resource.SessionCreated
+	var settled *resource.Session
 	owned = true
 	go func() {
 		defer op.finish()
 		defer cancel()
-		var lane *lane
 		value, err := func() (resource.Session, error) {
 			binding := s.bindOpening(owner, run, op)
 			native, err := binding.Open(owner, runtime.OpenRequest{Spec: resolvedSpec})
 			if err != nil && native.SessionID != "" {
-				// Native thread exists even when its first dispatch receipt is uncertain.
 				// Keep its original address and buffered facts until explicit settlement.
 				cleanup := s.releaseOpening(owner, op)
 				s.mu.Lock()
@@ -710,12 +685,13 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				cleanup := s.releaseOpening(owner, op)
 				s.mu.Lock()
 				op.released = cleanup == nil
+				if op.released && errors.Is(err, store.ErrConflict) && run.pending[k] == op {
+					delete(run.pending, k)
+				}
 				s.mu.Unlock()
-				// Metadata may already be committed: retain reservation until explicit readback.
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
 			l := binding.openedLane(r, native.Source)
-			lane = l
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[sessionID] = l
@@ -743,10 +719,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			creationErr := l.err
 			title := r.Metadata.Annotations[resource.SessionTitleAnnotation]
 			if !abandoned && creationErr == nil {
-				settled = &resource.SessionCreated{Session: r}
-				if initial != nil {
-					settled.InitialInputError = unknownOutcome("create_input_unverified", "Initial input result unconfirmed")
-				}
+				settled = &r
 			}
 			s.mu.Unlock()
 			go s.process(context.WithoutCancel(ctx), run, l)
@@ -771,14 +744,8 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			op.finish()
 			return r, nil
 		}()
-		created := resource.SessionCreated{Session: value}
-		if err == nil && initial != nil {
-			input := s.submitResumeInput(owner, resource.SessionTransition{Session: value}, lane, *initial)
-			created.Session = input.Session
-			created.InitialInputReceipt, created.InitialInputError = input.PromptReceipt, input.PromptError
-		}
 		finishOperation(span, err, "")
-		resultCh <- result{created, err}
+		resultCh <- result{value, err}
 	}()
 	select {
 	case value := <-resultCh:
@@ -792,7 +759,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		}
 		op.abandoned = true
 		s.mu.Unlock()
-		return resource.SessionCreated{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), ctx.Err())
+		return resource.Session{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), ctx.Err())
 	}
 }
 
@@ -804,7 +771,7 @@ func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) 
 	switch session.Status.State {
 	case events.Idle, events.Running, events.RequiresAction:
 		s.mu.Lock()
-		l := s.reusableLaneLocked(session, nil)
+		l := s.reusableLaneLocked(session)
 		s.mu.Unlock()
 		session.Status.State, session.Status.LastWorkState, _ = s.currentSessionState(session, l)
 	}
@@ -833,7 +800,7 @@ func (s *Service) currentSessionState(session resource.Session, l *lane) (events
 	current := l.binding.Status().State
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.reusableLaneLocked(session, nil) != l {
+	if s.reusableLaneLocked(session) != l {
 		return events.Unknown, fallbackLastWork(), false
 	}
 	if !l.stateObserved || current == events.Unknown || l.observedState == events.Idle && current != events.Idle {
@@ -851,11 +818,15 @@ func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error)
 }
 
 func (s *Service) lookupSession(ref resource.SessionRef) (resource.Session, error) {
-	if ref.SessionID != "" {
-		if ref.Name != "" || ref.Namespace != "" {
+	if ref.SessionID != "" || ref.NativeID != "" {
+		if ref.Name != "" || ref.Namespace != "" || ref.SessionID != "" && ref.NativeID != "" {
 			return resource.Session{}, runtime.InvalidArgument("session reference forms are mutually exclusive")
 		}
-		if err := resource.ValidateSessionID(ref.SessionID); err != nil {
+		id := ref.SessionID
+		if ref.NativeID != "" {
+			id = ref.NativeID
+		}
+		if err := resource.ValidateSessionID(id); err != nil {
 			return resource.Session{}, err
 		}
 	} else if !validNamespace(ref.Namespace) || !validName(ref.Name) {
@@ -863,6 +834,9 @@ func (s *Service) lookupSession(ref resource.SessionRef) (resource.Session, erro
 	}
 	r, err := s.meta.GetSession(ref)
 	if err == nil {
+		if r.Recovery.ImportPending {
+			return resource.Session{}, store.ErrNotFound
+		}
 		err = resource.ValidateSessionID(r.Status.SessionID)
 	}
 	return r, err
@@ -881,45 +855,33 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err != nil {
 		return notSent, err
 	}
-	return s.sendPrompt(ctx, r, input, promptAttachment{})
+	return s.sendPrompt(ctx, r, input)
 }
 
-type promptAttachment struct {
-	lane                   *lane
-	requireConfirmedConfig bool
-}
-
-func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input, target promptAttachment) (runtime.InputReceipt, error) {
+func (s *Service) sendPrompt(ctx context.Context, session resource.Session, input runtime.Input) (runtime.InputReceipt, error) {
 	input = input.WithID()
 	if input.Purpose == "" {
 		input.Purpose = agent.UserInputPurposeUser
 	}
 	notSent := runtime.InputReceipt{InputID: input.InputID, Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	id := session.Status.SessionID
-	entry, found, err := s.findInput(session, input.InputID)
-	if err != nil {
-		return notSent, err
+	key, pending, receipt, err := s.prompts.begin(session, input, time.Now())
+	if !pending {
+		return receipt, err
 	}
-	if found {
-		return inputResult(entry, session, input)
+	settled := func(receipt runtime.InputReceipt, err error) {
+		s.prompts.finish(key, receipt, err, time.Now())
 	}
 	opts := sessionWorkOptions{
 		operation: "mass.session.prompt", input: true,
-		expected: target.lane, allowObservedUnknown: target.lane != nil || session.Recovery.Route != 0, route: &session,
+		allowObservedUnknown: session.Recovery.Route != 0, route: &session,
 	}
-	return sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
-		if target.lane != nil {
-			lane.configMu.Lock()
-			defer lane.configMu.Unlock()
-		}
-		if target.requireConfirmedConfig && len(lane.unconfirmedConfig) != 0 {
-			return notSent, &runtime.OperationError{Code: "conflict", Reason: "handoff_input_config_unconfirmed", Message: "Target configuration could not be confirmed; initial input was not sent"}
-		}
+	return sessionWorkOwned(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, settled, func(owner context.Context, _ *runBinding, lane *lane) (runtime.InputReceipt, error) {
 		current, err := s.readSession(resource.SessionRef{SessionID: id})
 		if err != nil {
 			return notSent, err
 		}
-		if current.Metadata.Generation != session.Metadata.Generation || !sameSessionRoute(session, current) {
+		if !sameSessionRoute(session, current) {
 			return notSent, runtime.FailedPrecondition("input target changed before admission")
 		}
 		return s.submitDialogue(owner, lane, current, input)
@@ -999,7 +961,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		route := e.Route()
 		s.mu.Lock()
 		pending := run.pending[addressKey(runtime.Address{Namespace: route.Namespace, SessionName: route.SessionName})]
-		l := run.lanes[binding.sessionID]
+		l := run.laneForBinding(binding)
 		if pending != nil && pending.binding == binding && (pending.buffering || l == nil) {
 			if pending.discard {
 				s.mu.Unlock()
@@ -1019,25 +981,13 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			s.mu.Unlock()
 			continue
 		}
-		var started *events.LoadControl
-		if l.load != nil && l.source == (events.Source{}) && l.load.source == (events.Source{}) {
-			p := e.Control
-			if p != nil && route.Source.SameRun(route.Source) && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && route.Namespace == l.session.Metadata.Namespace && route.SessionName == l.session.Metadata.Name {
-				l.source = route.Source
-				l.load.source = l.source
-				s.bindContextLocked(run, l)
-				if p.Phase == "started" && p.Validate() == nil {
-					started = p
-				}
-			}
-		}
 		if !l.source.SameRun(route.Source) || !sessionRouteMatches(route, l.session) {
 			// Old run facts cannot mutate or poison the current lane.
 			s.mu.Unlock()
 			continue
 		}
 		entry := s.admitDeliveryLocked(l, e)
-		if update, ok := e.Event.Payload().(events.StateUpdate); e.Control == nil && ok && e.Event.Replay == nil && e.Event.Validate() == nil {
+		if update, ok := e.Event.Payload().(events.StateUpdate); ok && e.Event.Replay == nil && e.Event.Validate() == nil {
 			if sdkStatusIdle(update.SessionStatus) {
 				s.scheduleIdleLocked(ctx, run, l)
 			} else if l.idleTimer != nil {
@@ -1045,7 +995,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 				// if the SDK has already returned to idle.
 				stopIdleTimerLocked(l)
 			}
-		} else if _, ok := e.Event.Payload().(events.InteractionClosed); ok && e.Control == nil && e.Event.Replay == nil {
+		} else if _, ok := e.Event.Payload().(events.InteractionClosed); ok && e.Event.Replay == nil {
 			s.scheduleIdleLocked(ctx, run, l)
 		}
 		// Normal delivery has 128 queued slots. The same channel reserves a
@@ -1058,7 +1008,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			retained.diagnostic = pendingDiagnostic
 			backpressure := !businessOverload && !l.overloaded
 			retained.backpressure = backpressure
-			settling := run.lanes[binding.sessionID] == l &&
+			settling := run.laneForBinding(binding) == l &&
 				(l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery)
 			s.mu.Unlock()
 			if !backpressure && !settling {
@@ -1068,23 +1018,6 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			<-retained.routed
 		} else {
 			s.mu.Unlock()
-		}
-		if started != nil {
-			s.watchSession(ctx, run, l, binding.sessionID, started.Source)
-		}
-		if marker := e.Control; marker != nil && marker.Phase == "native_completed" && l.load != nil && marker.LoadID == l.load.id && marker.Validate() == nil {
-			// The reader may run ahead of a blocked append or required handler.
-			// Record native exhaustion without granting local delivery authority.
-			h := l.load
-			h.mu.Lock()
-			if !h.nativeTerminal && !h.complete.Load() {
-				h.status.NativeCompleted = true
-				if h.status.Error == nil {
-					h.status.Phase = "native_completed"
-				}
-				_ = s.writeLoad(l)
-			}
-			h.mu.Unlock()
 		}
 	}
 }
@@ -1102,11 +1035,7 @@ func (s *Service) checkDeliveryBudgetLocked(ctx context.Context, run *runBinding
 		EventID: uuid.NewString(), Namespace: l.session.Metadata.Namespace, SessionName: l.session.Metadata.Name,
 		SessionID: l.session.Status.SessionID, Time: time.Now(),
 	}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, l.source)
-	if l.load != nil && !l.load.complete.Load() {
-		go s.failLoad(ctx, run, l, "failed", runtime.Exhausted(sessionDeliveryOverloaded))
-	} else {
-		go s.closeOverloaded(ctx, run, l.session.Status.SessionID, l.source)
-	}
+	go s.closeOverloaded(ctx, run, l.session.Status.SessionID, l.source)
 	if err == nil && !l.offer(delivery{item: events.StreamItem{Event: diagnostic}}) {
 		return overBudget, &diagnostic
 	}
@@ -1180,7 +1109,6 @@ func (s *Service) holdHistoryFailure(ctx context.Context, run *runBinding, l *la
 		close(l.deliveryFailed)
 	}
 	s.mu.Unlock()
-	s.failLoad(ctx, run, l, "failed", err)
 	for {
 		response := <-retry.request
 		err = retryOperation()
@@ -1215,11 +1143,21 @@ func (s *Service) prepareDialogueDelivery(ctx context.Context, run *runBinding, 
 
 func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	defer close(l.done)
-	publicationFailed := false
 	var ready []delivery
 	var publishFacts map[string]struct{}
 	var deferred *delivery
 	var claudeMessages map[string]events.AgentMessage
+	var imported importOverlap
+	if l.session.Recovery.ImportedThrough != 0 {
+		read := func() error {
+			var err error
+			imported, err = s.readImportOverlap(l.session, run.provider)
+			return err
+		}
+		if err := read(); err != nil {
+			s.holdHistoryFailure(ctx, run, l, err, read)
+		}
+	}
 	for {
 		var entry delivery
 		committed := len(ready) > 0
@@ -1241,14 +1179,10 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			close(entry.barrier)
 			continue
 		}
-		if control := entry.item.Control; control != nil {
-			s.loadMarker(ctx, run, l, *control)
-			s.mu.Lock()
-			s.scheduleIdleLocked(ctx, run, l)
-			s.mu.Unlock()
+		e := entry.item.Event
+		if imported.contains(e, run.provider) {
 			continue
 		}
-		e := entry.item.Event
 		if run.provider == "codex" && s.codexHandoffRaw(l, e.Native) {
 			if e.Type() == string(agent.EventSessionNativeEvent) {
 				continue
@@ -1273,11 +1207,10 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		}
 		if err := e.Validate(); err != nil {
 			s.fail(l, err)
-			s.failLoad(ctx, run, l, "failed", err)
 			continue
 		}
-		if err := s.validateLoadEvent(l, e); err != nil {
-			s.failLoad(ctx, run, l, "failed", err)
+		if e.Replay != nil {
+			s.fail(l, runtime.FailedPrecondition("replay is not allowed on a live Session stream"))
 			continue
 		}
 		if e.Type() == string(agent.EventUserMessage) {
@@ -1286,7 +1219,6 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			})
 			if err != nil {
 				s.fail(l, err)
-				s.failLoad(ctx, run, l, "failed", err)
 				continue
 			}
 			if projected == nil {
@@ -1314,7 +1246,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		}
 		if e.Persistent() && !committed {
 			var batch []events.SessionEvent
-			batch, ready, deferred = s.collectHistory(l, entry)
+			batch, ready, deferred = s.collectHistory(l, entry, imported, run.provider)
 			live, _ := s.history.(liveHistoryStore)
 			// Keep the same pre-append boundary across retries. A prefix
 			// retained by an unacknowledged write is still new to this lane.
@@ -1380,36 +1312,23 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		s.mu.Lock()
 		parked := l.parked
 		s.mu.Unlock()
-		if !publicationFailed && (!parked || e.Persistent() && e.Type() != string(agent.EventInteractionRequested)) {
+		if !parked || e.Persistent() && e.Type() != string(agent.EventInteractionRequested) {
 			err := s.publish(l.session, e)
 			// A required handler may have partially delivered this UUID. Never
-			// retry it or let later load facts overtake its failed publication.
+			// retry it.
 			if err != nil {
 				s.telemetry.recordEventFailure(ctx, "realtime_publish")
 				slog.Warn("realtime publication failed", "error", err, "session_id", e.SessionID)
 				s.mu.Lock()
 				l.publicationErr = errors.Join(l.publicationErr, err)
 				s.mu.Unlock()
-				if l.load != nil && !l.load.complete.Load() {
-					publicationFailed = true
-				}
-				s.failLoad(ctx, run, l, "failed", err)
-			}
-		}
-		if l.load != nil && e.Persistent() && e.Replay != nil {
-			l.load.mu.Lock()
-			l.load.status.LastCommittedEventID = e.EventID
-			statusErr := s.writeLoad(l)
-			l.load.mu.Unlock()
-			if statusErr != nil {
-				s.failLoad(ctx, run, l, "failed", statusErr)
 			}
 		}
 
 		if request, ok := e.Payload().(events.InteractionRequested); ok && s.policy != nil {
 			run.admission.RLock()
 			s.mu.Lock()
-			allowed := !l.parked && !s.closing && !run.stopping && !l.closing && !l.releasing && !s.sessionCloseAcceptedLocked(e.SessionID) && l.err == nil && (l.load == nil || l.load.complete.Load()) && l.source.SameRun(e.Source())
+			allowed := !l.parked && !s.closing && !run.stopping && !l.closing && !l.releasing && !s.sessionCloseAcceptedLocked(e.SessionID) && l.err == nil && l.source.SameRun(e.Source())
 			if allowed {
 				l.admission.RLock()
 			}
@@ -1511,27 +1430,7 @@ func (s *Service) ReconcileHistory(ctx context.Context, ref resource.SessionRef)
 	}
 	retry := l.historyRetry
 	s.mu.Unlock()
-	if err := retry.reconcile(ctx); err != nil {
-		return err
-	}
-	if l.load != nil {
-		// Explicit local reconciliation does not repeat native cleanup.
-		// Re-evaluate its delivery proof after the original queue drains.
-		settleCtx := context.WithoutCancel(ctx)
-		go func() {
-			<-l.load.cleanupDone
-			if s.drainLane(settleCtx, l) != nil {
-				return
-			}
-			l.load.mu.Lock()
-			defer l.load.mu.Unlock()
-			if l.load.cleanupErr == nil {
-				l.load.status.CleanupCompleted = true
-				_ = s.writeLoad(l)
-			}
-		}()
-	}
-	return nil
+	return retry.reconcile(ctx)
 }
 
 func (s *Service) retryLaneHistory(ctx context.Context, l *lane) error {
@@ -1623,6 +1522,9 @@ func (retained *retainedDelivery) destination(run *runBinding) *lane {
 	}
 	route := retained.entry.item.Route()
 	l := run.lanes[route.SessionID]
+	if old := run.retired[retained.binding]; old != nil {
+		l = old
+	}
 	if l != nil && !l.source.SameRun(route.Source) {
 		l = nil
 	}
@@ -1747,7 +1649,7 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 	}); err != nil {
 		return err
 	}
-	if err := l.binding.release(ctx, false); err != nil {
+	if err := l.binding.release(ctx); err != nil {
 		return err
 	}
 	_, err := s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{

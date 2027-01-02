@@ -17,7 +17,6 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
-	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -329,7 +328,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	rebound := corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
 	require.Equal(t, binding.ID, rebound.ID)
 	require.Equal(t, binding.SessionID, rebound.SessionID)
-	require.Equal(t, binding.SessionUID, rebound.SessionUID)
+	require.Equal(t, binding.Namespace+"/"+binding.Name, rebound.Namespace+"/"+rebound.Name)
 	next := peer.next(t, "thread/inject_items")
 	require.Equal(t, peer.nativeID(t, binding.SessionID), next.session)
 	decodeInternalBatch(t, next, pending)
@@ -369,7 +368,8 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 		}
 	}
 	recovery := recoverBatch()
-	require.Equal(t, binding.SessionUID, recovery.SessionUID)
+	require.Empty(t, recovery.SessionUID)
+	require.Equal(t, binding.SessionID, recovery.SessionID)
 	recovered := peer.next(t, "thread/inject_items")
 	require.Equal(t, peer.nativeID(t, binding.SessionID), recovered.session)
 	require.Equal(t, call.text, recovered.text)
@@ -623,7 +623,7 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 			}
 			current := corefixture.WaitBinding(t, p, role, identity, "ready")
 			require.Equal(t, recovery.ReplacementSessionBindingID, current.ID)
-			require.NotEqual(t, old.SessionUID, current.SessionUID)
+			require.NotEqual(t, old.Namespace+"/"+old.Name, current.Namespace+"/"+current.Name)
 			caller := startRoleMCP(t, f, current)
 			listed := caller.call("tools/list", struct{}{})
 			require.Contains(t, string(listed["result"]), "across Session generations")
@@ -759,18 +759,22 @@ func commitNativeHistory(t *testing.T, mass *client.Client, sessionID string, ca
 
 func observeNativeUser(t *testing.T, mass *client.Client, sessionID string, call nativeSubmitCall, turn, item string) {
 	t.Helper()
+	target := nativeSessionRef(t, mass, sessionID)
+	target.NativeID = ""
 	call.notify("item/completed", map[string]any{
 		"threadId": call.session, "turnId": turn, "completedAtMs": time.Now().UnixMilli(),
 		"item": map[string]any{"type": "userMessage", "id": item, "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
 	})
 	require.Eventually(t, func() bool {
-		var page store.HistoryPage
-		if err := mass.History(t.Context(), resource.SessionRef{SessionID: sessionID}, store.HistoryQuery{Limit: 20}, &page); err != nil {
+		page, err := mass.HistoryV7(t.Context(), target, store.HistoryQuery{Limit: 20})
+		if err != nil {
 			return false
 		}
 		for _, event := range page.Events {
 			message, ok := event.Payload().(agent.DialogueUser)
-			if ok && message.Source == agent.DialogueUserSourceNative && message.Root == call.session &&
+			if ok && event.Namespace == target.Namespace && event.SessionName == target.Name &&
+				event.Agent != nil && event.Agent.SessionID == call.session &&
+				message.Source == agent.DialogueUserSourceNative && message.Root == call.session &&
 				message.NativeItemID == item && len(message.Content) == 1 && message.Content[0].Text != nil &&
 				message.Content[0].Text.Text == call.text {
 				return true
@@ -801,12 +805,7 @@ func TestInternalEventRestartWithAcceptedHistory(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
-	var attempts int
-	var proof, binding string
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),attempts->>'$[0].confirmedBy',attempts->>'$[0].bindingId' FROM internal_events WHERE event_id=?`, receipt.EventID).Scan(&attempts, &proof, &binding))
-	require.Equal(t, 1, attempts)
-	require.Equal(t, "input_evidence", proof)
-	require.Equal(t, b.ID, binding)
+	requirePromptRetrySettlement(t, db, receipt.EventID, b)
 }
 
 func TestInternalEventRollbackAndRecordOnly(t *testing.T) {
@@ -845,18 +844,14 @@ func TestInternalEventRollbackAndRecordOnly(t *testing.T) {
 	peer.quiet(t, 400*time.Millisecond)
 }
 
-func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
+func TestInternalEventLateReceiptDoesNotChangeNewWork(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
-	var drop, withholdEvidence atomic.Bool
-	withholdEvidence.Store(true)
+	var drop atomic.Bool
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
 		return method == "session/prompt" && drop.Swap(false)
 	}, func() {})
-	proxy = corefixture.ControlRPC(t, proxy, func(method string) (string, string, bool) {
-		return "not_found", "fixture_evidence_withheld", method == "session/inputEvidence" && withholdEvidence.Load()
-	}, nil)
 	f, _ := corefixture.EventFixture(t, proxy)
 	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
@@ -878,46 +873,31 @@ func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
 	decodeInternalBatch(t, report, reply.EventID)
 	report.accept()
 	commitNativeHistory(t, mass, b.SessionID, first)
-	waitInternalEvent(t, f, b.StartEventID, "dispatching")
-	withholdEvidence.Store(false)
-	waitInternalEvent(t, f, b.StartEventID, "sent")
 	db := issueRecoveryDB(t, f)
-	var count int
-	var proof, execution, received string
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
- attempts->>'$[0].confirmedBy',(SELECT r.internal_info->>'$.dispatchEventId' FROM internal_events r WHERE r.kind='ticket_reply' AND r.internal_info->>'$.sessionBindingId'=session_bindings.id ORDER BY r.seq DESC LIMIT 1),
+	var execution, received string
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
+ (SELECT r.internal_info->>'$.dispatchEventId' FROM internal_events r WHERE r.kind='ticket_reply' AND r.internal_info->>'$.sessionBindingId'=session_bindings.id ORDER BY r.seq DESC LIMIT 1),
  (SELECT r.event_id FROM internal_events r WHERE r.kind='ticket_reply' AND r.internal_info->>'$.sessionBindingId'=session_bindings.id ORDER BY r.seq DESC LIMIT 1)
  FROM internal_events JOIN session_bindings ON session_bindings.id=?
- WHERE event_id=?`, b.ID, b.StartEventID).Scan(&count, &proof, &execution, &received))
-	require.Equal(t, 1, count)
-	require.Equal(t, "input_evidence", proof)
+ WHERE event_id=?`, b.ID, b.StartEventID).Scan(&execution, &received))
 	require.Equal(t, update.NotificationEventID, execution)
 	require.Equal(t, reply.EventID, received)
+	peer.quiet(t, 300*time.Millisecond)
 }
 
-func TestInternalEventUnknownWaitsForPositiveHistory(t *testing.T) {
+func TestInternalEventUnknownWaitsForConfirmedPromptRetry(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
-	var drop, unavailable, withholdEvidence atomic.Bool
-	withholdEvidence.Store(true)
-	var emptyReads, failedReads, prompts atomic.Int32
+	var drop, unavailable atomic.Bool
+	var failedPrompts atomic.Int32
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
 		return method == "session/prompt" && drop.Swap(false)
 	}, func() {})
 	proxy = corefixture.ControlRPC(t, proxy, func(method string) (string, string, bool) {
-		switch method {
-		case "session/prompt":
-			prompts.Add(1)
-		case "session/inputEvidence":
-			if unavailable.Load() {
-				failedReads.Add(1)
-				return "unavailable", "fixture_native_history_disabled", true
-			}
-			if withholdEvidence.Load() {
-				emptyReads.Add(1)
-				return "not_found", "fixture_evidence_withheld", true
-			}
+		if method == "session/prompt" && unavailable.Load() {
+			failedPrompts.Add(1)
+			return "outcome_unknown", "fixture_prompt_acceptance_unconfirmed", true
 		}
 		return "", "", false
 	}, nil)
@@ -925,29 +905,19 @@ func TestInternalEventUnknownWaitsForPositiveHistory(t *testing.T) {
 	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
 	drop.Store(true)
-	unavailable.Store(true)
 	_, b, first := startReminderWorker(t, f, p, peer, issue)
-	originalPrompts := prompts.Load()
+	unavailable.Store(true)
 	first.accept()
-	require.Eventually(t, func() bool { return failedReads.Load() > 0 }, 8*time.Second, 25*time.Millisecond)
+	require.Eventually(t, func() bool { return failedPrompts.Load() > 0 }, 8*time.Second, 25*time.Millisecond)
 	waitInternalEvent(t, f, b.StartEventID, "dispatching")
-	unavailable.Store(false)
-	require.Eventually(t, func() bool { return emptyReads.Load() > 0 }, 8*time.Second, 25*time.Millisecond)
 	peer.quiet(t, 400*time.Millisecond)
-	require.Equal(t, originalPrompts, prompts.Load(), "neither a failed nor an empty history read authorizes replay")
 	commitNativeHistory(t, mass, b.SessionID, first)
 	waitInternalEvent(t, f, b.StartEventID, "dispatching")
-	withholdEvidence.Store(false)
+	unavailable.Store(false)
 	waitInternalEvent(t, f, b.StartEventID, "sent")
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
-	var count int
-	var proof, outcome string
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
- attempts->>'$[0].confirmedBy',attempts->>'$[0].outcome'
- FROM internal_events WHERE event_id=?`, b.StartEventID).Scan(&count, &proof, &outcome))
-	require.Equal(t, 1, count)
-	require.Equal(t, "input_evidence", proof)
-	require.Equal(t, "transport_unknown", outcome)
+	requirePromptRetrySettlement(t, db, b.StartEventID, b)
+	peer.quiet(t, 300*time.Millisecond)
 }

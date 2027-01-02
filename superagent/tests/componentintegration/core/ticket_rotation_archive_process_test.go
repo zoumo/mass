@@ -30,7 +30,7 @@ func (g *archiveAfterClose) CloseSessionWithPrecondition(ctx context.Context, re
 		// Archive after the conditional close commits, before Core can read back.
 		_, err = g.API.ArchiveSessionWithForce(ctx, ref, false)
 		if g.conflict {
-			g.replacedUID.Store(&closed.Metadata.UID)
+			g.replacedNativeID.Store(&closed.Status.NativeID)
 		}
 		select {
 		case g.closed <- closed:
@@ -42,7 +42,7 @@ func (g *archiveAfterClose) CloseSessionWithPrecondition(ctx context.Context, re
 
 func TestTicketArchiveAfterHandoffClose(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"resume", "uid-conflict", "blocked-after-reopen"} {
+	for _, scenario := range []string{"resume", "native-id-conflict", "blocked-after-reopen"} {
 		t.Run(scenario, func(t *testing.T) {
 			testTicketArchiveAfterRotationClose(t, scenario)
 		})
@@ -50,7 +50,7 @@ func TestTicketArchiveAfterHandoffClose(t *testing.T) {
 }
 
 func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
-	conflict := scenario == "uid-conflict"
+	conflict := scenario == "native-id-conflict"
 	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "claude")
 	boundary.Driver.AllowResume = true
 	identity := &ticketIdentityConflict{API: boundary.Svc}
@@ -71,7 +71,7 @@ func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
 	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
 	done := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
-	ref := resource.SessionRef{SessionID: old.SessionID}
+	ref := resource.SessionRef{Namespace: old.Namespace, Name: old.Name}
 	observeFixtureIdle(t, boundary, old)
 	var reopened ticketpkg.WorkReceipt
 	if scenario == "blocked-after-reopen" {
@@ -87,7 +87,7 @@ func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
 	require.True(t, reopened.SessionBinding.HandoffPending)
 	select {
 	case closed := <-gate.closed:
-		require.Equal(t, old.SessionUID, closed.Metadata.UID)
+		require.Equal(t, old.Namespace+"/"+old.Name, closed.Metadata.Namespace+"/"+closed.Metadata.Name)
 		require.EqualValues(t, "offline", closed.Status.State)
 	case <-time.After(8 * time.Second):
 		t.Fatal("missing conditional close for writer handoff")
@@ -95,7 +95,7 @@ func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
 	if conflict {
 		blocked := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "blocked")
 		require.Equal(t, "session_configuration_conflict", blocked.LastError)
-		require.Equal(t, old.SessionUID, blocked.SessionUID)
+		require.Equal(t, old.Namespace+"/"+old.Name, blocked.Namespace+"/"+blocked.Name)
 		corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
 		return
 	}
@@ -105,7 +105,7 @@ func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
 	require.False(t, current.Spec.Archived)
 	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_execution_unconfirmed"))
 	require.Equal(t, old.SessionID, ready.SessionID)
-	require.Equal(t, old.SessionUID, ready.SessionUID)
+	require.Equal(t, old.Namespace+"/"+old.Name, ready.Namespace+"/"+ready.Name)
 	require.Equal(t, reopened.NotificationEventID, ready.StartEventID)
 	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "sent")
 	require.Len(t, ticketBindings(t, p), 1)
@@ -123,7 +123,7 @@ func observeFixtureIdle(t *testing.T, boundary *corefixture.RouteBoundary, old s
 
 func observeFixtureState(t *testing.T, boundary *corefixture.RouteBoundary, old sessionpkg.SessionBinding, state events.SessionState) {
 	t.Helper()
-	ref := resource.SessionRef{SessionID: old.SessionID}
+	ref := resource.SessionRef{Namespace: old.Namespace, Name: old.Name}
 	nativeID := boundary.NativeID(t, old.SessionID)
 	boundary.Driver.Mu.Lock()
 	source := boundary.Driver.Sources[nativeID]

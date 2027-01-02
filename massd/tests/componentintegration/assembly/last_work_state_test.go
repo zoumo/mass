@@ -17,11 +17,13 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	rpcfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
@@ -159,20 +161,20 @@ func TestAssemblyLastWorkStateShutdownRestartAndResume(t *testing.T) {
 			}
 
 			inst1, rpc1 := start()
-			sessions := map[string]resource.Session{}
+			sessions := map[string]rpcwire.SessionV7{}
 			for _, name := range []string{"running", "action", "idle"} {
 				cwd := filepath.Join(peer.work, name)
 				require.NoError(t, os.MkdirAll(cwd, 0o700))
-				var s resource.Session
-				require.NoError(t, rpc1.CreateSession(t.Context(), resource.Session{
+				var s rpcwire.SessionV7
+				require.NoError(t, rpcfixture.SaveResult(&s)(rpc1.CreateSessionV7(t.Context(), resource.Session{
 					Metadata: resource.Metadata{Namespace: "demo", Name: name},
 					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}},
-				}, &s))
+				})))
 				sessions[name] = s
-				var receipt runtime.InputReceipt
-				require.NoError(t, rpc1.SendPrompt(t.Context(), resource.SessionRef{SessionID: s.Status.SessionID}, (runtime.Input{
+				var receipt rpcwire.PromptReceipt
+				require.NoError(t, rpcfixture.SaveResult(&receipt)(rpc1.SendPromptV7(t.Context(), resource.SessionRef{NativeID: s.Status.Agent.SessionID}, (runtime.PromptInput{
 					Content: []events.ContentBlock{events.Text("start")},
-				}).WithID(), &receipt))
+				}).WithID(), nil)))
 			}
 
 			want := map[string]struct {
@@ -184,10 +186,10 @@ func TestAssemblyLastWorkStateShutdownRestartAndResume(t *testing.T) {
 				"idle":    {state: events.Idle, last: ""},
 			}
 			for name, expect := range want {
-				ref := resource.SessionRef{SessionID: sessions[name].Status.SessionID}
+				ref := resource.SessionRef{NativeID: sessions[name].Status.Agent.SessionID}
 				require.Eventually(t, func() bool {
-					var cur resource.Session
-					return rpc1.GetSession(t.Context(), ref, &cur) == nil && cur.Status.State == expect.state
+					var cur rpcwire.SessionV7
+					return rpcfixture.SaveResult(&cur)(rpc1.GetSessionV7(t.Context(), ref)) == nil && cur.Status.State == expect.state
 				}, 5*time.Second, 10*time.Millisecond, name)
 			}
 
@@ -199,33 +201,33 @@ func TestAssemblyLastWorkStateShutdownRestartAndResume(t *testing.T) {
 
 			// Restart and verify persisted values through GetSession and ListSessions.
 			_, rpc2 := start()
-			var page resource.SessionPage
+			var page rpcwire.SessionPageV7
 			require.NoError(t, rpc2.ListSessions(t.Context(), resource.SessionQuery{Namespace: "demo"}, &page))
 			require.Len(t, page.Items, 3)
-			listed := map[string]resource.Session{}
+			listed := map[string]rpcwire.SessionV7{}
 			for _, item := range page.Items {
 				listed[item.Metadata.Name] = item
 			}
 			for name, expect := range want {
-				var byID, byName resource.Session
-				require.NoError(t, rpc2.GetSession(t.Context(), resource.SessionRef{SessionID: sessions[name].Status.SessionID}, &byID))
-				require.NoError(t, rpc2.GetSession(t.Context(), resource.SessionRef{Namespace: "demo", Name: name}, &byName))
-				for _, got := range []resource.Session{byID, byName, listed[name]} {
+				var byID, byName rpcwire.SessionV7
+				require.NoError(t, rpcfixture.SaveResult(&byID)(rpc2.GetSessionV7(t.Context(), resource.SessionRef{NativeID: sessions[name].Status.Agent.SessionID})))
+				require.NoError(t, rpcfixture.SaveResult(&byName)(rpc2.GetSessionV7(t.Context(), resource.SessionRef{Namespace: "demo", Name: name})))
+				for _, got := range []rpcwire.SessionV7{byID, byName, listed[name]} {
 					require.Equal(t, events.SessionState("offline"), got.Status.State, name)
 					require.Equal(t, expect.last, got.Status.LastWorkState, name)
 				}
 			}
 
 			// Resume confirms online state (idle from fixture) and clears lastWorkState.
-			ref := resource.SessionRef{SessionID: sessions["running"].Status.SessionID}
-			var resumed resource.Session
-			require.NoError(t, rpc2.ResumeSession(t.Context(), ref, &resumed))
+			ref := resource.SessionRef{NativeID: sessions["running"].Status.Agent.SessionID}
+			var resumed rpcwire.SessionV7
+			require.NoError(t, rpcfixture.SaveResult(&resumed)(rpc2.ResumeSessionV7(t.Context(), ref, resource.SessionResumeV7{})))
 			require.Equal(t, events.Idle, resumed.Status.State)
 			require.Empty(t, resumed.Status.LastWorkState)
 
 			// Close again from idle omits lastWorkState.
-			var reclosed resource.Session
-			require.NoError(t, rpc2.CloseSession(t.Context(), ref, &reclosed))
+			var reclosed rpcwire.SessionV7
+			require.NoError(t, rpcfixture.SaveResult(&reclosed)(rpc2.CloseSessionV7(t.Context(), ref, nil)))
 			require.Equal(t, events.SessionState("offline"), reclosed.Status.State)
 			require.Empty(t, reclosed.Status.LastWorkState)
 		})

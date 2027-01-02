@@ -415,7 +415,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 				corefixture.WaitObservedStop(t, p, "session-bindings", binding.ID)
 				observeFixtureIdle(t, boundary, binding)
 				ready := corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "ready")
-				require.Equal(t, binding.SessionUID, ready.SessionUID)
+				require.Equal(t, binding.Namespace+"/"+binding.Name, ready.Namespace+"/"+ready.Name)
 				require.False(t, ready.HandoffPending)
 			}
 			require.Equal(t, message.EventID, corefixture.WaitDelivered(t, p, message.ID, "issue", binding.OwnerID))
@@ -439,7 +439,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 				errorCode(t, status, data, http.StatusConflict, "stale_binding")
 			}
 			p.Stop(t, false)
-			ref := resource.SessionRef{SessionID: binding.SessionID}
+			ref := resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}
 			archived, err := boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
 			require.NoError(t, err)
 			require.True(t, archived.Spec.Archived)
@@ -468,7 +468,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 				current, err := boundary.Svc.GetSession(ref)
 				require.NoError(t, err)
 				require.False(t, current.Spec.Archived)
-				require.Equal(t, binding.SessionUID, current.Metadata.UID)
+				require.Equal(t, binding.Namespace+"/"+binding.Name, current.Metadata.Namespace+"/"+current.Metadata.Name)
 				if action == "complete" {
 					require.Equal(t, events.Running, current.Status.State)
 				}
@@ -477,7 +477,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 				require.Equal(t, binding.ID, ready.ID)
 				require.Equal(t, binding.Generation, ready.Generation)
 				require.Equal(t, binding.SessionID, ready.SessionID)
-				require.Equal(t, binding.SessionUID, ready.SessionUID)
+				require.Equal(t, binding.Namespace+"/"+binding.Name, ready.Namespace+"/"+ready.Name)
 				return ready
 			}
 			manual := triggerOwnedTask(t, p, operatorFile, recurring.ID)
@@ -606,7 +606,7 @@ func TestCanceledIssueResumesForNewScheduledInput(t *testing.T) {
 	require.Equal(t, message.EventID, corefixture.WaitDelivered(t, p, message.MessageID, "issue", b.OwnerID))
 	ready := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "ready")
 	require.Equal(t, b.ID, ready.ID)
-	require.Equal(t, b.SessionUID, ready.SessionUID)
+	require.Equal(t, b.Namespace+"/"+b.Name, ready.Namespace+"/"+ready.Name)
 	require.Equal(t, canceled, corefixture.RoleWork[issuepkg.Issue](t, p, token, "get_issue", struct{}{}))
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()

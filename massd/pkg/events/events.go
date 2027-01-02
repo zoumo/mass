@@ -16,6 +16,7 @@ import (
 type EventBase struct {
 	Native      *agent.NativeEvent `json:"native,omitempty"`
 	Replay      *ReplaySource      `json:"replay,omitempty"`
+	Agent       *AgentOrigin       `json:"agent,omitempty"`
 	EventID     string             `json:"eventId"`
 	Namespace   string             `json:"namespace"`
 	SessionName string             `json:"sessionName"`
@@ -23,6 +24,11 @@ type EventBase struct {
 	Time        time.Time          `json:"time"`
 	ItemID      string             `json:"itemId,omitempty"`
 	Meta        map[string]any     `json:"_meta,omitempty"`
+}
+
+type AgentOrigin struct {
+	RuntimeName string `json:"runtimeName"`
+	SessionID   string `json:"sessionId"`
 }
 
 type ReplaySource struct {
@@ -61,6 +67,12 @@ func (e SessionEvent) Type() string {
 		return HistoryCoverageType
 	case InputJournal:
 		return inputJournalType
+	case UserCorrelation:
+		return userCorrelationType
+	case UserSubmission:
+		return userSubmissionType
+	case HandoffUser:
+		return handoffUserType
 	default:
 		return ""
 	}
@@ -101,6 +113,9 @@ func (e SessionEvent) Validate() error {
 	if e.Replay != nil && e.Native != nil {
 		return errors.New("replay cannot carry live native evidence")
 	}
+	if e.Agent != nil && (e.Agent.RuntimeName == "" || e.Agent.SessionID == "") {
+		return errors.New("invalid event Agent origin")
+	}
 	switch payload := e.payload.(type) {
 	case agent.DialogueUser:
 		if payload.Key == "" || payload.Root == "" || payload.Kind == "" || e.ItemID == "" || e.Native != nil {
@@ -110,6 +125,25 @@ func (e SessionEvent) Validate() error {
 	case InputJournal:
 		if payload.Request.Validate() != nil || payload.NativeID == "" || payload.Generation == 0 || e.ItemID == "" || e.Native != nil || e.Replay != nil {
 			return errors.New("invalid input journal record")
+		}
+		return nil
+	case UserCorrelation:
+		if payload.Request.Validate() != nil || payload.NativeID == "" || payload.Generation == 0 ||
+			payload.WireDigest == "" && payload.CodexHandoffDigest == "" || e.ItemID != payload.Request.AttemptID ||
+			e.Native != nil || e.Replay != nil {
+			return errors.New("invalid user correlation record")
+		}
+		return nil
+	case UserSubmission:
+		if uuid.Validate(payload.EventID) != nil || payload.Row.Key == "" || payload.Row.Root == "" || payload.Row.Kind == "" ||
+			e.Agent == nil || e.Agent.SessionID != payload.Row.Root || e.Native != nil || e.Replay != nil {
+			return errors.New("invalid staged user projection")
+		}
+		return nil
+	case HandoffUser:
+		if (agent.Input{Content: payload.Content}).Validate() != nil || e.Agent == nil || uuid.Validate(e.ItemID) != nil ||
+			e.Native != nil || e.Replay != nil {
+			return errors.New("invalid handoff user record")
 		}
 		return nil
 	case HistoryCoverage:
@@ -161,7 +195,8 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 		Namespace   string        `json:"namespace"`
 		SessionName string        `json:"sessionName"`
 		Replay      *ReplaySource `json:"replay,omitempty"`
-	}{e.Namespace, e.SessionName, e.Replay})
+		Agent       *AgentOrigin  `json:"agent,omitempty"`
+	}{e.Namespace, e.SessionName, e.Replay, e.Agent})
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +237,24 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 		local = payload
 	case inputJournalType:
 		var payload InputJournal
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
+	case userCorrelationType:
+		var payload UserCorrelation
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
+	case userSubmissionType:
+		var payload UserSubmission
+		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
+			return err
+		}
+		local = payload
+	case handoffUserType:
+		var payload HandoffUser
 		if err := json.Unmarshal(raw.Payload, &payload); err != nil {
 			return err
 		}
@@ -280,7 +333,7 @@ func (e SessionEvent) Clone() (SessionEvent, error) {
 
 // ValidType recognizes public and internal Session event types.
 func ValidType(kind string) bool {
-	if kind == DialogueUserType || kind == HistoryCoverageType || kind == inputJournalType {
+	if kind == DialogueUserType || kind == HistoryCoverageType || privateType(kind) {
 		return true
 	}
 	switch agent.EventType(kind) {

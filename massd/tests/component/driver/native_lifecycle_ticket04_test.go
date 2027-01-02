@@ -346,7 +346,9 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 						}
 					}
 					if kind == "claude" {
-						require.NoError(t, session.SetTitle(fixture.Context(t), "interrupt-write-barrier"))
+						titleEvidence, titleErr := session.SetTitle(fixture.Context(t), "interrupt-write-barrier")
+						require.NoError(t, titleErr)
+						require.Equal(t, runtime.Acceptance{Sent: new(true), NativeAccepted: new(true)}, titleEvidence)
 					}
 					cancel() // Native evidence, not elapsed time, triggers abandonment.
 				}

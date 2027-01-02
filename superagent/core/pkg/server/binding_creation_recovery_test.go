@@ -65,12 +65,11 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 				ID     json.RawMessage `json:"id"`
 				Method string          `json:"method"`
 				Params struct {
-					Input struct {
-						resource.SessionCreateInput
-						Content []agent.ContentBlock `json:"content"`
-						InputID string               `json:"inputId"`
-					} `json:"input"`
-					Session      resource.SessionRef                `json:"session"`
+					Metadata     resource.Metadata                  `json:"metadata"`
+					Spec         rpcwire.SessionSpecV7              `json:"spec"`
+					Content      []agent.ContentBlock               `json:"content"`
+					PromptID     string                             `json:"promptId"`
+					SessionRef   resource.SessionRef                `json:"sessionRef"`
 					Precondition *resource.SessionClosePrecondition `json:"precondition"`
 					Change       runtime.ConfigChange               `json:"change"`
 				} `json:"params"`
@@ -81,7 +80,8 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 			peer.mu.Lock()
 			var result any
 			var failure, reason string
-			var receipt *runtime.ConfigReceipt
+			var receipt *rpcwire.ConfigReceipt
+			ref := req.Params.SessionRef
 			switch req.Method {
 			case "initialize":
 				result = rpcwire.Initialized{ProtocolVersion: rpcwire.Version, ServerInfo: rpcwire.PeerInfo{Name: rpcwire.ServerName, Version: "test"}}
@@ -92,7 +92,6 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 					Status:   resource.RuntimeStatus{State: "running", AppliedGeneration: 1},
 				}
 			case "session/get", "session/close":
-				ref := req.Params.Session
 				if peer.failReadback && req.Method == "session/get" {
 					peer.failReadback = false
 					failure = "deadline_exceeded"
@@ -100,7 +99,7 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 				}
 				failure = "not_found"
 				for key, observed := range peer.sessions {
-					if ref.SessionID != observed.Status.SessionID && (ref.Name != observed.Metadata.Name || ref.Namespace != observed.Metadata.Namespace) {
+					if (ref.SessionID == "" || ref.SessionID != observed.Status.NativeID) && (ref.Name != observed.Metadata.Name || ref.Namespace != observed.Metadata.Namespace) {
 						continue
 					}
 					failure = ""
@@ -131,27 +130,27 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 							return
 						}
 					}
-					result = observed
+					result = rpcwire.NewSessionV7(observed)
 					break
 				}
 			case "session/setConfig":
 				peer.configCalls++
 				change := req.Params.Change
-				receipt = &runtime.ConfigReceipt{Change: change, Persistence: runtime.ConfigPersistenceNotAttempted}
+				receipt = &rpcwire.ConfigReceipt{Change: change, Evidence: rpcwire.NewDispatchEvidence(runtime.Acceptance{}), Persistence: runtime.ConfigPersistenceNotAttempted}
 				switch peer.configFault {
 				case "unsupported":
 					failure = peer.configFault
-					receipt.Acceptance.Sent = new(false)
+					receipt.Evidence.Sent = rpcwire.EvidenceNo
 				case "native_rejected":
 					failure = peer.configFault
-					receipt.Acceptance.Sent, receipt.Acceptance.NativeAccepted = new(true), new(false)
+					receipt.Evidence = rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceNo}
 				case "timeout":
 					failure = "outcome_unknown"
-					receipt.Acceptance.Sent, receipt.Persistence = new(true), runtime.ConfigPersistenceUnknown
+					receipt.Evidence.Sent, receipt.Persistence = rpcwire.EvidenceYes, runtime.ConfigPersistenceUnknown
 				default:
 					failure = "not_found"
 					for key, observed := range peer.sessions {
-						if observed.Status.SessionID != req.Params.Session.SessionID {
+						if key != ref.Namespace+"/"+ref.Name {
 							continue
 						}
 						config := *observed.Spec.Config
@@ -162,9 +161,9 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 						}
 						observed.Spec.Config = &config
 						observed.Metadata.ResourceVersion = "config-" + strconv.Itoa(peer.configCalls)
-						receipt.Acceptance.Sent, receipt.Acceptance.NativeAccepted = new(true), new(true)
+						receipt.Evidence = rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}
 						receipt.Persistence = runtime.ConfigPersistenceCommitted
-						result = resource.ConfigUpdated{Session: observed, Receipt: *receipt}
+						result = rpcwire.ConfigUpdatedV7{Session: rpcwire.NewSessionV7(observed), Receipt: *receipt}
 						if peer.afterConfig != nil {
 							observed = peer.afterConfig(observed)
 						}
@@ -182,10 +181,12 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 					peer.mu.Lock()
 				}
 				peer.creates++
-				if req.Params.Input.InitialInput != nil {
+				if len(req.Params.Content) != 0 {
 					peer.inputs++
 				}
-				observed := resource.Session{Metadata: req.Params.Input.Metadata, Spec: req.Params.Input.Spec}
+				observed := resource.Session{Metadata: req.Params.Metadata, Spec: resource.SessionSpec{
+					SessionSpec: req.Params.Spec.SessionSpec, RuntimeRef: req.Params.Spec.RuntimeRef.Name,
+				}}
 				key := observed.Metadata.Namespace + "/" + observed.Metadata.Name
 				if _, occupied := peer.sessions[key]; occupied {
 					failure = "conflict"
@@ -193,7 +194,7 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 				}
 				sequence := strconv.Itoa(peer.creates)
 				observed.Metadata.UID, observed.Metadata.ResourceVersion, observed.Metadata.Generation = "uid-"+sequence, "1", 1
-				observed.Status = resource.SessionStatus{SessionID: "session-" + sequence, State: "idle", AppliedGeneration: 1, RuntimeGeneration: 1}
+				observed.Status = resource.SessionStatus{SessionID: "internal-" + sequence, NativeID: "session-" + sequence, State: "idle", AppliedGeneration: 1, RuntimeGeneration: 1}
 				if observed.Spec.MCPServers != nil && len(*observed.Spec.MCPServers) == 0 {
 					observed.Spec.MCPServers = nil
 				}
@@ -208,14 +209,14 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 					peer.mu.Unlock()
 					return
 				}
-				result = resource.SessionCreated{Session: observed}
+				result = rpcwire.NewSessionV7(observed)
 			case "session/resume":
 				recovery := peer.offlineCreate
 				if recovery == nil {
 					failure = "unsupported"
 					break
 				}
-				recovery.resumes = append(recovery.resumes, req.Params.Session)
+				recovery.resumes = append(recovery.resumes, ref)
 				if len(recovery.resumes) == 1 {
 					failure, reason = "conflict", runtime.ResumeReasonCapacity
 					break
@@ -229,19 +230,22 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 				}
 				key := recovery.readback.Namespace + "/" + recovery.readback.Name
 				observed := peer.sessions[key]
-				if observed.Status.SessionID != req.Params.Session.SessionID {
+				if key != ref.Namespace+"/"+ref.Name {
 					failure = "not_found"
 					break
 				}
 				observed.Status.State, observed.Status.Reason = "idle", ""
 				peer.sessions[key] = observed
-				result = resource.SessionTransition{Session: observed}
+				result = rpcwire.NewSessionV7(observed)
 			case "session/prompt":
 				peer.inputs++
 				if peer.acceptPrompts {
-					peer.promptTargets = append(peer.promptTargets, req.Params.Session)
-					peer.prompts = append(peer.prompts, runtime.Input{Content: req.Params.Input.Content})
-					result = runtime.InputReceipt{Submission: "test", InputID: req.Params.Input.InputID, Result: "applied", Acceptance: runtime.Acceptance{Sent: new(true)}}
+					peer.promptTargets = append(peer.promptTargets, ref)
+					peer.prompts = append(peer.prompts, runtime.Input{Content: req.Params.Content})
+					result = rpcwire.PromptReceipt{
+						Submission: "test", PromptID: req.Params.PromptID,
+						Evidence: rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes},
+					}
 				}
 			case "session/inject":
 				peer.inputs++
@@ -317,7 +321,7 @@ func TestBindingRecoveryRestartBeforeCreate(t *testing.T) {
 				return
 			}
 			require.Equal(t, "ready", current.State)
-			require.Equal(t, "uid-1", current.SessionUID)
+			require.Equal(t, current.Namespace+"/"+current.Name, current.SessionUID)
 			require.Equal(t, 1, peer.creates)
 			require.Zero(t, peer.inputs)
 		})
@@ -360,7 +364,7 @@ func TestBindingRecoveryRestartLostCreateAndCodeMode(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "blocked", blocked.State)
 	require.Equal(t, codeModeConfigurationChanged, blocked.LastError)
-	require.Equal(t, "uid-1", blocked.SessionUID)
+	require.Equal(t, blocked.Namespace+"/"+blocked.Name, blocked.SessionUID)
 	require.Equal(t, "session-1", blocked.SessionID)
 	require.Equal(t, oldToken, token)
 
@@ -411,7 +415,7 @@ func TestBindingRecoveryRestartLostCreateAndCodeMode(t *testing.T) {
 	active, _, err := server.store.bindingCredentials(ctx, next.ID)
 	require.NoError(t, err)
 	require.Equal(t, "ready", active.State)
-	require.Equal(t, "uid-2", active.SessionUID)
+	require.Equal(t, active.Namespace+"/"+active.Name, active.SessionUID)
 	tx, err := server.store.beginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()

@@ -427,8 +427,6 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 
 func (f overloadFactory) Validate(runtime.Config) error { return nil }
 
-func (overloadFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
 func (f overloadFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }
@@ -531,11 +529,11 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 				defer server.Close()
 				c := newServiceTestClient(t, "ws"+strings.TrimPrefix(server.URL, "http")+"/jsonrpc", "fixture")
 				defer c.Close()
-				input := runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}
-				err = c.SendPrompt(ctx, slow, input.WithID(), nil)
+				input := runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}
+				err = fixture.DiscardResult(c.SendPromptV7(ctx, slow, input.WithID(), nil))
 				require.NoError(t, err)
 				require.Eventually(t, func() bool { r, e := svc.GetSession(slow); return e == nil && r.Status.State == "closing" }, time.Second, time.Millisecond, "saturation must fail only the slow Session")
-				err = c.SendPrompt(ctx, slow, input.WithID(), nil)
+				err = fixture.DiscardResult(c.SendPromptV7(ctx, slow, input.WithID(), nil))
 				var public *runtime.OperationError
 				require.ErrorAs(t, err, &public)
 				switch public.Code {
@@ -547,7 +545,7 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 					require.FailNow(t, "unexpected overloaded Session admission error", "%v", err)
 				}
 				require.Eventually(t, func() bool { return d.closed.Load() > 0 }, time.Second, time.Millisecond, "owned native close starts without waiting for blocked storage")
-				err = c.SendPrompt(ctx, fast, input.WithID(), nil)
+				err = fixture.DiscardResult(c.SendPromptV7(ctx, fast, input.WithID(), nil))
 				require.NoError(t, err)
 				require.Eventually(t, func() bool {
 					p, e := svc.ListHistoryEvents(fast, store.HistoryQuery{})

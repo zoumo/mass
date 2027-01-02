@@ -27,9 +27,6 @@ func (s *Service) flushHistory(id string) error {
 // Validate the fixed WAL prefix before starting a native resume. The SQLite
 // projection can lag and cannot prove that this prefix is complete.
 func (s *Service) validateCommittedHistory(ctx context.Context, r resource.Session) error {
-	if err := s.validateInputJournalHead(r); err != nil {
-		return err
-	}
 	id := r.Status.SessionID
 	if err := s.flushHistory(id); err != nil {
 		return err

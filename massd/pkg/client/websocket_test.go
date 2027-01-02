@@ -63,7 +63,7 @@ func TestClientInitialize(t *testing.T) {
 
 	var result initialized
 	require.NoError(t, wsClient.Initialize(t.Context(), &client.ClientInfo{Name: "test", Version: "1"}, &result))
-	require.Equal(t, "6", result.ProtocolVersion)
+	require.Equal(t, "7", result.ProtocolVersion)
 	require.Equal(t, rpcwire.ServerName, result.ServerInfo.Name)
 	require.Equal(t, "test-version", result.ServerInfo.Version)
 
@@ -188,7 +188,7 @@ func TestClientRejectsV5InitializeResult(t *testing.T) {
 	t.Cleanup(func() { _ = wsClient.Close() })
 
 	err := wsClient.Initialize(t.Context(), nil, nil)
-	require.ErrorContains(t, err, `unsupported MASS protocol version "5" (expected "6")`)
+	require.ErrorContains(t, err, `unsupported MASS protocol version "5" (expected "7")`)
 	err = <-peerRead
 	require.True(t, websocket.IsCloseError(err, websocket.CloseNormalClosure), "%v", err)
 }

@@ -49,7 +49,7 @@ func projectClaudeUser(session resource.Session, history *dialogueHistory, event
 			row.Kind != agent.DialogueUserKindHuman && row.Kind != agent.DialogueUserKindUnverified {
 			return nil, nil
 		}
-		entry := history.inputs[inputID]
+		entry := history.inputs[attempt]
 		if row.Root != entry.NativeID || entry.Request.InputID != inputID || entry.Request.AttemptID != attempt ||
 			entry.Result != nil && entry.Result.Acceptance.Sent != nil && !*entry.Result.Acceptance.Sent ||
 			entry.WireDigest == "" || entry.WireDigest != dialogueContentDigest(row.Content) {
@@ -68,7 +68,7 @@ func projectClaudeUser(session resource.Session, history *dialogueHistory, event
 		row.Source != agent.DialogueUserSourceNative || row.Evidence != "native" || !row.CountsAsMainlineHuman()) {
 		return nil, nil
 	}
-	return redactUnboundClaudeContext(row), nil
+	return redactUnboundHandoffContext(row), nil
 }
 
 func bindClaudeUser(event *agent.Event, row *agent.DialogueUser, entry events.InputJournal) (*agent.DialogueUser, error) {
@@ -92,7 +92,7 @@ func bindClaudeUser(event *agent.Event, row *agent.DialogueUser, entry events.In
 	return bound, nil
 }
 
-func redactUnboundClaudeContext(row *agent.DialogueUser) *agent.DialogueUser {
+func redactUnboundHandoffContext(row *agent.DialogueUser) *agent.DialogueUser {
 	for _, block := range row.Content {
 		if block.Text != nil && strings.HasPrefix(block.Text.Text, handoffHeader) {
 			return nil

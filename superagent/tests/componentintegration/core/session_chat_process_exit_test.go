@@ -15,10 +15,10 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -65,14 +65,14 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		}
 		return false
 	}, 5*time.Second, 10*time.Millisecond)
-	selected := resource.SessionRef{SessionID: issue.SessionID}
-	unselected := resource.SessionRef{SessionID: router.SessionID}
+	selected := resource.SessionRef{Namespace: issue.Namespace, Name: issue.Name}
+	unselected := resource.SessionRef{Namespace: router.Namespace, Name: router.Name}
 	require.NotEqual(t, selected, unselected)
 
-	getSession := func(ref resource.SessionRef) resource.Session {
+	getSession := func(ref resource.SessionRef) rpcwire.SessionV7 {
 		t.Helper()
-		var current resource.Session
-		require.NoError(t, rpc.GetSession(ctx, ref, &current))
+		var current rpcwire.SessionV7
+		require.NoError(t, fixture.SaveResult(&current)(rpc.GetSessionV7(ctx, ref)))
 		return current
 	}
 	getRuntime := func() resource.Runtime {
@@ -81,41 +81,42 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		require.NoError(t, rpc.GetRuntime(ctx, "agent", &current))
 		return current
 	}
-	selectedNativeID := getSession(selected).Status.NativeID
+	selectedStatus := getSession(selected).Status
+	selectedNativeID := selectedStatus.Agent.SessionID
 	require.NotEmpty(t, selectedNativeID)
-	require.NotEqual(t, selected.SessionID, selectedNativeID)
+	require.Equal(t, issue.SessionID, selectedNativeID)
 	waitIdle := func(ref resource.SessionRef) {
 		t.Helper()
 		require.Eventually(t, func() bool {
-			var current resource.Session
-			return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+			var current rpcwire.SessionV7
+			return fixture.SaveResult(&current)(rpc.GetSessionV7(ctx, ref)) == nil && current.Status.State == events.Idle
 		}, 5*time.Second, 10*time.Millisecond)
 	}
 	path := "/apis/core/v1/session-bindings/" + issue.ID + "/chat"
-	chatHistory := func() store.HistoryPage {
+	chatHistory := func() chatHTTPHistory {
 		t.Helper()
 		status, data := corefixture.Request(t, http.MethodGet, process.Endpoint, path+"/history?order=asc", "", nil)
 		require.Equal(t, http.StatusOK, status, string(data))
-		var page store.HistoryPage
+		var page chatHTTPHistory
 		require.NoError(t, json.Unmarshal(data, &page))
 		require.Empty(t, page.Next)
 		return page
 	}
-	input := func(text string) runtime.Input {
-		return runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
+	input := func(text string) runtime.PromptInput {
+		return runtime.PromptInput{Content: []events.ContentBlock{events.Text(text)}}
 	}
 	audit := func() []fixture.NativeCall {
 		t.Helper()
 		return fixture.ReadNativeCalls(t, pidPath+".calls")
 	}
 	waitIdle(selected)
-	require.NoError(t, rpc.SendPrompt(ctx, selected, input("before exit").WithID(), nil))
+	require.NoError(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, selected, input("before exit").WithID(), nil)))
 	waitIdle(selected)
 	subscription, err := rpc.Subscribe(ctx, selected)
 	require.NoError(t, err)
-	var interrupted runtime.InputReceipt
-	require.NoError(t, rpc.SendPrompt(ctx, selected, input("hold after tool").WithID(), &interrupted))
-	require.Equal(t, runtime.Bool(true), interrupted.Acceptance.Sent)
+	var interrupted rpcwire.PromptReceipt
+	require.NoError(t, fixture.SaveResult(&interrupted)(rpc.SendPromptV7(ctx, selected, input("hold after tool").WithID(), nil)))
+	require.Equal(t, rpcwire.EvidenceYes, interrupted.Evidence.Sent)
 	approvalCtx, cancelApproval := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelApproval()
 	approval := ""
@@ -133,10 +134,16 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		}
 	}
 	require.NoError(t, subscription.Close())
-	before := fixture.AwaitHistory(t, lastFact, func(page *store.HistoryPage) error {
-		*page = chatHistory()
-		return nil
-	}).Events
+	var before []chatHTTPEvent
+	require.Eventually(t, func() bool {
+		before = chatHistory().Events
+		for _, event := range before {
+			if event.EventID == lastFact {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 10*time.Millisecond)
 	require.GreaterOrEqual(t, len(before), 2)
 	for _, event := range before {
 		require.NotEmpty(t, event.EventID)
@@ -165,20 +172,25 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		var current resource.Runtime
 		return rpc.GetRuntime(ctx, "agent", &current) == nil && current.Status.State == "stopped"
 	}, 5*time.Second, 10*time.Millisecond)
-	for _, ref := range []resource.SessionRef{selected, unselected} {
+	for _, target := range []struct {
+		ref      resource.SessionRef
+		nativeID string
+	}{{selected, issue.SessionID}, {unselected, router.SessionID}} {
+		ref := target.ref
 		state := getSession(ref).Status
-		require.Equal(t, ref.SessionID, state.SessionID)
+		require.Equal(t, target.nativeID, state.Agent.SessionID)
 		require.Equal(t, events.SessionState("offline"), state.State)
 		require.Equal(t, resource.SessionReasonOwnerReleased, state.Reason)
 	}
 	var public *runtime.OperationError
-	require.ErrorAs(t, rpc.SendPrompt(ctx, selected, input("must not send").WithID(), nil), &public)
+	require.ErrorAs(t, fixture.DiscardResult(rpc.SendPromptV7(ctx, selected, input("must not send").WithID(), nil)), &public)
 	require.Equal(t, "session_resume_required", public.Reason)
 	require.Equal(t, calls, audit(), "neither settlement nor rejected prompt starts or sends anything")
 	afterExit := chatHistory().Events
 	require.Len(t, afterExit, len(before)+1)
 	require.Equal(t, before, afterExit[:len(before)])
-	require.Equal(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "observation_interrupted"}, afterExit[len(before)].Payload())
+	require.Equal(t, events.HistoryCoverageType, afterExit[len(before)].Type)
+	require.JSONEq(t, encodeChatPayload(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "observation_interrupted"}), string(afterExit[len(before)].Payload))
 
 	require.NoError(t, rpc.StartRuntime(ctx, "agent", nil))
 	require.Equal(t, "running", getRuntime().Status.State)
@@ -191,25 +203,25 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	require.NoError(t, rpc.StopRuntime(ctx, "agent", nil))
 	require.Equal(t, "stopped", getRuntime().Status.State)
 
-	status, data := corefixture.Request(t, http.MethodPost, process.Endpoint, path, "", map[string]string{"action": "prompt", "text": "new chat prompt"})
+	status, data := corefixture.Request(t, http.MethodPost, process.Endpoint, path, "", map[string]any{"action": "prompt", "text": "new chat prompt", "target": chatFixtureTarget(issue)})
 	require.Equal(t, http.StatusOK, status, string(data))
-	var receipt runtime.InputReceipt
+	var receipt rpcwire.PromptReceipt
 	require.NoError(t, json.Unmarshal(data, &receipt))
-	require.Equal(t, "applied", string(receipt.Result))
+	require.Equal(t, rpcwire.DispatchEvidence{Sent: rpcwire.EvidenceYes, Accepted: rpcwire.EvidenceYes}, receipt.Evidence)
 	waitIdle(selected)
 	resumed := getSession(selected)
-	require.Equal(t, issue.SessionID, resumed.Status.SessionID)
-	require.Equal(t, issue.SessionUID, resumed.Metadata.UID)
+	require.Equal(t, issue.SessionID, resumed.Status.Agent.SessionID)
+	require.Equal(t, issue.Namespace+"/"+issue.Name, resumed.Metadata.Namespace+"/"+resumed.Metadata.Name)
 	require.Equal(t, "running", getRuntime().Status.State)
 	require.Equal(t, notResumed, getSession(unselected))
-	var after []events.SessionEvent
+	var after []chatHTTPEvent
 	require.Eventually(t, func() bool {
 		after = chatHistory().Events
 		if len(after) <= len(afterExit) {
 			return false
 		}
 		for _, event := range after[len(afterExit):] {
-			if _, ok := event.Payload().(events.AgentMessage); ok {
+			if event.Type == "agent.message" {
 				return true
 			}
 		}
@@ -220,12 +232,13 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	gap := after[len(before)]
 	require.Equal(t, afterExit[len(before)].ItemID, gap.ItemID)
 	require.NotEqual(t, afterExit[len(before)].EventID, gap.EventID)
-	require.Equal(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "missing_initial_turns_page"}, gap.Payload())
-	reply, ok := after[len(afterExit)].Payload().(events.AgentMessage)
-	require.True(t, ok)
+	require.Equal(t, events.HistoryCoverageType, gap.Type)
+	require.JSONEq(t, encodeChatPayload(t, events.HistoryCoverage{Status: agent.HistoryCoverageGap, Reason: "missing_initial_turns_page"}), string(gap.Payload))
+	var reply events.AgentMessage
+	require.NoError(t, json.Unmarshal(after[len(afterExit)].Payload, &reply))
 	require.Equal(t, []events.ContentBlock{events.Text("reply: new chat prompt")}, reply.Content)
 
-	require.ErrorAs(t, rpc.Answer(ctx, selected, approval, map[string]any{"outcome": string(agent.PermissionCancelled)}, nil), &public)
+	require.ErrorAs(t, rpc.AnswerV7(ctx, rpcwire.SessionRefV7{Namespace: selected.Namespace, Name: selected.Name}, approval, map[string]any{"outcome": string(agent.PermissionCancelled)}, nil), &public)
 	require.Equal(t, "operation_rejected", public.Reason)
 	finalCalls := audit()
 	require.GreaterOrEqual(t, len(finalCalls), len(afterStart))

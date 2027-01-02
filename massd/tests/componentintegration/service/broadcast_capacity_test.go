@@ -12,14 +12,24 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
+type capacityDriver struct{ *closeDriver }
+
+func (driver *capacityDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		request.ResumeID = "native-" + address.SessionName
+	}
+	return driver.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+}
+
 func TestClosedSessionsReleaseAdmission(t *testing.T) {
-	st, err := massdtest.OpenFileStores(t.TempDir(), false)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	svc, driver := ticket06FaultService(t, st.Meta, st.Events, func(opts *service.Options) { opts.ObserverCapacity = 1 })
+	driver := &capacityDriver{closeDriver: &closeDriver{pipe: runtimefixture.NewOutputs(16), emitOpenIdle: true}}
+	read := func(context.Context, string, runtime.SessionSpec) (runtime.ImportHistory, error) {
+		return runtime.ImportHistory{}, nil
+	}
+	svc := newImportFixture(t, driver, read, nil, func(opts *service.Options) { opts.ObserverCapacity = 1 })
 	create := func(name string) (resource.Session, error) {
 		return svc.CreateSession(t.Context(), resource.Session{
 			Metadata: resource.Metadata{Namespace: "one", Name: name},
@@ -54,14 +64,12 @@ func TestClosedSessionsReleaseAdmission(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, events.SessionState("offline"), closed.Status.State)
 	}
-	_, err = create("next")
+	_, err := create("next")
 	require.NoError(t, err)
-	receipt, binding := ticket06FaultLoad(t, svc, driver)
-	require.NoError(t, driver.marker(t.Context(), binding, "native_completed"))
-	require.Eventually(t, func() bool {
-		r, err := svc.GetSession(resource.SessionRef{SessionID: receipt.Session.Status.SessionID})
-		return err == nil && r.Status.HistoryLoad.Phase == "completed"
-	}, time.Second, time.Millisecond)
+	saved, err := svc.ImportSession(t.Context(), resource.Metadata{Namespace: "one", Name: "imported"},
+		resource.SessionSpec{RuntimeRef: "agent", Cwd: "/remote"}, "native-import")
+	require.NoError(t, err)
+	require.EqualValues(t, "offline", saved.Status.State)
 	_, err = svc.ResumeSession(t.Context(), watched)
 	require.NoError(t, err)
 	again, err := svc.EventBroadcast(resource.SessionRef{Namespace: "one", Name: "past-0"})

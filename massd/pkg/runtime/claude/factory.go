@@ -39,7 +39,10 @@ type Factory struct {
 
 type effortCatalogCore struct {
 	*agentrelay.Core
-	modelProbe nativeclaude.Options
+	modelProbe      nativeclaude.Options
+	importLaunchDir string
+	importConfigDir string
+	importHome      string
 }
 
 func (core *effortCatalogCore) ModelEffortUnsupported(ctx context.Context, model, effort string) bool {
@@ -59,8 +62,6 @@ func (core *effortCatalogCore) ModelEffortUnsupported(ctx context.Context, model
 	}
 	return found
 }
-
-func (Factory) ValidateInitialInput(input runtime.Input) error { return validateClaudeInput(input) }
 
 func (Factory) Validate(c runtime.Config) error { _, err := parse(c); return err }
 
@@ -96,7 +97,6 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		MeterProvider:          f.MeterProvider,
 	})
 	core := agentrelay.NewCore(provider, agentrelay.Options{
-		Validate:       validateClaudeInput,
 		LocalWorkspace: &agentrelay.LocalWorkspace{LaunchDir: o.Dir, PinnedLaunchDir: launchDir},
 		Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
 			config, err := claudeMCPServers(spec.MCPServers, environment)
@@ -107,23 +107,11 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		Override: func(ctx context.Context, options agent.ResumeOptions) (agent.Session, error) {
 			return provider.ResumeWithSystemPromptSnapshot(ctx, options, false)
 		},
-		KeepNativeRaw: true,
+		ClaudeReceipts: true,
 	})
-	return &effortCatalogCore{Core: core, modelProbe: nativeclaude.Options{
+	configDir, _ := environment.LookupEnv("CLAUDE_CONFIG_DIR")
+	home, _ := environment.LookupEnv("HOME")
+	return &effortCatalogCore{Core: core, importLaunchDir: o.Dir, importConfigDir: configDir, importHome: home, modelProbe: nativeclaude.Options{
 		CLIPath: launch.Executable, Args: launch.Args, WorkDir: launch.Dir, Env: launch.Env,
 	}}, nil
-}
-
-func validateClaudeInput(input runtime.Input) error {
-	if err := runtime.ValidateTextInput(input); err != nil {
-		return err
-	}
-	if len(input.Content) != 1 {
-		return &runtime.OperationError{
-			Code:    "unsupported",
-			Reason:  "multiple_content_blocks_unsupported",
-			Message: "Claude text input supports exactly one content block",
-		}
-	}
-	return nil
 }

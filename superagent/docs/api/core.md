@@ -201,18 +201,19 @@ and `session_archived` after Core observes the archive. Read the full binding
 for the pending `archive` operation and retry diagnostics.
 
 For read-only history, use `/history?view=workspace` under the binding and
-include its `sessionId` and `sessionUid`. Core returns a text projection of
+include its native `sessionId`, permanent `namespace` and `name`, and
+`bindingGeneration` (the binding's `generation`). Core returns a text projection of
 the verified Session events. If a newer binding reused the same MASS Session,
 Core does not expose that shared history as the older binding's transcript.
 `/live?view=workspace` accepts the same identity fields and streams only the
 current Router binding. Neither read starts or resumes a Session.
 
-Use `GET /apis/core/v1/session-bindings/{bindingId}/usage?sessionId=…&sessionUid=…`
+Use `GET /apis/core/v1/session-bindings/{bindingId}/usage?sessionId=…&namespace=…&name=…&bindingGeneration=…`
 for the latest saved usage of a current or historical workspace Session.
 Core verifies the binding before and after one MASS Session read, without
 waking the agent or paging through history. Responses use `Cache-Control: no-store`.
 An unconfirmed identity or unavailable MASS Session returns HTTP 503.
-The response echoes `sessionId` and `sessionUid`. Optional `contextUsage` contains
+The response echoes `sessionId`, `namespace`, `name` and `bindingGeneration`. Optional `contextUsage` contains
 `usedTokens` and optional `windowTokens`. An explicit unknown observation
 returns `"contextUsage": null` to clear the previous value. When no context
 observation has been saved, Core omits the field.
@@ -230,6 +231,12 @@ identity through its configured MASS client on each request.
 | `GET` | `/chat/live` | NDJSON stream starting with `connected` and Session state, then `event` and `heartbeat` frames |
 | `POST` | `/chat` | MASS receipt for a `prompt`, `cancel`, or `answer` command |
 
+History and live events, including read-only previews, identify their permanent
+Session by `sessionRef: {namespace, name}`. They have no top-level `sessionId`
+or internal UID. The optional `agent: {runtimeName, sessionId}` identifies the
+native source at the time of the event, even after a handoff. Core leaves
+unknown sources absent, rather than filling them from the current target.
+
 Both `/chat/history` and `/history?view=workspace` accept `order=asc` or
 `order=desc` in persistent append order. Omit `order` to keep the default
 oldest-first behavior. Start with `desc` to read the latest page. Pass `next`
@@ -240,12 +247,33 @@ newer events, even when there was no next page. If workspace Core confirms
 that history does not belong to the requested identity, it returns
 HTTP 503 with `retryable: false`.
 
-Commands are JSON objects with `action`: `prompt` takes `text` (an offline
-or archived Session resumes without input before Core sends the prompt), `cancel` takes no other fields
-and requires a running Session, and `answer` takes `interaction` and `answer`.
+The history response contains durable dialogue and activity, not current
+work state, usage notifications, or actionable interactions. Web renders it as
+history; live state and pending interactions come from the current subscription.
+
+Commands are JSON objects with `action` and
+`target: {namespace, name, sessionId, bindingGeneration}`. Core rejects a
+mismatched target before sending input. `prompt` takes `text` and an optional
+`promptId`. If omitted, Core generates the ID. An offline or archived Session
+resumes without input before Core issues a separate prompt against the verified
+native target. `cancel` requires a running Session and `answer` takes
+`interaction` and `answer`.
 An in-flight cancel can interrupt later work on a reopened Ticket that reuses
 the Session. See [delayed chat cancellation](../architecture/role-mcp.md#delayed-chat-cancellation).
-Inspect the stream before resubmitting a command with an unknown outcome.
+Control receipts report `evidence.sent` and `evidence.accepted` independently as
+`yes`, `no` or `unknown`. A successful Prompt response with the matching
+`promptId` and `sent: yes` confirms writing the input when acceptance is
+`yes` or `unknown`. Web shows written input with unknown acceptance as such,
+keeps the receipt, and does not suggest sending it again. Only `accepted: yes`
+confirms native acceptance, and neither value confirms execution or completion.
+A missing or mismatched receipt does not confirm the write for this Prompt.
+On a failed Prompt, Cancel, or Answer, Core includes the operation's receipt
+alongside `error` only when it has one. Web shows that evidence separately
+from the error message and does not turn an error into success, even if its
+receipt reports `sent: yes`. An explicit retry may reuse the same Prompt ID
+for the same target and text. A missing deduplication record can cause an extra
+input, so a retry does not guarantee exactly-once delivery. No read-only receipt
+query is needed.
 When native events are enabled, live `event` frames may contain a top-level
 `native` with `agentType` and the original JSON object in `raw`. A standalone
 `session.native_event` carries a payload with `reason` set to `consumed`,
@@ -447,7 +475,7 @@ curl --fail-with-body --request PATCH "$binding_url/config" \
 `PATCH /config` requires exactly one of `model` or `effort` and rejects unknown
 fields. An unassigned binding can change its saved configuration without
 starting a Session. A verified online Session can change a supported setting
-without replacing the binding or changing the Session UID. HTTP 200 returns
+without replacing the binding or changing the permanent Session name. HTTP 200 returns
 `bindingId`, `config` and `configRevision`. Setting the same value avoids a
 native update. HTTP 409 reports conflicting state such as an obsolete
 revision, a retired binding, an operation in flight, or an update that
@@ -489,8 +517,8 @@ replacement.
 ### Recover delivery
 
 Router, Issue and Ticket use the same automatic recovery operation. A restart
-returns a ready binding to `pending`. Core verifies the current binding, Session
-ID and UID, workspace and tools. It reuses an attached Session with the correct
+returns a ready binding to `pending`. Core verifies the current binding, permanent
+Session name, native Session ID, Runtime, workspace and tools. It reuses an attached Session with the correct
 applied generation or resumes the original Session without input. An applied
 attachment may still be waiting for its first state event. A detached
 `unknown` Session needs a successful attachment. Readiness and input delivery
@@ -502,7 +530,7 @@ a missing-material conflict on a detached `unknown` Session, Core records
 `closeExpectedVersion` and `closeGeneration` before conditional close. A
 restart continues from that precondition. Replacement requires an offline
 readback with a new version and matching identity, generation and configuration.
-A reopened Session, a different UID, or a prior unconfirmed owner fences the
+A reopened Session, a different target identity, or a prior unconfirmed owner fences the
 switch. Core rechecks Issue revision and binding ownership before commit.
 Cancellation suspends the binding and takes precedence over a late result.
 
@@ -513,7 +541,8 @@ The new binding points to its predecessor via `previousSessionBindingId`.
 Router decisions, Issue subscriptions and business history survive replacement.
 Pending work follows the current role. An uncertain dispatch stays on the old
 generation as `superseded`. A retry follows the [delivery rules](../architecture/role-mcp.md#delivery-after-recovery)
-and retains the original binding, Session identity and event ID. Before each Router
+and retains the original binding, Session identity and event ID, reusing the
+original Prompt ID when the target and input still match. Before each Router
 submission, Core verifies that the message still needs that routing request.
 A committed decision supersedes the request even if its receipt was lost.
 
@@ -525,7 +554,7 @@ Operator recovery modes:
   verifies offline readback before resuming (or resumes an already offline/unknown
   Session on the same authority without recording a close; unconfirmed prior
   ownership fences future replacement), and releases deferred attempts on
-  that binding for history reconciliation and possible retry. Inspect the
+  that binding for possible retry. Inspect the
   affected event IDs and external effects first. This action applies to the
   binding as a whole. Reuse the same operation ID for a lost response. Seeing `idle` alone is insufficient.
 - `settle` verifies release for a dormant binding or queued handoff. The same

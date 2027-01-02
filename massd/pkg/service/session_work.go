@@ -33,7 +33,6 @@ func sessionResumeRequired(state events.SessionState) error {
 }
 
 type sessionWorkOptions struct {
-	expected             *lane
 	route                *resource.Session
 	operation            string
 	input                bool
@@ -44,6 +43,16 @@ type sessionWorkOptions struct {
 // Admission pins the resolved identity and original run until dispatch settles.
 // Caller cancellation ends only the wait after dispatch begins.
 func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef, opts sessionWorkOptions, rejected T, dispatch func(context.Context, *runBinding, *lane) (T, error)) (T, error) {
+	return sessionWorkOwned(ctx, s, ref, opts, rejected, nil, dispatch)
+}
+
+func sessionWorkOwned[T any](ctx context.Context, s *Service, ref resource.SessionRef, opts sessionWorkOptions, rejected T, settled func(T, error), dispatch func(context.Context, *runBinding, *lane) (T, error)) (value T, err error) {
+	started := false
+	defer func() {
+		if !started && settled != nil {
+			settled(value, err)
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return rejected, err
 	}
@@ -54,7 +63,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 	if opts.route != nil && !sameSessionRoute(*opts.route, r) {
 		return rejected, runtime.FailedPrecondition("work target changed before admission")
 	}
-	run, l, err := s.controlWork(ctx, r, opts)
+	run, l, err := s.controlWork(r, opts)
 	if err != nil {
 		return rejected, err
 	}
@@ -67,11 +76,15 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 		err   error
 	}
 	done := make(chan result, 1)
+	started = true
 	go func() {
 		owner, span := s.telemetry.start(context.WithoutCancel(ctx), opts.operation)
 		span.SetAttributes(providerAttribute(run.provider))
 		value, err := dispatch(owner, run, l)
 		s.settleWork(owner, run, l, opts)
+		if settled != nil {
+			settled(value, err)
+		}
 		finishOperation(span, err, "")
 		done <- result{value, err}
 	}()

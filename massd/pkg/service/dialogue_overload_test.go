@@ -25,6 +25,7 @@ type dialogueOverloadFactory struct {
 	processTestFactory
 	submit      func(agent.UserSubmitRequest)
 	withoutFact bool
+	factID      string
 }
 
 type dialogueOverloadDriver struct {
@@ -38,17 +39,18 @@ func (driver *dialogueOverloadDriver) Open(_ context.Context, address runtime.Ad
 }
 
 func (factory dialogueOverloadFactory) New(string, runtime.Config) (runtime.Core, error) {
-	return dialogueOverloadCore{Core: runtimefixture.New(factory.driver), submit: factory.submit, withoutFact: factory.withoutFact}, nil
+	return dialogueOverloadCore{Core: runtimefixture.New(factory.driver), submit: factory.submit, withoutFact: factory.withoutFact, factID: factory.factID}, nil
 }
 
 type dialogueOverloadCore struct {
 	runtime.Core
 	submit      func(agent.UserSubmitRequest)
 	withoutFact bool
+	factID      string
 }
 
 func (core dialogueOverloadCore) NewSession(address runtime.Address) runtime.Session {
-	return dialogueOverloadSubmitter{dialogueSubmitter{Session: core.Core.NewSession(address), sent: core.submit}, core.withoutFact}
+	return dialogueOverloadSubmitter{dialogueSubmitter{Session: core.Core.NewSession(address), sent: core.submit, factID: core.factID}, core.withoutFact}
 }
 
 type dialogueOverloadSubmitter struct {
@@ -102,7 +104,9 @@ func testDialogueDeliveryBudget(t *testing.T, attempts int, tailFirst, withoutFa
 		}
 		<-submitted
 	}
-	factory := dialogueOverloadFactory{processTestFactory{driver: driver}, onSubmit, withoutFact}
+	factID := uuid.NewString()
+	base := processTestFactory{driver: driver}
+	factory := dialogueOverloadFactory{processTestFactory: base, submit: onSubmit, withoutFact: withoutFact, factID: factID}
 	dir := t.TempDir()
 	var first string
 	svc, _ := newProcessServiceWithFactory(t, dir, factory, func(history EventStore) EventStore {
@@ -192,20 +196,11 @@ func testDialogueDeliveryBudget(t *testing.T, attempts int, tailFirst, withoutFa
 			require.Equal(t, input.InputID, receipt.InputID)
 			require.NotNil(t, receipt.Acceptance.Sent)
 			require.False(t, *receipt.Acceptance.Sent)
-			_, found, readErr := svc.findInput(slow, input.InputID)
-			require.NoError(t, readErr)
-			require.False(t, found)
 			continue
 		}
 		require.Equal(t, agent.InputApplied, receipt.Result)
-		entry, found, err := svc.findInput(slow, input.InputID)
-		require.NoError(t, err)
-		require.True(t, found)
-		if withoutFact {
-			require.Nil(t, entry.Submitted)
-		} else {
-			require.NotNil(t, entry.Submitted)
-			want = append(want, entry.Submitted.EventID)
+		if !withoutFact {
+			want = append(want, factID)
 		}
 		accepted++
 	}
@@ -275,7 +270,7 @@ func testDialogueDeliveryBudget(t *testing.T, attempts int, tailFirst, withoutFa
 	for position := uint64(1); position <= end; position++ {
 		event, err := svc.history.ReadCommitted(slowRef.SessionID, position)
 		require.NoError(t, err)
-		if _, private := event.Payload().(events.InputJournal); !private {
+		if !event.Private() {
 			committed = append(committed, event.EventID)
 		}
 	}
@@ -342,7 +337,7 @@ func TestObservationGapPreservesReservedSubmissionSlot(t *testing.T) {
 	source := events.NewSource()
 	first := acceptedExitFact(t, "native", "native", source)
 	ref := first.SessionID
-	binding := &sessionBinding{}
+	binding := &sessionBinding{sessionID: ref}
 	active := &lane{
 		binding: binding, source: source, queue: newDeliveryQueue(2), overloaded: true, closing: true,
 		session: resource.Session{

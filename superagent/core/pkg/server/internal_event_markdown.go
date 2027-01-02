@@ -23,7 +23,6 @@ type markdownInputBatch struct {
 	sections           strings.Builder
 	attachments        []events.ContentBlock
 	size               int
-	handoff            string
 }
 
 type markdownInputHeader struct {
@@ -183,13 +182,13 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 	return candidate, err
 }
 
-func (batch *markdownInputBatch) input() (runtime.Input, error) {
+func (batch *markdownInputBatch) input() (runtime.PromptInput, error) {
 	header, err := json.Marshal(batch.header)
 	if err != nil {
-		return runtime.Input{}, err
+		return runtime.PromptInput{}, err
 	}
-	text := batch.title + markdownHeaderStart + string(header) + markdownHeaderEnd + batch.handoff + batch.sections.String()
-	return runtime.Input{Content: append([]events.ContentBlock{events.Text(text)}, batch.attachments...)}, nil
+	text := batch.title + markdownHeaderStart + string(header) + markdownHeaderEnd + batch.sections.String()
+	return runtime.PromptInput{Content: append([]events.ContentBlock{events.Text(text)}, batch.attachments...)}, nil
 }
 
 func writePromptQuote(output *strings.Builder, text string) {

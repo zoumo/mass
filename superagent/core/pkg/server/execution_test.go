@@ -121,10 +121,11 @@ func TestCoordinateRecoveryWaitsForTicketCapacity(t *testing.T) {
 				ticketID := addBindingOwner(ctx, t, store.database(), issueID, "ticket")
 				binding := sessionpkg.SessionBinding{
 					ID: bindingID, Role: "ticket", OwnerID: ticketID, IssueID: issueID, TicketID: ticketID,
-					State: "pending", Generation: 1, SessionID: "native", SessionUID: "uid", PreparationStarted: true,
+					Namespace: "fixture", Name: bindingID, State: "pending", Generation: 1,
+					SessionID: "native", SessionUID: "fixture/recovering", PreparationStarted: true,
 					Recovery: &sessionpkg.Recovery{
 						ID: "resume", Status: "observing", ResumeStartedAt: after(-8990 * time.Millisecond),
-						SessionID: "native", SessionUID: "uid",
+						SessionID: "native", SessionUID: "fixture/recovering",
 					},
 				}
 				body, err := json.Marshal(binding)
@@ -309,7 +310,7 @@ func testCoordinateTicketReplacement(t *testing.T, recovery *offlineCreateRecove
 		require.Equal(t, runtime.ResumeReasonCapacity, pending.Recovery.Resume.Reason)
 		due, err := time.Parse(time.RFC3339Nano, pending.NextAttemptAt)
 		require.NoError(t, err)
-		target := resource.SessionRef{SessionID: pending.SessionID}
+		target := resource.SessionRef{Namespace: pending.Namespace, Name: pending.Name}
 		peer.mu.Lock()
 		readback, firstResumes := recovery.readback, recovery.resumes
 		recovery.onRetry = func() {
@@ -364,7 +365,21 @@ func testCoordinateTicketReplacement(t *testing.T, recovery *offlineCreateRecove
 	first := check("first-work", "sent", 1)
 	require.NotEmpty(t, first)
 	require.Equal(t, first, check("second-work", "sent", 1))
-	require.Equal(t, first, check(handoffEventID(next), "sent", 1))
+	checkSummary := func() {
+		t.Helper()
+		result, err := store.queryEvents(ctx, next, handoffEventID(next), eventListArgs{})
+		require.NoError(t, err)
+		raw, err := json.Marshal(result)
+		require.NoError(t, err)
+		require.Contains(t, string(raw), "## 接替说明")
+		require.NotContains(t, string(raw), "late-work")
+		require.NotContains(t, string(raw), "internal_info")
+		var delivered bool
+		require.NoError(t, store.database().QueryRowContext(ctx, `SELECT sent_at IS NOT NULL OR json_array_length(attempts)>0
+ FROM internal_events WHERE event_id=?`, handoffEventID(next)).Scan(&delivered))
+		require.False(t, delivered, "making the summary readable must not record delivery")
+	}
+	checkSummary()
 	check("late-work", "pending", 0)
 
 	// Retirement also schedules the predecessor's archive on the next scan.
@@ -372,17 +387,17 @@ func testCoordinateTicketReplacement(t *testing.T, recovery *offlineCreateRecove
 	lane.slots = make(chan struct{}, 2)
 	scan(store.internalEventScanEnd(ctx))
 	require.NotEqual(t, first, check("late-work", "sent", 1))
-	check(handoffEventID(next), "sent", 1)
+	checkSummary()
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	require.Equal(t, 1, peer.creates)
 	require.Equal(t, 2, peer.inputs)
 	require.Len(t, peer.prompts, 2)
 	require.NotEqual(t, old.SessionID, next.SessionID)
-	target := resource.SessionRef{SessionID: next.SessionID}
+	target := resource.SessionRef{Namespace: next.Namespace, Name: next.Name}
 	require.Equal(t, []resource.SessionRef{target, target}, peer.promptTargets)
 	prompt := peer.prompts[0].Content[0].Text.Text
-	require.Equal(t, 1, strings.Count(prompt, "## 接替说明"))
+	require.NotContains(t, prompt, "## 接替说明")
 	require.Contains(t, prompt, `"event_id":"first-work"`)
 	require.Contains(t, prompt, `"event_id":"second-work"`)
 	require.Less(t, strings.Index(prompt, "first-work"), strings.Index(prompt, "second-work"))
@@ -574,7 +589,7 @@ func TestManagedRouterRequiresExplicitRuntime(t *testing.T) {
 				require.Empty(t, current.SessionUID)
 			} else {
 				require.Equal(t, "ready", current.State)
-				require.Equal(t, "uid-1", current.SessionUID)
+				require.Equal(t, current.Namespace+"/"+current.Name, current.SessionUID)
 			}
 		})
 	}
@@ -590,13 +605,13 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 		MCPServers:   &[]runtime.MCPServer{{Name: "test"}},
 	}
 	binding := sessionpkg.SessionBinding{
-		Namespace: "one", Name: "agent", SessionUID: "uid-1", SessionID: "session-1",
+		Namespace: "one", Name: "agent", SessionUID: "one/agent", SessionID: "session-1",
 		RuntimeRef: base.RuntimeRef, IdentityDigest: sessionpkg.SpecDigest(base, true),
 	}
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "agent", UID: "uid-1"},
 		Spec:     base,
-		Status:   resource.SessionStatus{SessionID: "session-1"},
+		Status:   resource.SessionStatus{NativeID: "session-1"},
 	}
 	clone := func(session resource.Session) resource.Session {
 		copied := session
@@ -671,14 +686,14 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 			found.Metadata.Name = "other"
 			return found
 		}(), match: false},
-		{name: "uid differs", binding: binding, session: func() resource.Session {
+		{name: "internal uid does not affect identity", binding: binding, session: func() resource.Session {
 			found := session
 			found.Metadata.UID = "uid-2"
 			return found
-		}(), match: false},
-		{name: "session id differs", binding: binding, session: func() resource.Session {
+		}(), match: true},
+		{name: "native session id differs", binding: binding, session: func() resource.Session {
 			found := session
-			found.Status.SessionID = "session-2"
+			found.Status.NativeID = "session-2"
 			return found
 		}(), match: false},
 	}

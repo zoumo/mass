@@ -16,6 +16,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -162,7 +163,8 @@ func (s *SessionWorkSuite) testRPCWaitCancellationStillPublishesCommittedEvent(i
 	s.T().Cleanup(func() { s.Require().NoError(c.Close()) })
 	observed, cancelObserve := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelObserve()
-	watch, err := c.Subscribe(observed, s.ref)
+	wireRef := resource.SessionRef{Namespace: "one", Name: "demo"}
+	watch, err := c.Subscribe(observed, wireRef)
 	s.Require().NoError(err)
 	defer watch.Close()
 	event, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "after-disconnect", Time: time.Now()}, events.AgentMessage{MessageID: "after-disconnect", Content: []events.ContentBlock{events.Text("completed after caller left")}}, s.driver.Source)
@@ -172,7 +174,7 @@ func (s *SessionWorkSuite) testRPCWaitCancellationStillPublishesCommittedEvent(i
 	defer cancelWait()
 	done := make(chan error, 1)
 	go func() {
-		done <- c.SendPrompt(waiting, s.ref, (runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil)
+		done <- fixture.DiscardResult(c.SendPromptV7(waiting, wireRef, (runtime.PromptInput{Content: []events.ContentBlock{events.Text("hello")}}).WithID(), nil))
 	}()
 	var owner context.Context
 	select {
@@ -192,9 +194,11 @@ func (s *SessionWorkSuite) testRPCWaitCancellationStillPublishesCommittedEvent(i
 	s.EqualValues(1, inflight()["session/prompt"])
 	reader := connect()
 	s.T().Cleanup(func() { s.Require().NoError(reader.Close()) })
-	var current resource.Session
-	s.Require().NoError(reader.GetSession(observed, s.ref, &current))
-	s.Equal(s.ref.SessionID, current.Status.SessionID)
+	var current rpcwire.SessionV7
+	s.Require().NoError(fixture.SaveResult(&current)(reader.GetSessionV7(observed, wireRef)))
+	s.Equal("original", current.Status.Agent.SessionID)
+	s.Equal(wireRef.Namespace, current.Metadata.Namespace)
+	s.Equal(wireRef.Name, current.Metadata.Name)
 	s.EqualValues(1, inflight()["session/prompt"])
 	cancelWait()
 	select {

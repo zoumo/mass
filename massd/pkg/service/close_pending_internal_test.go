@@ -39,10 +39,6 @@ func (*pendingCloseDriver) ResumeSession(context.Context, string, runtime.Addres
 	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*pendingCloseDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
-	return errors.New("unexpected load")
-}
-func (*pendingCloseDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (*pendingCloseDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	return runtime.InputReceipt{}, errors.New("unexpected prompt")
 }
@@ -68,8 +64,6 @@ func (d *pendingCloseDriver) Stop(context.Context) error {
 type pendingCloseFactory struct{ driver *pendingCloseDriver }
 
 func (f pendingCloseFactory) Validate(runtime.Config) error { return nil }
-
-func (pendingCloseFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
 
 func (f pendingCloseFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil

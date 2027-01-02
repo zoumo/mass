@@ -147,6 +147,9 @@ func (s *Store) loadIdentities() error {
 				if err := fileio.CheckPath(path, true); err != nil {
 					return err
 				}
+				if discardedImportBinding(entry.Name()) {
+					continue
+				}
 				var r identity
 				if err := fileio.ReadJSON(filepath.Join(path, walIdentityFile), &r); os.IsNotExist(err) {
 					// No identity has been committed yet. Only an empty interrupted

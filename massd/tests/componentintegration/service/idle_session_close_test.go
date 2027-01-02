@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -776,140 +774,6 @@ func TestRestartDoesNotCreateIdleTimersForHistoricalSessions(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, events.Unknown, current.Status.State)
 	}
-}
-
-type idleReplayDriver struct {
-	idle   atomic.Bool
-	pipe   *runtimefixture.Outputs
-	mu     sync.Mutex
-	source events.Source
-	closes atomic.Int32
-}
-
-func (d *idleReplayDriver) SessionStatus(string, events.Source) agent.SessionStatus {
-	if d.idle.Load() {
-		return agent.SessionStatus{State: agent.StateIdle}
-	}
-	return agent.SessionStatus{State: agent.StateUnknown}
-}
-
-func (d *idleReplayDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
-func (*idleReplayDriver) Start(context.Context) (agent.Capabilities, error) {
-	return agent.Capabilities{}, nil
-}
-
-func (d *idleReplayDriver) Replay(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
-	source := events.NewSource()
-	d.mu.Lock()
-	d.source = source
-	d.mu.Unlock()
-	resumed := &events.ResumedSession{SessionID: id, EffectiveTools: agent.EffectiveTools{Elicitation: false}}
-	control := events.LoadControl{Namespace: address.Namespace, SessionName: address.SessionName, SessionID: id, Source: source, LoadID: loadID, Phase: "started", ResumedSession: resumed}
-	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
-		return err
-	}
-	payload := events.ToolCall{ToolCallID: "old-tool", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "in_progress", RawInput: map[string]any{"command": "old"}}
-	event, err := events.NewEvent(events.EventBase{
-		EventID:     uuid.NewString(),
-		Namespace:   address.Namespace,
-		SessionName: address.SessionName,
-		SessionID:   id,
-		Time:        time.Now(),
-		ItemID:      "old-tool",
-		Replay:      &events.ReplaySource{LoadID: loadID, NativeRecordID: "old-tool"},
-	}, payload, source)
-	if err != nil {
-		return err
-	}
-	if err := d.pipe.Send(ctx, event); err != nil {
-		return err
-	}
-	control.Phase = "native_completed"
-	return d.pipe.SendLoadControl(ctx, control)
-}
-func (*idleReplayDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-func (d *idleReplayDriver) CloseSession(context.Context, string) error {
-	d.closes.Add(1)
-	return nil
-}
-
-func (d *idleReplayDriver) Stop(context.Context) error {
-	d.pipe.End(nil)
-	return nil
-}
-
-type idleReplayFactory struct{ driver *idleReplayDriver }
-
-func (idleReplayFactory) Validate(runtime.Config) error { return nil }
-
-func (idleReplayFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
-
-func (f idleReplayFactory) New(string, runtime.Config) (runtime.Core, error) {
-	return runtimefixture.New(f.driver), nil
-}
-
-func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
-	st, err := massdtest.OpenFileStores(t.TempDir(), false)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	clock := newManualClock()
-	driver := &idleReplayDriver{pipe: runtimefixture.NewOutputs(64)}
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": idleReplayFactory{driver: driver}}), service.Options{
-		SessionIdleTimeout: time.Second,
-		Clock:              clock,
-	})
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		require.NoError(t, svc.Shutdown(ctx))
-	})
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
-	require.NoError(t, err)
-	_, err = svc.StartRuntime(context.Background(), "agent")
-	require.NoError(t, err)
-
-	loaded, err := svc.LoadSession(context.Background(), resource.SessionLoad{
-		Metadata:   resource.Metadata{Namespace: "one", Name: "imported"},
-		RuntimeRef: "agent",
-		Cwd:        "/remote",
-		SessionID:  "native-idle",
-	})
-	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		current, getErr := svc.GetSession(resource.SessionRef{SessionID: loaded.Session.Status.SessionID})
-		return getErr == nil && current.Status.HistoryLoad != nil && current.Status.HistoryLoad.Phase == "completed"
-	}, time.Second, time.Millisecond)
-
-	driver.mu.Lock()
-	source := driver.source
-	driver.mu.Unlock()
-	state := events.Idle
-	driver.idle.Store(true)
-	event, err := events.NewEvent(events.EventBase{
-		EventID:     uuid.NewString(),
-		Namespace:   "one",
-		SessionName: "imported",
-		SessionID:   "native-idle",
-		Time:        time.Now(),
-	}, events.StateUpdate{State: state}, source)
-	require.NoError(t, err)
-	require.NoError(t, driver.pipe.Send(context.Background(), event))
-	require.NoError(t, driver.pipe.Flush(context.Background()))
-	require.Eventually(t, func() bool {
-		current, getErr := svc.GetSession(resource.SessionRef{SessionID: loaded.Session.Status.SessionID})
-		return getErr == nil && current.Status.State == events.Idle
-	}, time.Second, time.Millisecond)
-	require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
-
-	clock.Advance(time.Second)
-	ref := resource.SessionRef{SessionID: loaded.Session.Status.SessionID}
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		assert.Equal(c, int32(1), driver.closes.Load())
-		current, err := svc.GetSession(ref)
-		if assert.NoError(c, err) {
-			assert.Equal(c, events.SessionState("offline"), current.Status.State)
-		}
-	}, time.Second, time.Millisecond)
 }
 
 func TestZeroIdleTimeoutDisablesAutomaticClose(t *testing.T) {

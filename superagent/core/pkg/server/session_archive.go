@@ -132,7 +132,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 		s.store.deferArchive(ctx, b, "session_configuration_conflict")
 		return true
 	}
-	unlock, locked := s.store.trySessionLifecycle(found.Metadata.UID)
+	unlock, locked := s.store.trySessionLifecycle(sessionpkg.StableSessionKey(found))
 	if !locked {
 		return false
 	}
@@ -141,7 +141,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 		result, err := s.store.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionId',?1,'$.sessionUid',?2)
  WHERE id=?3 AND session_uid IS NULL AND body->>'$.archive.operationId'=?4
  AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE session_uid=?2 OR session_id=?1)`,
-			found.Status.SessionID, found.Metadata.UID, b.ID, b.Archive.OperationID)
+			found.Status.NativeID, sessionpkg.StableSessionKey(found), b.ID, b.Archive.OperationID)
 		if err != nil {
 			return true
 		}
@@ -151,7 +151,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 			}
 			return false
 		}
-		b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+		b.SessionID, b.SessionUID = found.Status.NativeID, sessionpkg.StableSessionKey(found)
 	}
 	ref := bindingSessionRef(b)
 	if err := c.GetSession(call, ref, &found); err != nil {
@@ -192,7 +192,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 }
 
 func archiveUIDChanged(b sessionpkg.SessionBinding, found resource.Session) bool {
-	return b.SessionUID != "" && found.Metadata.UID != "" && b.SessionUID != found.Metadata.UID && b.SessionID == found.Status.SessionID
+	return b.SessionUID != "" && sessionpkg.StableSessionKey(found) != "" && b.SessionUID != sessionpkg.StableSessionKey(found) && b.SessionID == found.Status.NativeID
 }
 
 func (s *Store) settleArchiveDecision(ctx context.Context, b sessionpkg.SessionBinding, decision archiveDecision, err error) {

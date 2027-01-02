@@ -15,7 +15,7 @@ const (
 	TraceContextFormat = "traceparent"
 
 	// Version is the MASS application protocol version.
-	Version = "6"
+	Version = "7"
 
 	// EnvelopeVersion is the JSON-RPC protocol version.
 	EnvelopeVersion = "2.0"

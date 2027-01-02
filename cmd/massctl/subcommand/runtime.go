@@ -89,16 +89,23 @@ func readFile(cmd *cobra.Command, path string) ([]byte, error) {
 
 func (o *options) runtimeCommands() *cobra.Command {
 	root := group("runtime", "Manage Runtime resources")
-	for _, action := range []string{"create", "get", "list", "update", "start", "stop", "delete"} {
+	for _, action := range []string{"create", "get", "list", "update", "start", "stop", "delete", "list-models"} {
 		cmd := &cobra.Command{Use: action + " NAME", Short: action + " Runtime", Args: cobra.ExactArgs(1)}
 		cmd.Example = "  massctl runtime " + action + " agent"
 		var input configInput
 		var sessionDefaults sessionOptionsInput
-		var kind, permissionPreset string
+		var kind, permissionPreset, after string
+		var limit int
+		var refresh bool
+		if action == "list-models" {
+			cmd.Flags().BoolVar(&refresh, "refresh", false, "Refresh the native model catalog")
+		}
 		if action == "list" {
 			cmd.Example = "  massctl runtime list"
 			cmd.Use = "list"
 			cmd.Args = cobra.NoArgs
+			cmd.Flags().StringVar(&after, "after", "", "Opaque next-page cursor")
+			cmd.Flags().IntVar(&limit, "limit", 0, "Page size (positive)")
 		}
 		if action == "create" || action == "update" {
 			input.flags(cmd)
@@ -200,8 +207,15 @@ func (o *options) runtimeCommands() *cobra.Command {
 			case "get":
 				call = func(ctx context.Context, out any) error { return o.client.GetRuntime(ctx, name, out) }
 			case "list":
+				if cmd.Flags().Changed("limit") && limit < 1 {
+					return invalid("Limit must be positive")
+				}
 				call = func(ctx context.Context, out any) error {
-					return o.client.ListRuntimes(ctx, resource.RuntimeQuery{}, out)
+					return o.client.ListRuntimePage(ctx, resource.RuntimeQuery{}, resource.PageRequest{After: after, Limit: limit}, out)
+				}
+			case "list-models":
+				call = func(ctx context.Context, out any) error {
+					return o.client.ListRuntimeModels(ctx, name, refresh, out)
 				}
 			case "start":
 				call = func(ctx context.Context, out any) error { return o.client.StartRuntime(ctx, name, out) }

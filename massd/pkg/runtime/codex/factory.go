@@ -22,10 +22,6 @@ type Factory struct {
 	MeterProvider  metric.MeterProvider
 }
 
-func (Factory) ValidateInitialInput(input runtime.Input) error {
-	return runtime.ValidateTextInput(input)
-}
-
 func (Factory) Validate(c runtime.Config) error { _, err := parse(c); return err }
 
 func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
@@ -60,7 +56,7 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 	}
 	provider := agentcodex.New(config)
 	relay := agentrelay.Options{
-		SharedConnection: true, Validate: runtime.ValidateTextInput,
+		SharedConnection: true,
 		Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
 			servers, err := codexMCPServers(spec.MCPServers, environment)
 			options.MCPServers = servers
@@ -71,5 +67,5 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		relay.LocalWorkspace = &agentrelay.LocalWorkspace{NormalizeLegacyResume: true}
 		relay.PrepareAttachment = localAttachment(provider)
 	}
-	return agentrelay.NewCore(provider, relay), nil
+	return &importCore{Core: agentrelay.NewCore(provider, relay), provider: provider, local: o.connect == nil}, nil
 }

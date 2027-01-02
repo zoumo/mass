@@ -17,6 +17,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -233,21 +234,20 @@ func (f *fixture) openSession(parent context.Context, index int) (session, error
 	ctx, cancel := context.WithTimeout(parent, f.cfg.RPCTimeout)
 	defer cancel()
 	name := "peer-" + strconv.Itoa(index+1)
-	var created resource.Session
-	err := f.client.CreateSession(ctx, resource.Session{
+	created, err := f.client.CreateSessionV7(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "performance", Name: name},
 		Spec:     resource.SessionSpec{RuntimeRef: "load", SessionSpec: runtime.SessionSpec{Cwd: f.dir}},
-	}, &created)
+	})
 	if err != nil {
 		return session{}, fmt.Errorf("create Session %s: %w", name, err)
 	}
-	ref := resource.SessionRef{SessionID: created.Status.SessionID}
-	if ref.SessionID != name {
-		return session{}, fmt.Errorf("expected authored native Session identity %s, observed %s", name, ref.SessionID)
+	ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
+	if ref.NativeID != name {
+		return session{}, fmt.Errorf("expected authored native Session identity %s, observed %s", name, ref.NativeID)
 	}
 	for {
-		var current resource.Session
-		if err := f.client.GetSession(ctx, ref, &current); err != nil {
+		current, err := f.client.GetSessionV7(ctx, ref)
+		if err != nil {
 			return session{}, fmt.Errorf("wait for Session %s: %w", name, err)
 		}
 		if current.Status.State == events.Idle {
@@ -409,8 +409,8 @@ func (f *fixture) monitor(ctx context.Context, metrics *latencyMetrics, started 
 func (f *fixture) getForSample(parent context.Context) error {
 	ctx, cancel := context.WithTimeout(parent, f.cfg.RPCTimeout)
 	defer cancel()
-	var queried resource.Session
-	return f.client.GetSession(ctx, f.sessions[len(f.sessions)-1].ref, &queried)
+	_, err := f.client.GetSessionV7(ctx, f.sessions[len(f.sessions)-1].ref)
+	return err
 }
 
 func isTimeout(err error) bool {
@@ -419,7 +419,7 @@ func isTimeout(err error) bool {
 }
 
 func (f *fixture) runTurn(ctx context.Context, s session, job workload, metrics *latencyMetrics) (result sessionResult) {
-	result.Thread = s.ref.SessionID
+	result.Thread = s.ref.NativeID
 	turn := turnKey(job.Phase, result.Thread)
 	err := f.turn(ctx, s, job, turn, metrics, &result)
 	data, readErr := os.ReadFile(filepath.Join(f.dir, turn+".json"))
@@ -438,17 +438,16 @@ func (f *fixture) turn(ctx context.Context, s session, job workload, turn string
 	if err != nil {
 		return err
 	}
-	var receipt runtime.InputReceipt
 	rpcCtx, cancel := context.WithTimeout(ctx, f.cfg.RPCTimeout)
 	start := time.Now()
-	err = f.client.SendPrompt(rpcCtx, s.ref, (runtime.Input{Content: []events.ContentBlock{events.Text(string(input))}}).WithID(), &receipt)
+	receipt, err := f.client.SendPromptV7(rpcCtx, s.ref, (runtime.PromptInput{Content: []events.ContentBlock{events.Text(string(input))}}).WithID(), nil)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("session/prompt: %w", err)
 	}
 	metrics.trackInput(time.Since(start))
-	if receipt.Result != agent.InputApplied || receipt.Submission != turn ||
-		receipt.Acceptance.NativeAccepted == nil || !*receipt.Acceptance.NativeAccepted {
+	if receipt.Submission != turn || receipt.Evidence.Accepted != rpcwire.EvidenceYes ||
+		receipt.Evidence.Sent != rpcwire.EvidenceYes {
 		return fmt.Errorf("invalid receipt for new work %s: %+v", turn, receipt)
 	}
 	result.Accepted = true
@@ -511,7 +510,7 @@ func readFact(message events.AgentMessage, eventBytes int) (fact, error) {
 func (f *fixture) verifyHistory(ctx context.Context, value *report) error {
 	for index, s := range f.sessions {
 		if err := f.verifySessionHistory(ctx, s, value, index); err != nil {
-			return fmt.Errorf("history of %s: %w", s.ref.SessionID, err)
+			return fmt.Errorf("history of %s: %w", s.ref.NativeID, err)
 		}
 	}
 	for _, p := range value.Phases {
@@ -562,7 +561,5 @@ func (f *fixture) verifySessionHistory(ctx context.Context, s session, value *re
 func (f *fixture) historyPage(parent context.Context, ref resource.SessionRef, query store.HistoryQuery) (store.HistoryPage, error) {
 	ctx, cancel := context.WithTimeout(parent, f.cfg.RPCTimeout)
 	defer cancel()
-	var page store.HistoryPage
-	err := f.client.History(ctx, ref, query, &page)
-	return page, err
+	return f.client.HistoryV7(ctx, ref, query)
 }

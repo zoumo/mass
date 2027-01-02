@@ -19,6 +19,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -165,23 +166,22 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			_, endpoint := pendingRestoreRPCServer(t, svc)
 			client := newServiceTestClient(t, endpoint, "test-token")
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
-			var created resource.SessionCreated
-			require.NoError(t, client.CreateSessionWithInput(ctx, resource.SessionCreateInput{
-				Metadata:     resource.Metadata{Namespace: "one", Name: "original"},
-				Spec:         resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}},
-				InitialInput: new((runtime.Input{Content: []events.ContentBlock{events.Text("original durable fact")}}).WithID()),
-			}, &created))
-			ref := resource.SessionRef{SessionID: created.Session.Status.SessionID}
+			created, _, err := fixture.CreateThenPrompt(ctx, client, resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}},
+			}, runtime.PromptInput{Content: []events.ContentBlock{events.Text("original durable fact")}})
+			require.NoError(t, err)
+			ref := resource.SessionRef{NativeID: created.Status.Agent.SessionID}
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
-				var current resource.Session
-				assert.NoError(collect, client.GetSession(ctx, ref, &current))
+				var current rpcwire.SessionV7
+				assert.NoError(collect, fixture.SaveResult(&current)(client.GetSessionV7(ctx, ref)))
 				assert.Equal(collect, events.Idle, current.Status.State)
 				var history store.HistoryPage
-				assert.NoError(collect, client.History(ctx, ref, store.HistoryQuery{Types: []string{"agent.message"}}, &history))
+				assert.NoError(collect, fixture.SaveResult(&history)(client.HistoryV7(ctx, ref, store.HistoryQuery{Types: []string{"agent.message"}})))
 				assert.Len(collect, history.Events, 1)
 			}, 5*time.Second, 10*time.Millisecond)
-			var offline resource.Session
-			require.NoError(t, client.CloseSession(ctx, ref, &offline))
+			var offline rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&offline)(client.CloseSessionV7(ctx, ref, nil)))
 			require.EqualValues(t, "offline", offline.Status.State)
 			if tc.priorReason != "" {
 				persisted, readErr := stores.Meta.GetSession(ref)
@@ -190,39 +190,38 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 				persisted.Status.Reason = tc.priorReason
 				persisted, err = stores.Meta.UpdateSession(persisted)
 				require.NoError(t, err)
-				offline.Status = persisted.Status
+				offline.Status = rpcwire.NewSessionV7(persisted).Status
 			}
 			var historyBefore, historyAfter store.HistoryPage
-			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyBefore))
+			require.NoError(t, fixture.SaveResult(&historyBefore)(client.HistoryV7(ctx, ref, store.HistoryQuery{})))
 			require.NotEmpty(t, historyBefore.Events)
 			var runtimeBefore, runtimeAfter resource.Runtime
 			require.NoError(t, client.GetRuntime(ctx, "agent", &runtimeBefore))
 
 			meta.failOffline.Store(tc.failStatus)
-			rejected := client.ResumeSession(ctx, ref, nil)
+			rejected := fixture.DiscardResult(client.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{}))
 			var public *runtime.OperationError
 			require.ErrorAs(t, rejected, &public)
-			var afterRejection resource.Session
-			require.NoError(t, client.GetSession(ctx, ref, &afterRejection))
-			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
+			var afterRejection rpcwire.SessionV7
+			require.NoError(t, fixture.SaveResult(&afterRejection)(client.GetSessionV7(ctx, ref)))
+			require.NoError(t, fixture.SaveResult(&historyAfter)(client.HistoryV7(ctx, ref, store.HistoryQuery{})))
 			require.Equal(t, historyBefore, historyAfter, "a rejected resume must not mutate the original history")
-			var second resource.SessionTransition
+			var second rpcwire.SessionV7
 			if tc.admission == "" {
 				require.Equal(t, "native_rejected", public.Code)
 				if kind == "claude" {
 					require.Equal(t, "resume_identity_conflict", public.Reason)
-					attempts := claudeResumeAttempts(t, wire, created.Status.NativeID)
+					attempts := claudeResumeAttempts(t, wire, created.Status.Agent.SessionID)
 					require.Len(t, attempts, 1)
 					require.ErrorIs(t, syscall.Kill(attempts[0], 0), syscall.ESRCH, "the failed Claude resume must release its child before retry")
 				} else {
 					require.Equal(t, "resume_native_rejected", public.Reason)
 				}
 				require.Equal(t, offline.Status, afterRejection.Status)
-				require.NoError(t, client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{}, &second))
-				require.Equal(t, offline.Status.SessionID, second.Session.Status.SessionID)
-				require.Equal(t, offline.Metadata.UID, second.Session.Metadata.UID)
-				require.Equal(t, offline.Spec, second.Session.Spec)
-				require.Nil(t, second.PromptReceipt)
+				require.NoError(t, fixture.SaveResult(&second)(client.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{})))
+				require.Equal(t, offline.Status.Agent.SessionID, second.Status.Agent.SessionID)
+				require.Equal(t, offline.Metadata.CreatedAt, second.Metadata.CreatedAt)
+				require.Equal(t, offline.Spec, second.Spec)
 			} else {
 				require.Equal(t, "outcome_unknown", public.Code)
 				switch tc.mode {
@@ -231,14 +230,14 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 				case "status-commit-fault":
 					require.EqualValues(t, "opening", afterRejection.Status.State)
 				}
-				err := client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{}, &second)
+				err := fixture.SaveResult(&second)(client.ResumeSessionV7(ctx, ref, resource.SessionResumeV7{}))
 				require.ErrorAs(t, err, &public)
 				require.Equal(t, runtime.ResumeReasonOwnerConflict, public.Reason)
 			}
 			if kind == "codex" && tc.admission == "" {
 				require.EventuallyWithT(t, func(collect *assert.CollectT) {
 					var recovered store.HistoryPage
-					if !assert.NoError(collect, client.History(ctx, ref, store.HistoryQuery{}, &recovered)) ||
+					if !assert.NoError(collect, fixture.SaveResult(&recovered)(client.HistoryV7(ctx, ref, store.HistoryQuery{}))) ||
 						!assert.Len(collect, recovered.Events, len(historyBefore.Events)+1) {
 						return
 					}
@@ -249,7 +248,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 				}, 5*time.Second, 10*time.Millisecond)
 			} else {
 				historyAfter = store.HistoryPage{}
-				require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &historyAfter))
+				require.NoError(t, fixture.SaveResult(&historyAfter)(client.HistoryV7(ctx, ref, store.HistoryQuery{})))
 				require.Equal(t, historyBefore, historyAfter)
 			}
 			require.NoError(t, client.GetRuntime(ctx, "agent", &runtimeAfter))
@@ -257,9 +256,9 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			require.Len(t, factory.created, 1, "the same massd runtime driver owns both attempts")
 
 			if kind == "claude" {
-				require.Len(t, claudeResumeAttempts(t, wire, created.Status.NativeID), 2)
+				require.Len(t, claudeResumeAttempts(t, wire, created.Status.Agent.SessionID), 2)
 			} else {
-				assertCodexResumeCalls(t, wire, created.Status.NativeID, tc.admission == "")
+				assertCodexResumeCalls(t, wire, created.Status.Agent.SessionID, tc.admission == "")
 			}
 			if tc.failStatus {
 				require.NoError(t, svc.ReconcileOpening(ctx, "agent", runtime.Address{Namespace: "one", SessionName: "original"}))

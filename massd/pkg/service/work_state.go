@@ -104,6 +104,5 @@ func (l *lane) canSampleBindingStatusLocked(run *runBinding) bool {
 	return l != nil && !l.workStateCaptured && l.err == nil &&
 		(run == nil || !run.processExited) &&
 		!l.closing && !l.releasing && !l.processExited &&
-		(l.load == nil || l.load.complete.Load()) &&
 		l.binding != nil && !l.binding.releasing.Load()
 }
